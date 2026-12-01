@@ -20,6 +20,11 @@
 
 ## Cómo ejecutar
 
+### Opción rápida en Windows (doble clic)
+Ejecuta **`iniciar-mi-doyang.bat`** en la raíz del proyecto: levanta automáticamente el backend local Node.js + SQLite (`127.0.0.1:8097`), sirve la interfaz compilada (`127.0.0.1:8098`) y abre la ventana de escritorio sin barra de navegador.
+
+### Desde PowerShell (desarrollo y pruebas)
+
 ```powershell
 $env:Path = "C:\src\flutter\bin;" + $env:Path
 
