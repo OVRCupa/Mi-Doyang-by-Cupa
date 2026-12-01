@@ -20,7 +20,21 @@
 
 ## Cómo ejecutar
 
-### Opción rápida en Windows (doble clic)
+### Instaladores listos para distribuir (`instaladores/`)
+- **Windows (`.exe` con asistente en español, base SQLite integrada y accesos directos):**
+  ```powershell
+  $env:NODE_OPTIONS = "--use-system-ca"
+  cd escritorio
+  npm install
+  npm run dist:win
+  ```
+- **Android (`.apk` de lanzamiento):**
+  ```powershell
+  cd app
+  flutter build apk --release
+  ```
+
+### Opción rápida en Windows (doble clic sin instalar)
 Ejecuta **`iniciar-mi-doyang.bat`** en la raíz del proyecto: levanta automáticamente el backend local Node.js + SQLite (`127.0.0.1:8097`), sirve la interfaz compilada (`127.0.0.1:8098`) y abre la ventana de escritorio sin barra de navegador.
 
 ### Desde PowerShell (desarrollo y pruebas)

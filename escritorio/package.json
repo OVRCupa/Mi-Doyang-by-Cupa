@@ -1,0 +1,64 @@
+{
+  "name": "mi-doyang-by-cupa",
+  "version": "1.0.0",
+  "description": "Sistema integral de administración, recepción y caja para academias de Taekwondo — By Cupa",
+  "author": "OVR Cupa <soporte@ovrcupa.com>",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "preparar": "node preparar.mjs",
+    "start": "npm run preparar && electron .",
+    "dist:win": "npm run preparar && electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.ovrcupa.midoyang",
+    "productName": "Mi Doyang by Cupa",
+    "copyright": "Copyright © 2026 OVR Cupa",
+    "asar": true,
+    "asarUnpack": [
+      "app-web/**/*"
+    ],
+    "files": [
+      "main.mjs",
+      "servidor-embebido.mjs",
+      "app-web/**/*",
+      "recursos/**/*"
+    ],
+    "directories": {
+      "output": "../instaladores/windows",
+      "buildResources": "recursos"
+    },
+    "win": {
+      "icon": "recursos/icon.ico",
+      "artifactName": "Mi-Doyang-by-Cupa-Instalador-${version}.exe",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mi Doyang by Cupa",
+      "installerIcon": "recursos/icon.ico",
+      "uninstallerIcon": "recursos/icon.ico",
+      "installerHeaderIcon": "recursos/icon.ico",
+      "runAfterFinish": true,
+      "language": "1034"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  }
+}

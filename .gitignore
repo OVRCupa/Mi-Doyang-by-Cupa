@@ -17,3 +17,10 @@ coverage/
 backend/data/
 backend/node_modules/
 
+# Empaquetado de escritorio e instaladores compilados
+escritorio/node_modules/
+escritorio/app-web/
+escritorio/servidor-embebido.mjs
+instaladores/
+
+

@@ -24,6 +24,9 @@ extension type _JsResponse._(JSObject _) implements JSObject {
 @JS('JSON.parse')
 external JSObject _jsJsonParse(JSString json);
 
+@JS('window.open')
+external JSObject? _jsWindowOpen(JSString url, JSString target);
+
 Future<ResultadoSyncBackend> sincronizarOutboxImpl(
   ConfigBackendDoyang config,
   MotorDoyang motor,
@@ -124,8 +127,18 @@ Future<String> guardarComprobanteHtmlImpl({
   required TicketPago ticket,
   required AcademiaConfig academia,
 }) async {
-  generarComprobanteHtmlImprimible(ticket: ticket, academia: academia);
-  return '${ticket.folio}.html (generado en memoria)';
+  final html = generarComprobanteHtmlImprimible(
+    ticket: ticket,
+    academia: academia,
+  );
+  try {
+    final dataUri =
+        'data:text/html;charset=utf-8,${Uri.encodeComponent(html)}';
+    _jsWindowOpen(dataUri.toJS, '_blank'.toJS);
+  } on Object {
+    // Entorno sin ventana emergente disponible.
+  }
+  return '${ticket.folio}.html (abierto para impresión)';
 }
 
 Future<String> guardarComprobanteEscPosImpl({
