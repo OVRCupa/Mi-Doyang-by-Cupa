@@ -1233,53 +1233,105 @@ class _FilaAlumnoDashboard extends StatelessWidget {
     required this.dictamen,
   });
 
+  String _iniciales(Alumno a) {
+    final n = a.nombre.trim();
+    final ap = a.apellidos.trim();
+    final i1 = n.isNotEmpty ? n[0].toUpperCase() : '';
+    final i2 = ap.isNotEmpty ? ap[0].toUpperCase() : '';
+    return '$i1$i2';
+  }
+
   @override
   Widget build(BuildContext context) {
     final alDia = dictamen.adeudoCentavos == 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: <Widget>[
-            Text(
-              alumno.nombreCompleto,
-              style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: ColoresDoyang.papelDobok,
+              borderRadius: const BorderRadius.all(Radius.circular(10)),
+              border: Border.all(color: ColoresDoyang.bordePiedra),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: alDia
-                    ? ColoresDoyang.fondoJadeSuave
-                    : ColoresDoyang.fondoHongSuave,
-                borderRadius: const BorderRadius.all(Radius.circular(8)),
+            child: Text(
+              _iniciales(alumno),
+              style: TipografiaDoyang.metadato(
+                color: ColoresDoyang.tintaCinturonNegro,
+                peso: FontWeight.w700,
               ),
-              child: Text(
-                alDia
-                    ? 'Al corriente ✓'
-                    : 'Adeudo ${formatearMxn(dictamen.adeudoCentavos)}',
-                style: TipografiaDoyang.metadato(
-                  color: alDia
-                      ? ColoresDoyang.jadeAprobado
-                      : ColoresDoyang.selloHong,
-                  peso: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: <Widget>[
+                    Text(
+                      alumno.nombreCompleto,
+                      style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: alDia
+                                ? ColoresDoyang.jadeAprobado
+                                : ColoresDoyang.selloHong,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          alDia
+                              ? 'Al corriente'
+                              : 'Adeudo ${formatearMxn(dictamen.adeudoCentavos)}',
+                          style: TipografiaDoyang.metadato(
+                            color: alDia
+                                ? ColoresDoyang.jadeAprobado
+                                : ColoresDoyang.selloHong,
+                            peso: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    BeltWidget(
+                      grado: dictamen.gradoActual,
+                      minimalista: true,
+                    ),
+                    Text(
+                      '${alumno.horarioGrupo} · ${dictamen.asistenciasActuales}/${dictamen.asistenciasRequeridas} clases${dictamen.elegible ? " · Listo examen" : ""}',
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          '${alumno.horarioGrupo} · Asistencias: ${dictamen.asistenciasActuales}/${dictamen.asistenciasRequeridas}${dictamen.elegible ? " · Elegible examen" : ""}',
-          style: TipografiaDoyang.metadato(),
-        ),
-        const SizedBox(height: 6),
-        BeltWidget(grado: dictamen.gradoActual, compacto: true),
-      ],
+          ),
+        ],
+      ),
     );
   }
 }

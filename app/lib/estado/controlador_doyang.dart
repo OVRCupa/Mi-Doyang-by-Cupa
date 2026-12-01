@@ -527,10 +527,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   void sincronizarColaOutbox() {
-    final n = state.motor.marcarOutboxSincronizado();
-    _persistir(
-      exito: 'Sincronización completada: $n evento(s) enviados a la nube.',
+    unawaited(sincronizarConServidorDoyang());
+  }
+
+  Future<void> sincronizarConServidorDoyang() async {
+    final sincronizador = SincronizadorBackendDoyang(
+      config: ConfigBackendDoyang.desdeEntorno(),
     );
+    final res = await sincronizador.sincronizarOutbox(state.motor);
+    if (!res.servidorAlcanzado && res.pendientes > 0) {
+      // En modo offline local mantenemos la operación sin bloquear recepción
+      _persistir(exito: res.mensaje);
+      return;
+    }
+    _persistir(exito: res.mensaje);
   }
 
   bool registrarNuevoGasto({
@@ -763,13 +773,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
-  Future<void> sincronizarConSupabase() async {
-    final sincronizador = SincronizadorSupabase(
-      config: ConfigSupabase.desdeEntorno(),
-    );
-    final res = await sincronizador.sincronizarOutbox(state.motor);
-    _persistir(exito: res.mensaje);
-  }
+  // Sincronización conectada a SincronizadorBackendDoyang (Node.js/TS + SQL)
 
   // ── Derechos ARCO (LFPDPPP 2025) ─────────────────────────────────────────
 

@@ -5,74 +5,103 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import 'servicio_tickets_y_sync.dart';
 
-Future<ResultadoSyncSupabase> sincronizarOutboxImpl(
-  ConfigSupabase config,
+Future<ResultadoSyncBackend> sincronizarOutboxImpl(
+  ConfigBackendDoyang config,
   MotorDoyang motor,
 ) async {
   final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).toList();
   if (pendientes.isEmpty) {
-    return const ResultadoSyncSupabase(
+    return const ResultadoSyncBackend(
       sincronizados: 0,
       pendientes: 0,
+      servidorAlcanzado: true,
       mensaje: 'Todo está al día: no hay operaciones pendientes en la cola.',
     );
   }
   if (!config.estaConfigurado) {
-    return ResultadoSyncSupabase(
+    return ResultadoSyncBackend(
       sincronizados: 0,
       pendientes: pendientes.length,
+      servidorAlcanzado: false,
       mensaje:
           'Modo local offline: ${pendientes.length} operación(es) guardadas en disco.',
     );
   }
 
-  final cliente = HttpClient()..connectionTimeout = const Duration(seconds: 6);
-  var ok = 0;
+  final baseUrl = config.apiUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  final cliente = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+
   try {
-    for (final evento in pendientes) {
-      if (evento.tipoOperacion == 'EMITIR_TICKET_PAGO') {
-        final uri = Uri.parse(
-          '${config.url.replaceAll(RegExp(r'/+$'), '')}/rest/v1/rpc/procesar_pago_offline',
+    var token = (config.tokenJwt ?? '').trim();
+    if (token.isEmpty) {
+      final loginReq =
+          await cliente.postUrl(Uri.parse('$baseUrl/api/v1/auth/login'));
+      loginReq.headers.set('Content-Type', 'application/json; charset=utf-8');
+      loginReq.add(
+        utf8.encode(
+          jsonEncode(<String, dynamic>{
+            'correo': config.correo,
+            'password': config.password,
+          }),
+        ),
+      );
+      final loginRes = await loginReq.close();
+      final loginTexto = await loginRes.transform(utf8.decoder).join();
+      if (loginRes.statusCode < 200 || loginRes.statusCode >= 300) {
+        return ResultadoSyncBackend(
+          sincronizados: 0,
+          pendientes: pendientes.length,
+          servidorAlcanzado: true,
+          mensaje:
+              'Autenticación rechazada en servidor (${loginRes.statusCode}). La cola local sigue protegida.',
         );
-        final req = await cliente.postUrl(uri);
-        req.headers.set('apikey', config.anonKey);
-        req.headers.set(
-          'Authorization',
-          'Bearer ${config.accessToken ?? config.anonKey}',
-        );
-        req.headers.set('Content-Type', 'application/json; charset=utf-8');
-        req.add(
-          utf8.encode(
-            jsonEncode(<String, dynamic>{
-              'p_client_mutation_id': evento.id,
-              'p_folio': evento.payload['folio'],
-              'p_tutor_id': evento.payload['tutorId'],
-              'p_metodo_pago': evento.payload['metodoPago'],
-              'p_referencia_pago': evento.payload['referenciaPagoOpcional'],
-              'p_total_pagado_centavos': evento.payload['totalPagadoCentavos'],
-              'p_codigo_qr': evento.payload['codigoVerificacionQr'],
-            }),
-          ),
-        );
-        final res = await req.close();
-        await res.drain<void>();
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          ok++;
-        }
       }
+      final loginJson = jsonDecode(loginTexto) as Map<String, dynamic>;
+      token = (loginJson['token'] as String?) ?? '';
     }
-    return ResultadoSyncSupabase(
-      sincronizados: ok,
-      pendientes: pendientes.length - ok,
+
+    final syncReq =
+        await cliente.postUrl(Uri.parse('$baseUrl/api/v1/sync/outbox'));
+    syncReq.headers.set('Content-Type', 'application/json; charset=utf-8');
+    syncReq.headers.set('Authorization', 'Bearer $token');
+    syncReq.add(
+      utf8.encode(
+        jsonEncode(<String, dynamic>{
+          'academiaId': motor.academia.id,
+          'eventos': pendientes.map((e) => e.toJson()).toList(),
+          'snapshot': motor.toJson(),
+        }),
+      ),
+    );
+    final syncRes = await syncReq.close();
+    final syncTexto = await syncRes.transform(utf8.decoder).join();
+    if (syncRes.statusCode >= 200 && syncRes.statusCode < 300) {
+      final syncJson = jsonDecode(syncTexto) as Map<String, dynamic>;
+      final nuevos = (syncJson['procesadosNuevos'] as int?) ?? pendientes.length;
+      motor.marcarOutboxSincronizado();
+      return ResultadoSyncBackend(
+        sincronizados: nuevos,
+        pendientes: 0,
+        servidorAlcanzado: true,
+        mensaje:
+            'Sincronizado con servidor SQL: $nuevos operación(es) aplicadas.',
+      );
+    }
+
+    return ResultadoSyncBackend(
+      sincronizados: 0,
+      pendientes: pendientes.length,
+      servidorAlcanzado: true,
       mensaje:
-          'Sincronización completada: $ok enviadas, ${pendientes.length - ok} pendientes.',
+          'El servidor rechazó el lote (${syncRes.statusCode}). Revisa los eventos pendientes.',
     );
   } on Object {
-    return ResultadoSyncSupabase(
-      sincronizados: ok,
-      pendientes: pendientes.length - ok,
+    return ResultadoSyncBackend(
+      sincronizados: 0,
+      pendientes: pendientes.length,
+      servidorAlcanzado: false,
       mensaje:
-          'Sin conexión al servidor. Los ${pendientes.length - ok} eventos siguen seguros en la cola offline.',
+          'Servidor fuera de línea: ${pendientes.length} operación(es) seguras en disco local.',
     );
   } finally {
     cliente.close();
@@ -97,7 +126,8 @@ Future<String> guardarComprobanteHtmlImpl({
     await dir.create(recursive: true);
   }
   final nombreSeguro = ticket.folio.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-  final archivo = File('${dir.path}${Platform.pathSeparator}$nombreSeguro.html');
+  final archivo =
+      File('${dir.path}${Platform.pathSeparator}$nombreSeguro.html');
   final html = generarComprobanteHtmlImprimible(
     ticket: ticket,
     academia: academia,

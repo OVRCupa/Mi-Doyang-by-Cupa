@@ -3,44 +3,60 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import 'servicio_tickets_y_sync_web.dart'
     if (dart.library.io) 'servicio_tickets_y_sync_io.dart' as impl;
 
-class ConfigSupabase {
-  final String url;
-  final String anonKey;
-  final String? accessToken;
+/// Configuración de conexión al backend propio **Node.js / TypeScript + SQL**
+/// de **Mi Doyang by Cupa** (`D-04`, homologado con `OVR-CUPA-V2`).
+class ConfigBackendDoyang {
+  final String apiUrl;
+  final String correo;
+  final String password;
+  final String? tokenJwt;
 
-  const ConfigSupabase({
-    required this.url,
-    required this.anonKey,
-    this.accessToken,
+  const ConfigBackendDoyang({
+    required this.apiUrl,
+    this.correo = '',
+    this.password = '',
+    this.tokenJwt,
   });
 
-  factory ConfigSupabase.desdeEntorno() => const ConfigSupabase(
-        url: String.fromEnvironment('SUPABASE_URL'),
-        anonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+  factory ConfigBackendDoyang.desdeEntorno() => const ConfigBackendDoyang(
+        apiUrl: String.fromEnvironment(
+          'MI_DOYANG_API_URL',
+          defaultValue: 'http://127.0.0.1:8097',
+        ),
+        correo: String.fromEnvironment(
+          'MI_DOYANG_API_USER',
+          defaultValue: 'sabonim@leones.tkd',
+        ),
+        password: String.fromEnvironment(
+          'MI_DOYANG_API_PASSWORD',
+          defaultValue: 'DemoPassword2026!',
+        ),
+        tokenJwt: String.fromEnvironment('MI_DOYANG_JWT_TOKEN'),
       );
 
-  bool get estaConfigurado =>
-      url.trim().isNotEmpty && anonKey.trim().isNotEmpty;
+  bool get estaConfigurado => apiUrl.trim().isNotEmpty;
 }
 
-class ResultadoSyncSupabase {
+class ResultadoSyncBackend {
   final int sincronizados;
   final int pendientes;
+  final bool servidorAlcanzado;
   final String mensaje;
 
-  const ResultadoSyncSupabase({
+  const ResultadoSyncBackend({
     required this.sincronizados,
     required this.pendientes,
+    required this.servidorAlcanzado,
     required this.mensaje,
   });
 }
 
-class SincronizadorSupabase {
-  final ConfigSupabase config;
+class SincronizadorBackendDoyang {
+  final ConfigBackendDoyang config;
 
-  const SincronizadorSupabase({required this.config});
+  const SincronizadorBackendDoyang({required this.config});
 
-  Future<ResultadoSyncSupabase> sincronizarOutbox(MotorDoyang motor) =>
+  Future<ResultadoSyncBackend> sincronizarOutbox(MotorDoyang motor) =>
       impl.sincronizarOutboxImpl(config, motor);
 }
 

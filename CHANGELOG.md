@@ -1,6 +1,9 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Backend Propio Node.js / TypeScript + SQLite y PostgreSQL (`D-04`) y Diseño Minimalista de Alumnos:**
+  - Reemplazo de Supabase por el nuevo servidor propio `backend/` homologado con `OVR-CUPA-V2` (`Node.js >= 22.16` + TypeScript, doble adaptador `RepositorioSqliteDoyang` sobre `node:sqlite` y `RepositorioPostgresDoyang` con migración `backend/sql/001_esquema_postgres.sql`, JWT `HS256` + `scrypt`, aislamiento multi-tenant, RBAC, cola `outbox` idempotente y bloqueo anti-PAN/CVV), conectado a `SincronizadorBackendDoyang` en `app/`.
+  - Rediseño minimalista y limpio de las filas de **Alumnos en la academia**, **Caja** y **Padrón** eliminando la barra sólida de ancho completo y reemplazándola por avatar de iniciales, indicador limpio de estado y `BeltWidget(minimalista: true)` (pastilla discreta con miniatura real de la cinta Kup/Poom/Dan).
 - **Suite Oficial `MI DOYANG` recreando los 9 formatos maestros de `OVR CUPA` (`marca/` + `LogoMiDoyang` Halo):**
   - Generación de las 8 variantes maestras vectoriales/PNG en `marca/` (`01_oscuro_doble_linea` a `08_halo_transparente`) con los colores exactos `#031D38`, `#B20602`, `#111111`, `#F2F2F2`, `#111827` y `#041F3C`, tanto en formato **doble línea** (*PVC Reverso*) como en **barra única degradada** (*v2*) y **filete blanco + halo difuminado** sobre oscuro.
 - **Reajuste de Logo Bicolor + Alineación Izquierda de `"BY CUPA"` y Rediseño de Encabezado / Ajustes de Academia:**

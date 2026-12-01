@@ -12,3 +12,8 @@ build/
 /app/windows/flutter/ephemeral/
 /app/android/local.properties
 coverage/
+
+# Backend SQLite local y dependencias Node
+backend/data/
+backend/node_modules/
+

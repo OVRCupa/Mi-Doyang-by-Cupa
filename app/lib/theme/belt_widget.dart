@@ -15,12 +15,14 @@ class BeltWidget extends StatelessWidget {
   final GradoCinta grado;
   final bool compacto;
   final bool mostrarEtiqueta;
+  final bool minimalista;
 
   const BeltWidget({
     super.key,
     required this.grado,
     this.compacto = false,
     this.mostrarEtiqueta = true,
+    this.minimalista = false,
   });
 
   @override
@@ -30,6 +32,60 @@ class BeltWidget extends StatelessWidget {
         ? ColoresDoyang.desdeHex(grado.colorPuntaHex!)
         : null;
     final esAvanzada = grado.esAvanzada;
+    final esDan = grado.codigo.contains('Dan');
+
+    if (minimalista) {
+      return Semantics(
+        label: 'Grado ${grado.codigo}: ${grado.nombre}',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: ColoresDoyang.papelDobok,
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.all(color: ColoresDoyang.bordePiedra),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 28,
+                height: 11,
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.all(Radius.circular(3)),
+                  border: Border.all(
+                    color: ColoresDoyang.bordeCintaBlanca,
+                    width: 0.9,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CustomPaint(
+                  painter: _PintorFajaCinta(
+                    colorBase: colorBase,
+                    colorSecundario: colorSecundario,
+                    esAvanzada: esAvanzada,
+                    esPoom: grado.esPoom,
+                    esDan: esDan,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  '${grado.codigo} · ${grado.nombre.replaceFirst("Cinta ", "")}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TipografiaDoyang.metadato(
+                    color: ColoresDoyang.tintaCinturonNegro,
+                    peso: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final colorTexto = grado.esPoom
         ? ColoresDoyang.superficieTatami
         : (esAvanzada

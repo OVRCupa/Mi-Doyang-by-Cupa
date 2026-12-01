@@ -48,17 +48,17 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
 
 ---
 
-## 2026-11-23 · D-04 · Backend multi-tenant y sincronización — **Decidido: Supabase (PostgreSQL + Auth + Storage + Realtime) con RLS estricto por `academia_id`**
-- **Contexto:** Los datos deben estar sincronizados entre la PC de recepción en Windows, el celular del dueño/instructor y la app Android de cada padre de familia. Al ser un SaaS multi-academia (multi-tenant), una academia jamás debe poder leer ni modificar registros de otra academia, ni siquiera si un cliente manipula una petición desde la app.
+## 2026-11-25 · D-04 · Backend multi-tenant y sincronización — **Actualizado por decisión del dueño: Backend propio Node.js / TypeScript + PostgreSQL (producción) y SQLite (desarrollo/local), alineado a `OVR-CUPA-V2`**
+- **Contexto:** Los datos deben estar sincronizados entre la PC de recepción en Windows, el celular del dueño/instructor y la app Android de cada padre de familia. Inicialmente se evaluó Supabase, pero dentro del ecosistema **CUPA**, `OVR-CUPA-V2` ya opera sobre un stack propio en **Node.js (`>=22.16`) + TypeScript con doble adaptador relacional (`SQLite` local / `PostgreSQL` en servidor)**, sin dependencia de proveedores BaaS externos.
 - **Opciones:**
-  1. **Supabase** (PostgreSQL gestionado + GoTrue Auth + Storage con políticas + Realtime) utilizando una columna `academia_id` en todas las tablas operativas y políticas **Row Level Security (RLS)** en PostgreSQL basadas en el perfil del usuario autenticado.
-  2. **Firebase (Firestore + Auth + Storage)**.
-  3. **Backend propio desde cero (Node.js/Go + PostgreSQL en VPS)** mantenido por el equipo.
-- **Decisión:** **Opción 1 — Supabase con PostgreSQL multi-tenant y aislamiento por RLS (`academia_id`).**
+  1. **Backend propio en Node.js / TypeScript (`backend/`) con interfaz de persistencia dual (`node:sqlite` para desarrollo/pruebas y `PostgreSQL` en producción)**, autenticación JWT firmada (`HS256` + `scrypt`) y aislamiento estricto por `academia_id` y rol en cada transacción SQL.
+  2. **Supabase** (PostgreSQL gestionado + GoTrue Auth).
+  3. **Firebase (Firestore + Auth)**.
+- **Decisión:** **Opción 1 — Backend propio en Node.js / TypeScript + PostgreSQL (y SQLite local/pruebas), homologado con `OVR-CUPA-V2`.**
 - **Consecuencias:**
-  - El modelo financiero y académico (estados de cuenta, cargos, pagos parciales, inventario de tallas, inscripciones a exámenes y torneos) es intrínsecamente relacional; PostgreSQL garantiza integridad referencial y transacciones ACID que en NoSQL (Firestore) serían frágiles y costosas.
-  - La seguridad vive en el motor de base de datos (RLS): aunque hubiera un bug en la interfaz de Flutter, PostgreSQL rechaza cualquier `SELECT/INSERT/UPDATE/DELETE` fuera del `academia_id` o de los hijos asignados al `tutor_id`.
-  - Costo inicial $0 USD en etapa de desarrollo/piloto (Free Tier) y $25 USD/mes en producción (Pro Tier) para decenas de academias.
+  - Unifica el stack de servidor de toda la empresa (`OVR-CUPA-V2` y `Mi Doyang by Cupa`), permitiendo compartir infraestructura VPS/Cloud, respaldos SQL y conocimiento técnico sin depender de cuotas ni cambios de precios de Supabase.
+  - En desarrollo local, pruebas automatizadas e instalaciones de escritorio autónomas funciona al instante sobre `node:sqlite` sin instalar motores pesados; en producción multi-academia se conecta a **PostgreSQL** mediante `DATABASE_URL` manteniendo transacciones ACID e idempotencia en `eventos_outbox_procesados`.
+  - El servidor valida en cada petición el token JWT (`academiaId` + `rol`), bloquea cruces entre academias (`403 Forbidden`) y rechaza cualquier intento de enviar números de tarjeta PAN/CVV (`400 Bad Request`).
 
 ---
 

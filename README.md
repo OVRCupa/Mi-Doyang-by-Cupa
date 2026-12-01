@@ -23,8 +23,13 @@
 ```powershell
 $env:Path = "C:\src\flutter\bin;" + $env:Path
 
+# Backend propio Node.js / TypeScript (SQLite local + PostgreSQL prod)
+cd backend
+npm test
+npm start
+
 # Motor de dominio (Dart puro)
-cd core
+cd ..\core
 dart analyze
 dart test
 
@@ -32,9 +37,6 @@ dart test
 cd ..\app
 flutter analyze
 flutter test
-flutter run -d windows
-# o en celular/emulador Android:
-flutter run -d android
 ```
 
 ## Documentos

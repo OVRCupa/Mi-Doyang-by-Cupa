@@ -233,11 +233,23 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               ),
               const SizedBox(height: 10),
               for (final al in hijos) ...<Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      flex: 4,
-                      child: Column(
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ColoresDoyang.papelDobok,
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                    border: Border.all(color: ColoresDoyang.bordePiedra),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
@@ -247,21 +259,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                             ),
                           ),
                           Text(
-                            '${al.horarioGrupo} · Asistencias en grado: ${al.asistenciasEnGradoActual}',
+                            '${al.horarioGrupo} · Asistencias: ${al.asistenciasEnGradoActual}',
                             style: TipografiaDoyang.metadato(),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 5,
-                      child: BeltWidget(
+                      BeltWidget(
                         grado: estado.motor.obtenerGradoPorId(al.gradoActualId),
-                        compacto: true,
+                        minimalista: true,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 8),
               ],
@@ -713,10 +721,13 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        BeltWidget(
-                          grado:
-                              estado.motor.obtenerGradoPorId(al.gradoActualId),
-                          compacto: true,
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: BeltWidget(
+                            grado: estado.motor
+                                .obtenerGradoPorId(al.gradoActualId),
+                            minimalista: true,
+                          ),
                         ),
                       ],
                     ),

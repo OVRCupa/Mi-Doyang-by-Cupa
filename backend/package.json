@@ -1,0 +1,15 @@
+{
+  "name": "@ovrcupa/mi-doyang-backend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Backend multi-tenant de Mi Doyang by Cupa (Node.js/TypeScript + SQLite y PostgreSQL)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "test": "node --test test/*.test.ts"
+  }
+}
