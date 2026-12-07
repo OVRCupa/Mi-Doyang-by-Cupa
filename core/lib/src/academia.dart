@@ -61,6 +61,9 @@ class AcademiaConfig {
     this.leyendaTicket =
         'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
   }) {
+    if (nombre.trim().isEmpty) {
+      throw ArgumentError('El nombre de la academia no puede estar vacío.');
+    }
     if (diaLimitePago < 1 || diaLimitePago > 28) {
       throw ArgumentError.value(
         diaLimitePago,

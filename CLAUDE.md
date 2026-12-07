@@ -2,7 +2,7 @@
 
 Hereda las reglas del `CLAUDE.md` de la raíz del espacio. Lo de aquí gana si hay conflicto.
 
-- **Independencia:** Este proyecto es 100% independiente; no importes código, datos ni configuración de otras carpetas de proyecto (`marcador-tkd`, etc.). La comunicación futura con otros sistemas CUPA (como exportar competidores inscritos a un torneo) se hace mediante archivos estándar JSON/CSV.
+- **Independencia:** Este proyecto es 100% independiente; no importes código, datos ni configuración de otras carpetas de proyecto (`OSS Cupa Pocket`, etc.). La comunicación futura con otros sistemas CUPA (como exportar competidores inscritos a un torneo) se hace mediante archivos estándar JSON/CSV.
 - **Estructura de código (a partir de Compuerta C2):**
   - `core/`: lógica de dominio en Dart puro (sin Flutter): cálculo de mensualidades, descuentos familiares por hermanos, recargos por mora, folios y desglose de tickets, elegibilidad de ascenso de cinta/examen y control de inventario de equipo.
   - `app/`: aplicación multiplataforma Flutter para **Windows** (escritorio: recepción y administración) y **Android** (móvil: padres de familia e instructores), preparada para iOS.

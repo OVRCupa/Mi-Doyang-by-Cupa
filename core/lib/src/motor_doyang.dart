@@ -1101,18 +1101,103 @@ class MotorDoyang {
     return gasto;
   }
 
+  /// Cancela de forma inmutable y auditable un gasto operativo vigente,
+  /// descontándolo de [totalGastosVigentesCentavos] y recalculando
+  /// [balanceNetoCentavos].
+  GastoAcademia cancelarGasto({
+    required String gastoId,
+    required String motivo,
+    String actorUsuarioId = 'dueno-1',
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo los roles Dueño o Recepción pueden cancelar gastos de la academia.',
+      );
+    }
+    validarSinDatosTarjeta(motivo, campo: 'motivoCancelacionGasto');
+    final motivoLimpio = motivo.trim();
+    if (motivoLimpio.length < 3) {
+      throw ArgumentError(
+        'El motivo de cancelación del gasto debe tener al menos 3 caracteres.',
+      );
+    }
+    final idxGasto = gastos.indexWhere((g) => g.id == gastoId);
+    if (idxGasto < 0) {
+      throw StateError('Gasto no encontrado: $gastoId');
+    }
+    final gastoActual = gastos[idxGasto];
+    if (gastoActual.cancelado) {
+      throw StateError('El gasto ya se encuentra cancelado.');
+    }
+
+    final actualizado = gastoActual.copyWith(cancelado: true);
+    gastos[idxGasto] = actualizado;
+
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'CANCELACION_GASTO_OPERATIVO',
+      entidad: 'gastos_academia',
+      registroId: actualizado.id,
+      detalle:
+          'Cancelación de gasto ${actualizado.concepto} (${formatearMxn(actualizado.montoCentavos)}): $motivoLimpio',
+    );
+    _encolarOutbox(
+      tipoOperacion: 'CANCELAR_GASTO',
+      entidadId: actualizado.id,
+      payload: <String, dynamic>{
+        'gastoId': actualizado.id,
+        'motivo': motivoLimpio,
+        'montoCentavos': actualizado.montoCentavos,
+      },
+    );
+    return actualizado;
+  }
+
   /// Marca como sincronizados los eventos pendientes en [colaOutbox] y los
   /// tickets emitidos en modo offline.
-  int marcarOutboxSincronizado() {
+  ///
+  /// Cuando [idsEventos] es distinto de `null`, solo marca `sincronizado: true`
+  /// en los eventos incluidos en ese corte y actualiza `sincronizadoNube` en
+  /// los tickets correspondientes (o en todos si toda la cola quedó al día).
+  int marcarOutboxSincronizado({Set<String>? idsEventos}) {
     var sincronizados = 0;
+    if (idsEventos == null) {
+      for (var i = 0; i < colaOutbox.length; i++) {
+        if (!colaOutbox[i].sincronizado) {
+          colaOutbox[i] = colaOutbox[i].copyWith(sincronizado: true);
+          sincronizados++;
+        }
+      }
+      for (var i = 0; i < tickets.length; i++) {
+        if (!tickets[i].sincronizadoNube) {
+          tickets[i] = tickets[i].copyWith(sincronizadoNube: true);
+        }
+      }
+      return sincronizados;
+    }
+
+    final idsTicketsSincronizados = <String>{};
     for (var i = 0; i < colaOutbox.length; i++) {
-      if (!colaOutbox[i].sincronizado) {
-        colaOutbox[i] = colaOutbox[i].copyWith(sincronizado: true);
-        sincronizados++;
+      final ev = colaOutbox[i];
+      if (idsEventos.contains(ev.id)) {
+        if (!ev.sincronizado) {
+          colaOutbox[i] = ev.copyWith(sincronizado: true);
+          sincronizados++;
+        }
+        if (ev.tipoOperacion == 'EMITIR_TICKET_PAGO') {
+          idsTicketsSincronizados.add(ev.entidadId);
+        }
       }
     }
+
+    final todosSincronizados =
+        idsEventos.isNotEmpty && colaOutbox.every((e) => e.sincronizado);
     for (var i = 0; i < tickets.length; i++) {
-      if (!tickets[i].sincronizadoNube) {
+      if (!tickets[i].sincronizadoNube &&
+          (todosSincronizados ||
+              idsTicketsSincronizados.contains(tickets[i].id))) {
         tickets[i] = tickets[i].copyWith(sincronizadoNube: true);
       }
     }

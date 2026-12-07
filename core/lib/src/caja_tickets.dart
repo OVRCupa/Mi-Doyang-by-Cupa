@@ -232,19 +232,22 @@ final RegExp _patronCvvExplicito = RegExp(
   caseSensitive: false,
 );
 
-/// Valida que [referenciaPagoOpcional] no contenga un número de tarjeta
-/// bancaria (PAN de 13 a 19 dígitos) ni un código de seguridad CVV/CVC.
+/// Valida que [textoOpcional] no contenga un número de tarjeta bancaria
+/// (PAN de 13 a 19 dígitos) ni un código de seguridad CVV/CVC.
 ///
 /// Lanza [ViolacionPrivacidadException] si detecta datos financieros prohibidos
 /// conforme a `docs/privacidad.md`.
-void validarReferenciaPagoSegura(String? referenciaPagoOpcional) {
-  if (referenciaPagoOpcional == null || referenciaPagoOpcional.trim().isEmpty) {
+void validarSinDatosTarjeta(
+  String? textoOpcional, {
+  String campo = 'la referencia de pago',
+}) {
+  if (textoOpcional == null || textoOpcional.trim().isEmpty) {
     return;
   }
-  final texto = referenciaPagoOpcional.trim();
+  final texto = textoOpcional.trim();
   if (_patronCvvExplicito.hasMatch(texto)) {
     throw ViolacionPrivacidadException(
-      'Prohibido almacenar códigos CVV/CVC en la referencia de pago.',
+      'Prohibido almacenar códigos CVV/CVC en $campo.',
     );
   }
   for (final coincidencia in _patronPanTarjeta.allMatches(texto)) {
@@ -252,10 +255,22 @@ void validarReferenciaPagoSegura(String? referenciaPagoOpcional) {
         coincidencia.group(0)!.replaceAll(RegExp(r'[^0-9]'), '');
     if (soloDigitos.length >= 13 && soloDigitos.length <= 19) {
       throw ViolacionPrivacidadException(
-        'Prohibido almacenar números de tarjeta bancaria (PAN de 13 a 19 dígitos) en la referencia de pago. Registra únicamente los últimos 4 dígitos o el código de autorización.',
+        'Prohibido almacenar números de tarjeta bancaria (PAN de 13 a 19 dígitos) en $campo. Registra únicamente los últimos 4 dígitos o el código de autorización.',
       );
     }
   }
+}
+
+/// Valida que [referenciaPagoOpcional] no contenga un número de tarjeta
+/// bancaria (PAN de 13 a 19 dígitos) ni un código de seguridad CVV/CVC.
+///
+/// Lanza [ViolacionPrivacidadException] si detecta datos financieros prohibidos
+/// conforme a `docs/privacidad.md`.
+void validarReferenciaPagoSegura(String? referenciaPagoOpcional) {
+  validarSinDatosTarjeta(
+    referenciaPagoOpcional,
+    campo: 'la referencia de pago',
+  );
 }
 
 /// M3 · Ticket de Comprobante de Pago inmutable (D-05, D-06).

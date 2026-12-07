@@ -41,7 +41,7 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   3. **Desarrollo nativo separado** (C#/.NET para Windows + Kotlin para Android + Swift para iOS).
 - **Decisión:** **Opción 1 — Flutter para Windows y Android en v1.0, con compatibilidad iOS lista para v1.2.**
 - **Consecuencias:**
-  - Mismo lenguaje y stack que el resto del espacio de proyectos CUPA (`marcador-tkd`), aprovechando el conocimiento del equipo pequeño.
+  - Mismo lenguaje y stack que el resto del espacio de proyectos CUPA (`OSS Cupa Pocket`), aprovechando el conocimiento del equipo pequeño.
   - En **Windows**, acceso directo y sin fricciones del navegador a puertos USB/COM y cola de impresión para tickets térmicos, además de base de datos SQLite local en disco para operar sin internet.
   - En **Android**, experiencia nativa fluida con cámara para escanear QR de asistencias/tickets y compartir comprobantes por WhatsApp.
   - Se prohíbe usar paquetes que dependan exclusivamente de un solo sistema móvil; cualquier integración nativa (como impresión USB en Windows vs Bluetooth en Android/iOS) se abstrae detrás de una interfaz común (`TicketPrinterService`).
@@ -119,7 +119,7 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
 ---
 
 ## 2026-11-23 · D-09 · Arquitectura en paquetes (`core/` Dart puro + `app/` Flutter) — **Decidido: Separación estricta de reglas de negocio en `core/`**
-- **Contexto:** El cálculo de estados de cuenta (prorrateos, descuentos por 2.º y 3.er hermano, recargos por fecha de corte, pagos parciales/abonos, aplicación de saldo a favor), la elegibilidad para examen de cinta (asistencias mínimas desde el último grado + tiempo mínimo + sin adeudos vencidos), el control de stock de variantes de equipo (tallas de dobok, petos, espinilleras) y la generación de folios de tickets son reglas críticas donde un error matemático cuesta dinero y confianza. En `marcador-tkd` (`D-23`), separar el motor en un paquete Dart puro (`core/`) permitió ejecutar ~100 pruebas unitarias en menos de 2 segundos sin depender del SDK de Flutter.
+- **Contexto:** El cálculo de estados de cuenta (prorrateos, descuentos por 2.º y 3.er hermano, recargos por fecha de corte, pagos parciales/abonos, aplicación de saldo a favor), la elegibilidad para examen de cinta (asistencias mínimas desde el último grado + tiempo mínimo + sin adeudos vencidos), el control de stock de variantes de equipo (tallas de dobok, petos, espinilleras) y la generación de folios de tickets son reglas críticas donde un error matemático cuesta dinero y confianza. En `OSS Cupa Pocket` (`D-23`), separar el motor en un paquete Dart puro (`core/`) permitió ejecutar ~100 pruebas unitarias en menos de 2 segundos sin depender del SDK de Flutter.
 - **Opciones:**
   1. **Dos paquetes en el proyecto: `core/` (Dart puro, cero dependencias de Flutter ni de Supabase) y `app/` (Flutter UI + Drift + Supabase + Impresión).**
   2. **Monolito dentro de `app/lib/`** mezclando widgets, llamadas a Supabase y cálculos financieros.

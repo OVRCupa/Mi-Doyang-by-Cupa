@@ -29,6 +29,9 @@ class TicketTermicoWidget extends StatelessWidget {
       leyendaPie: academia.leyendaTicket,
     );
 
+    final primario = ColoresDoyang.primarioAcademiaAccesible(
+      academia.colorPrimarioHex,
+    );
     final colorSello = ticket.cancelado
         ? ColoresDoyang.selloHong
         : ColoresDoyang.jadeAprobado;
@@ -40,121 +43,289 @@ class TicketTermicoWidget extends StatelessWidget {
       decoration: BoxDecoration(
         color: ColoresDoyang.superficieTatami,
         borderRadius: const BorderRadius.all(
-          Radius.circular(DimensionesDoyang.radioContenedor),
+          Radius.circular(DimensionesDoyang.radioBoton),
         ),
-        border: Border.all(color: ColoresDoyang.bordePiedra, width: 1.2),
+        border: Border.all(color: ColoresDoyang.bordeFuerte, width: 1.1),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: ColoresDoyang.sombraSuave,
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
-      padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: LogoMiDoyang(
-              compacto: true,
-              sobreOscuro: false,
-              altoPersonalizado: 26,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Flexible(
-                child: Text(
-                  'FOLIO ${ticket.folio}',
-                  style: TipografiaDoyang.etiqueta(
-                    color: ColoresDoyang.tintaCinturonNegro,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: fondoSello,
-                  borderRadius: const BorderRadius.all(Radius.circular(4)),
-                  border: Border.all(color: colorSello),
-                ),
-                child: Text(
-                  ticket.cancelado ? 'CANCELADO' : 'PAGADO',
-                  style: TipografiaDoyang.metadato(
-                    color: colorSello,
-                    peso: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+          // Cinta superior institucional del recibo
           Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: ColoresDoyang.papelDobok,
-              borderRadius: const BorderRadius.all(Radius.circular(4)),
-              border: Border.all(color: ColoresDoyang.bordePiedra),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SelectableText(
-                textoTermico,
-                style: TipografiaDoyang.ticketMonoespaciado(
-                  compacto: anchoColumnas <= 32,
-                ),
-              ),
-            ),
+            height: 5,
+            color: ticket.cancelado ? ColoresDoyang.selloHong : primario,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: <Widget>[
-              SizedBox(
-                width: 56,
-                height: 56,
-                child: CustomPaint(
-                  painter: _PintorQrVerificacion(
-                    semilla: ticket.codigoVerificacionQr,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: <Widget>[
-                    Text(
-                      'QR de verificación inmutable',
-                      style: TipografiaDoyang.etiqueta(
-                        color: ColoresDoyang.tintaCinturonNegro,
+                    const LogoMiDoyang(
+                      compacto: true,
+                      sobreOscuro: false,
+                      altoPersonalizado: 25,
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ticket.codigoVerificacionQr,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TipografiaDoyang.metadato(),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ticket.sincronizadoNube
-                          ? 'Sincronizado con nube'
-                          : 'Guardado local (cola offline outbox)',
-                      style: TipografiaDoyang.metadato(
-                        color: ticket.sincronizadoNube
-                            ? ColoresDoyang.jadeAprobado
-                            : ColoresDoyang.ambarTatami,
-                        peso: FontWeight.w600,
+                      decoration: BoxDecoration(
+                        color: fondoSello,
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(DimensionesDoyang.radioPastilla),
+                        ),
+                        border: Border.all(color: colorSello),
+                      ),
+                      child: Text(
+                        ticket.cancelado ? 'CANCELADO' : 'PAGADO ✓',
+                        style: TipografiaDoyang.metadato(
+                          color: colorSello,
+                          peso: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        'Folio ${ticket.folio}',
+                        overflow: TextOverflow.ellipsis,
+                        style: TipografiaDoyang.ticketMonoespaciado(
+                          peso: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      EtiquetasDominioDoyang.metodoPago(ticket.metodoPago),
+                      style: TipografiaDoyang.metadato(peso: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                CustomPaint(
+                  size: const Size(double.infinity, 6),
+                  painter: const _PintorLineaPunteadaTicket(),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SelectableText(
+                    textoTermico,
+                    style: TipografiaDoyang.ticketMonoespaciado(
+                      compacto: anchoColumnas <= 32,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CustomPaint(
+                  size: const Size(double.infinity, 6),
+                  painter: const _PintorLineaPunteadaTicket(),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: <Widget>[
+                    Semantics(
+                      label:
+                          'Código QR de verificación del folio ${ticket.folio}',
+                      image: true,
+                      child: Container(
+                        width: 60,
+                        height: 60,
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: ColoresDoyang.superficieTatami,
+                          borderRadius:
+                              const BorderRadius.all(Radius.circular(6)),
+                          border: Border.all(color: ColoresDoyang.bordePiedra),
+                        ),
+                        child: CustomPaint(
+                          painter: _PintorQrVerificacion(
+                            semilla: ticket.codigoVerificacionQr,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Comprobante verificable con QR',
+                            style: TipografiaDoyang.etiqueta(
+                              color: ColoresDoyang.tintaCinturonNegro,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            ticket.codigoVerificacionQr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TipografiaDoyang.metadato(),
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                ticket.sincronizadoNube
+                                    ? Icons.cloud_done_outlined
+                                    : Icons.schedule_rounded,
+                                size: 14,
+                                color: ticket.sincronizadoNube
+                                    ? ColoresDoyang.jadeAprobado
+                                    : ColoresDoyang.ambarTatami,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  ticket.sincronizadoNube
+                                      ? 'Respaldado en servidor SQL'
+                                      : 'Guardado en caja local (Outbox)',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TipografiaDoyang.metadato(
+                                    color: ticket.sincronizadoNube
+                                        ? ColoresDoyang.jadeAprobado
+                                        : ColoresDoyang.ambarTatami,
+                                    peso: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          // Borde dentado inferior sutil de papel térmico cortado
+          SizedBox(
+            height: 7,
+            child: CustomPaint(
+              painter: const _PintorCortePapelTermico(),
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+/// Widget reutilizable de código QR determinista (usado tanto en tickets como
+/// en la credencial de acceso a tatami del alumno).
+class QrDeterministaDoyang extends StatelessWidget {
+  final String semilla;
+  final double tamano;
+  final String etiquetaSemantica;
+
+  const QrDeterministaDoyang({
+    super.key,
+    required this.semilla,
+    this.tamano = 56,
+    required this.etiquetaSemantica,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: etiquetaSemantica,
+      image: true,
+      child: Container(
+        width: tamano,
+        height: tamano,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: ColoresDoyang.superficieTatami,
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
+          border: Border.all(color: ColoresDoyang.bordePiedra),
+        ),
+        child: CustomPaint(
+          painter: _PintorQrVerificacion(semilla: semilla),
+        ),
+      ),
+    );
+  }
+}
+
+class _PintorLineaPunteadaTicket extends CustomPainter {
+  const _PintorLineaPunteadaTicket();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = ColoresDoyang.bordeFuerte
+      ..strokeWidth = 1.1;
+    const anchoGuion = 5.0;
+    const espacio = 4.0;
+    var x = 0.0;
+    final y = size.height / 2;
+    while (x < size.width) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset((x + anchoGuion).clamp(0.0, size.width), y),
+        p,
+      );
+      x += anchoGuion + espacio;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PintorCortePapelTermico extends CustomPainter {
+  const _PintorCortePapelTermico();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final relleno = Paint()
+      ..color = ColoresDoyang.papelDobok
+      ..style = PaintingStyle.fill;
+    final borde = Paint()
+      ..color = ColoresDoyang.bordeFuerte
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+
+    const paso = 10.0;
+    final path = Path()..moveTo(0, size.height);
+    var x = 0.0;
+    while (x < size.width) {
+      final mitad = (x + paso / 2).clamp(0.0, size.width);
+      final sig = (x + paso).clamp(0.0, size.width);
+      path.lineTo(mitad, 0);
+      path.lineTo(sig, size.height);
+      x += paso;
+    }
+    path.close();
+    canvas.drawPath(path, relleno);
+    canvas.drawPath(path, borde);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _PintorQrVerificacion extends CustomPainter {

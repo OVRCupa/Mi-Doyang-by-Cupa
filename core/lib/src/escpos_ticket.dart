@@ -20,20 +20,15 @@ Uint8List generarBytesEscPosTicket({
   // ESC t 2 — Tabla de caracteres PC850 / Latin-1 básica
   bytes.addAll(const <int>[0x1B, 0x74, 0x02]);
 
-  // Centrar encabezado en negrita y doble altura
-  bytes.addAll(const <int>[0x1B, 0x61, 0x01]); // Centrado
-  bytes.addAll(const <int>[0x1B, 0x45, 0x01]); // Negrita ON
-  bytes.addAll(const <int>[0x1D, 0x21, 0x01]); // Doble altura
-  bytes.addAll(_codificarAsciiSeguro(academia.nombre.toUpperCase()));
-  bytes.add(0x0A);
-  bytes.addAll(const <int>[0x1D, 0x21, 0x00]); // Tamaño normal
-  bytes.addAll(const <int>[0x1B, 0x45, 0x00]); // Negrita OFF
-
-  // Cuerpo del ticket alineado a la izquierda
+  // Cuerpo completo del ticket (incluye encabezado centrado de academia,
+  // dirección, teléfono, importes tabulares y leyenda al pie)
   bytes.addAll(const <int>[0x1B, 0x61, 0x00]); // Izquierda
   final texto = ticket.renderizarTicketTermico(
     anchoColumnas: cols,
     nombreAcademia: academia.nombre,
+    telefonoAcademia: academia.telefono,
+    direccionAcademia: academia.direccion,
+    leyendaPie: academia.leyendaTicket,
   );
   for (final linea in texto.split('\n')) {
     bytes.addAll(_codificarAsciiSeguro(linea));
@@ -65,6 +60,9 @@ String generarComprobanteHtmlImprimible({
     ticket.renderizarTicketTermico(
       anchoColumnas: 48,
       nombreAcademia: academia.nombre,
+      telefonoAcademia: academia.telefono,
+      direccionAcademia: academia.direccion,
+      leyendaPie: academia.leyendaTicket,
     ),
   );
 
@@ -140,6 +138,8 @@ List<int> _codificarAsciiSeguro(String texto) {
     'ü': 'u',
     'Ü': 'U',
     '·': '-',
+    '—': '-',
+    '–': '-',
     '°': 'o',
     'º': 'o',
   };

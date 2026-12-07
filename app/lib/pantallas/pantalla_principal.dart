@@ -11,8 +11,8 @@ import 'vista_instructor_android.dart';
 import 'vista_padre_android.dart';
 import 'vista_recepcion_windows.dart';
 
-/// Contenedor principal de **Mi Doyang by Cupa** que conecta el mismo estado
-/// reactivo (`ControladorDoyang`) con las 3 experiencias del producto:
+/// Contenedor principal de **Mi Doyang by Cupa** que conecta el estado
+/// reactivo (`ControladorDoyang`) con las vistas operativas:
 /// 1. Recepción / Dueño (Escritorio Windows)
 /// 2. Portal del Padre de Familia (Móvil Android)
 /// 3. Instructor / Sabonim en Tatami (Móvil Android)
@@ -26,24 +26,33 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
     if (estado.mostrarInicio) {
       return const PantallaInicioDoyang();
     }
+
+    final esOperadorAdministrativo = estado.rolActivo == RolUsuario.dueno ||
+        estado.rolActivo == RolUsuario.recepcion;
+    final primario = ColoresDoyang.primarioAcademiaAccesible(
+      estado.motor.academia.colorPrimarioHex,
+    );
     final pendientesOutbox =
         estado.motor.colaOutbox.where((e) => !e.sincronizado).length;
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
+        // BUG-015: Atajos F2/F3/F4 solo actúan en roles administrativos (nunca escalan privilegios)
         const SingleActivator(LogicalKeyboardKey.f2): () {
-          ctrl.cambiarRolActivo(RolUsuario.dueno);
-          ctrl.cambiarSeccionRecepcion(0);
+          if (!esOperadorAdministrativo) return;
+          if (estado.seccionRecepcionIndex == 0) {
+            ctrl.cobrarTodoFamiliaSeleccionada();
+          } else {
+            ctrl.cambiarSeccionRecepcion(0);
+          }
         },
         const SingleActivator(LogicalKeyboardKey.f3): () {
-          ctrl.cambiarRolActivo(RolUsuario.dueno);
-          ctrl.cambiarSeccionRecepcion(1);
+          if (!esOperadorAdministrativo) return;
+          ctrl.solicitarFocoBusqueda();
         },
         const SingleActivator(LogicalKeyboardKey.f4): () {
-          if (estado.rolActivo == RolUsuario.dueno ||
-              estado.rolActivo == RolUsuario.recepcion) {
-            ctrl.generarMensualidadesFamiliaSeleccionada();
-          }
+          if (!esOperadorAdministrativo) return;
+          ctrl.generarMensualidadesFamiliaSeleccionada();
         },
       },
       child: Focus(
@@ -53,7 +62,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Barra superior institucional: Logo arriba a la izquierda y nombre de academia centrado
+                // Barra superior institucional: Logo a la izquierda y academia centrada
                 Container(
                   decoration: BoxDecoration(
                     gradient: ColoresDoyang.gradienteEncabezado(
@@ -66,18 +75,34 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                   ),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final logoWidget = InkWell(
-                        onTap: ctrl.irAInicio,
-                        borderRadius:
-                            const BorderRadius.all(Radius.circular(8)),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          child: LogoMiDoyang(
-                            compacto: true,
-                            sobreOscuro: true,
+                      final logoWidget = Tooltip(
+                        message: 'Volver al panel de inicio',
+                        child: Material(
+                          color: ColoresDoyang.transparente,
+                          child: InkWell(
+                            onTap: ctrl.irAInicio,
+                            borderRadius:
+                                const BorderRadius.all(Radius.circular(8)),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight:
+                                    DimensionesDoyang.objetivoTactilMinimo,
+                              ),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: 1,
+                                  child: LogoMiDoyang(
+                                    compacto: true,
+                                    sobreOscuro: true,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       );
@@ -95,16 +120,37 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               color: ColoresDoyang.superficieTatami,
                             ),
                           ),
-                          Text(
-                            pendientesOutbox == 0
-                                ? 'En línea · Caja sincronizada'
-                                : 'Modo local · $pendientesOutbox en cola',
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TipografiaDoyang.metadato(
-                              color: ColoresDoyang.papelDobok,
-                            ),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: pendientesOutbox == 0
+                                      ? ColoresDoyang.fondoJadeSuave
+                                      : ColoresDoyang.fondoAmbarSuave,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  estado.sincronizando
+                                      ? 'Sincronizando cola con servidor...'
+                                      : pendientesOutbox == 0
+                                          ? 'En línea · Caja sincronizada'
+                                          : 'Modo local · $pendientesOutbox pendiente(s)',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TipografiaDoyang.metadato(
+                                    color: ColoresDoyang.papelDobok,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       );
@@ -116,29 +162,36 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                         children: <Widget>[
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-inicio'),
-                            etiqueta: 'Dashboard',
+                            etiqueta: 'Inicio',
+                            icono: Icons.space_dashboard_outlined,
                             activo: false,
+                            colorActivo: primario,
                             alTocar: ctrl.irAInicio,
                           ),
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-recepcion'),
                             etiqueta: 'Recepción',
-                            activo: estado.rolActivo == RolUsuario.dueno ||
-                                estado.rolActivo == RolUsuario.recepcion,
+                            icono: Icons.point_of_sale_outlined,
+                            activo: esOperadorAdministrativo,
+                            colorActivo: primario,
                             alTocar: () =>
                                 ctrl.cambiarRolActivo(RolUsuario.dueno),
                           ),
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-padre'),
                             etiqueta: 'Padres',
+                            icono: Icons.family_restroom_outlined,
                             activo: estado.rolActivo == RolUsuario.tutor,
+                            colorActivo: primario,
                             alTocar: () =>
                                 ctrl.cambiarRolActivo(RolUsuario.tutor),
                           ),
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-instructor'),
-                            etiqueta: 'Instructor',
+                            etiqueta: 'Tatami',
+                            icono: Icons.sports_martial_arts_outlined,
                             activo: estado.rolActivo == RolUsuario.instructor,
+                            colorActivo: primario,
                             alTocar: () =>
                                 ctrl.cambiarRolActivo(RolUsuario.instructor),
                           ),
@@ -161,7 +214,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               child: Center(child: centroAcademia),
                             ),
                             Expanded(
-                              flex: 3,
+                              flex: 5,
                               child: Align(
                                 alignment: Alignment.centerRight,
                                 child: chipsNavegacion,
@@ -174,12 +227,13 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: logoWidget,
+                          Row(
+                            children: <Widget>[
+                              logoWidget,
+                              const SizedBox(width: 8),
+                              Expanded(child: centroAcademia),
+                            ],
                           ),
-                          const SizedBox(height: 4),
-                          centroAcademia,
                           const SizedBox(height: 8),
                           Center(child: chipsNavegacion),
                         ],
@@ -187,36 +241,69 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                     },
                   ),
                 ),
-                // Avisos de retroalimentación inmediata
+
+                // Avisos de retroalimentación accesibles con región viva y tooltip
                 if (estado.avisoExito != null || estado.avisoError != null)
-                  Container(
-                    color: estado.avisoError != null
-                        ? ColoresDoyang.fondoHongSuave
-                        : ColoresDoyang.fondoJadeSuave,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            estado.avisoError ?? estado.avisoExito!,
-                            style: TipografiaDoyang.celda(
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: estado.avisoError != null
+                            ? ColoresDoyang.fondoHongSuave
+                            : ColoresDoyang.fondoJadeSuave,
+                        border: Border(
+                          bottom: BorderSide(
+                            color: estado.avisoError != null
+                                ? ColoresDoyang.selloHong
+                                    .withValues(alpha: 0.35)
+                                : ColoresDoyang.jadeAprobado
+                                    .withValues(alpha: 0.35),
+                          ),
+                        ),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            estado.avisoError != null
+                                ? Icons.error_outline_rounded
+                                : Icons.check_circle_outline_rounded,
+                            size: 18,
+                            color: estado.avisoError != null
+                                ? ColoresDoyang.selloHong
+                                : ColoresDoyang.jadeAprobado,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              estado.avisoError ?? estado.avisoExito!,
+                              style: TipografiaDoyang.celda(
+                                color: estado.avisoError != null
+                                    ? ColoresDoyang.selloHong
+                                    : ColoresDoyang.jadeAprobado,
+                                peso: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Cerrar aviso',
+                            onPressed: ctrl.limpiarAvisos,
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
                               color: estado.avisoError != null
                                   ? ColoresDoyang.selloHong
                                   : ColoresDoyang.jadeAprobado,
-                              peso: FontWeight.w700,
                             ),
                           ),
-                        ),
-                        IconButton(
-                          onPressed: ctrl.limpiarAvisos,
-                          icon: const Icon(Icons.close, size: 18),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
+
                 Expanded(
                   child: _construirVistaPorRol(estado.rolActivo),
                 ),
@@ -244,47 +331,71 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
 class _ChipSelectorVista extends StatelessWidget {
   final Key llave;
   final String etiqueta;
+  final IconData icono;
   final bool activo;
+  final Color colorActivo;
   final VoidCallback alTocar;
 
   const _ChipSelectorVista({
     required this.llave,
     required this.etiqueta,
+    required this.icono,
     required this.activo,
+    required this.colorActivo,
     required this.alTocar,
   });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: llave,
-      onTap: alTocar,
-      borderRadius: const BorderRadius.all(Radius.circular(8)),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 38),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: activo
-              ? ColoresDoyang.azulChung
-              : ColoresDoyang.tintaCinturonNegro.withValues(alpha: 0.45),
-          borderRadius: const BorderRadius.all(Radius.circular(8)),
-          border: Border.all(
-            color: activo
-                ? ColoresDoyang.papelDobok
-                : ColoresDoyang.superficieTatami.withValues(alpha: 0.30),
+    return Semantics(
+      button: true,
+      selected: activo,
+      child: Material(
+        color: ColoresDoyang.transparente,
+        child: InkWell(
+          key: llave,
+          onTap: alTocar,
+          borderRadius: const BorderRadius.all(
+            Radius.circular(DimensionesDoyang.radioBoton),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              etiqueta,
-              style: TipografiaDoyang.metadato(
-                color: ColoresDoyang.papelDobok,
-                peso: activo ? FontWeight.w700 : FontWeight.w600,
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: DimensionesDoyang.objetivoTactilMinimo,
+              minWidth: DimensionesDoyang.objetivoTactilMinimo,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: activo
+                  ? colorActivo
+                  : ColoresDoyang.tintaCinturonNegro.withValues(alpha: 0.36),
+              borderRadius: const BorderRadius.all(
+                Radius.circular(DimensionesDoyang.radioBoton),
+              ),
+              border: Border.all(
+                color: activo
+                    ? ColoresDoyang.superficieTatami.withValues(alpha: 0.72)
+                    : ColoresDoyang.superficieTatami.withValues(alpha: 0.22),
               ),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  icono,
+                  size: 16,
+                  color: ColoresDoyang.superficieTatami,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  etiqueta,
+                  style: TipografiaDoyang.metadato(
+                    color: ColoresDoyang.superficieTatami,
+                    peso: activo ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

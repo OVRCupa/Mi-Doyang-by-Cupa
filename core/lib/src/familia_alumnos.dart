@@ -116,7 +116,7 @@ class TutorFamilia {
   final ConsentimientoTutor consentimiento;
   final bool bloqueadoArco;
 
-  const TutorFamilia({
+  TutorFamilia({
     required this.id,
     required this.academiaId,
     required this.nombreCompleto,
@@ -125,7 +125,11 @@ class TutorFamilia {
     required this.parentesco,
     required this.consentimiento,
     this.bloqueadoArco = false,
-  });
+  }) {
+    if (nombreCompleto.trim().isEmpty) {
+      throw ArgumentError('El nombre completo del tutor no puede estar vacío.');
+    }
+  }
 
   TutorFamilia copyWith({
     String? id,
@@ -197,7 +201,7 @@ class Alumno {
   final String? telefonoEmergenciaOpcional;
   final String codigoQr;
 
-  const Alumno({
+  Alumno({
     required this.id,
     required this.academiaId,
     required this.tutorId,
@@ -216,7 +220,14 @@ class Alumno {
     this.alergiasCuidadosOpcional,
     this.telefonoEmergenciaOpcional,
     required this.codigoQr,
-  });
+  }) {
+    if (nombre.trim().isEmpty) {
+      throw ArgumentError('El nombre del alumno no puede estar vacío.');
+    }
+    if (apellidos.trim().isEmpty) {
+      throw ArgumentError('Los apellidos del alumno no pueden estar vacíos.');
+    }
+  }
 
   String get nombreCompleto => '$nombre $apellidos'.trim();
 

@@ -1178,4 +1178,343 @@ void main() {
       },
     );
   });
+
+  group('5 · Correcciones de raíz (BUG-007, BUG-008, BUG-014 y BUG-018)', () {
+    test(
+      'BUG-007 · cancelarGasto descuenta egresos vigentes, recalcula balance neto, encola CANCELAR_GASTO y aplica RBAC/Anti-PAN',
+      () {
+        final motor = MotorDoyang.demo();
+        // Demo inicial: $800.00 cobrados, $500.00 en gastos ($320 + $180), balance neto +$300.00
+        expect(motor.totalGastosVigentesCentavos, equals(50000));
+        expect(motor.balanceNetoCentavos, equals(30000));
+
+        // RBAC: instructor y tutor tienen prohibido cancelar gastos
+        for (final rolSinPermiso in <RolUsuario>[
+          RolUsuario.instructor,
+          RolUsuario.tutor,
+        ]) {
+          expect(
+            () => motor.cancelarGasto(
+              gastoId: 'gasto-demo-1',
+              motivo: 'Intento sin permiso',
+              actorUsuarioId: 'usr-${rolSinPermiso.name}',
+              rolActor: rolSinPermiso,
+            ),
+            throwsStateError,
+          );
+        }
+
+        // Motivo demasiado corto (< 3 caracteres tras trim)
+        expect(
+          () => motor.cancelarGasto(
+            gastoId: 'gasto-demo-1',
+            motivo: '  ab ',
+          ),
+          throwsArgumentError,
+        );
+
+        // Bloqueo Anti-PAN / CVV en motivo de cancelación de gasto
+        expect(
+          () => motor.cancelarGasto(
+            gastoId: 'gasto-demo-1',
+            motivo: 'Reembolso a tarjeta 4152 3133 4444 5555',
+          ),
+          throwsA(isA<ViolacionPrivacidadException>()),
+        );
+        expect(
+          () => motor.cancelarGasto(
+            gastoId: 'gasto-demo-1',
+            motivo: 'Cancelado CVV 123',
+          ),
+          throwsA(isA<ViolacionPrivacidadException>()),
+        );
+
+        // Gasto inexistente lanza StateError
+        expect(
+          () => motor.cancelarGasto(
+            gastoId: 'gasto-inexistente-999',
+            motivo: 'Factura duplicada',
+          ),
+          throwsStateError,
+        );
+
+        // Cancelación válida por Dueño sobre gasto-demo-1 ($320.00 MXN = 32000 centavos)
+        final cancelado = motor.cancelarGasto(
+          gastoId: 'gasto-demo-1',
+          motivo: '  Factura duplicada por proveedor  ',
+          actorUsuarioId: 'dueno-1',
+          rolActor: RolUsuario.dueno,
+        );
+        expect(cancelado.cancelado, isTrue);
+        expect(motor.totalGastosVigentesCentavos, equals(18000));
+        expect(motor.balanceNetoCentavos, equals(62000));
+        expect(
+          motor.bitacoraAuditoria.any(
+            (b) => b.registroId == 'gasto-demo-1' && b.accion.contains('GASTO'),
+          ),
+          isTrue,
+        );
+
+        final eventoOutbox = motor.colaOutbox.last;
+        expect(eventoOutbox.tipoOperacion, equals('CANCELAR_GASTO'));
+        expect(eventoOutbox.entidadId, equals('gasto-demo-1'));
+        expect(
+          eventoOutbox.payload,
+          equals(<String, dynamic>{
+            'gastoId': 'gasto-demo-1',
+            'motivo': 'Factura duplicada por proveedor',
+            'montoCentavos': 32000,
+          }),
+        );
+
+        // Impide doble cancelación del mismo gasto
+        expect(
+          () => motor.cancelarGasto(
+            gastoId: 'gasto-demo-1',
+            motivo: 'Segundo intento de cancelación',
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'El gasto ya se encuentra cancelado.',
+            ),
+          ),
+        );
+
+        // Recepción también puede cancelar un gasto vigente (gasto-demo-2 = 18000 centavos)
+        final canceladoRecepcion = motor.cancelarGasto(
+          gastoId: 'gasto-demo-2',
+          motivo: 'Error de monto capturado en mostrador',
+          actorUsuarioId: 'recepcion-1',
+          rolActor: RolUsuario.recepcion,
+        );
+        expect(canceladoRecepcion.cancelado, isTrue);
+        expect(motor.totalGastosVigentesCentavos, equals(0));
+        expect(motor.balanceNetoCentavos, equals(80000));
+      },
+    );
+
+    test(
+      'BUG-008 · marcarOutboxSincronizado(idsEventos: ...) respeta eventos y tickets agregados después del corte',
+      () {
+        final motor = MotorDoyang.demo();
+
+        // 1. Operación antes del corte de sincronización
+        final ticketAntes = motor.registrarCobro(
+          tutorId: 'tutor-laura',
+          abonosPorCargoId: const <String, int>{
+            'cargo-mens-sofia-2026-11': 30000,
+          },
+          metodoPago: MetodoPago.efectivo,
+        );
+        expect(ticketAntes.sincronizadoNube, isFalse);
+
+        final idsCorte = motor.colaOutbox
+            .where((e) => !e.sincronizado)
+            .map((e) => e.id)
+            .toSet();
+        expect(idsCorte.length, equals(1));
+
+        // 2. Mientras el envío HTTP está en vuelo, ocurren nuevas operaciones locales
+        final ticketDespues = motor.registrarCobro(
+          tutorId: 'tutor-carlos',
+          abonosPorCargoId: const <String, int>{
+            'cargo-mens-diego-2026-11': 40000,
+          },
+          metodoPago: MetodoPago.transferencia,
+          referenciaPagoOpcional: 'SPEI-POST-CORTE',
+        );
+        final gastoDespues = motor.registrarGasto(
+          concepto: 'Garrafones de agua',
+          categoria: CategoriaGasto.serviciosBasicos,
+          montoCentavos: 12000,
+        );
+
+        // 3. Termina el envío del lote inicial: solo se marcan los eventos de idsCorte
+        final marcados = motor.marcarOutboxSincronizado(idsEventos: idsCorte);
+        expect(marcados, equals(1));
+
+        // El evento del corte y su ticket quedaron sincronizados
+        final evAntes =
+            motor.colaOutbox.firstWhere((e) => idsCorte.contains(e.id));
+        expect(evAntes.sincronizado, isTrue);
+        expect(
+          motor.tickets.firstWhere((t) => t.id == ticketAntes.id).sincronizadoNube,
+          isTrue,
+        );
+
+        // Los eventos posteriores al corte y el ticket posterior siguen pendientes
+        final pendientesRestantes =
+            motor.colaOutbox.where((e) => !e.sincronizado).toList();
+        expect(pendientesRestantes.length, equals(2));
+        expect(
+          pendientesRestantes.map((e) => e.entidadId),
+          containsAll(<String>[ticketDespues.id, gastoDespues.id]),
+        );
+        expect(
+          motor.tickets
+              .firstWhere((t) => t.id == ticketDespues.id)
+              .sincronizadoNube,
+          isFalse,
+        );
+
+        // 4. Llamada sin argumentos sigue marcando todo lo pendiente
+        final marcadosFinal = motor.marcarOutboxSincronizado();
+        expect(marcadosFinal, equals(2));
+        expect(motor.colaOutbox.every((e) => e.sincronizado), isTrue);
+        expect(motor.tickets.every((t) => t.sincronizadoNube), isTrue);
+      },
+    );
+
+    test(
+      'BUG-014 · AcademiaConfig, TutorFamilia y Alumno rechazan nombres vacíos o de solo espacios',
+      () {
+        final motor = MotorDoyang.demo();
+
+        for (final vacio in const <String>['', '   ', '\t\n ']) {
+          expect(
+            () => motor.academia.copyWith(nombre: vacio),
+            throwsA(
+              isA<ArgumentError>().having(
+                (e) => e.message,
+                'message',
+                'El nombre de la academia no puede estar vacío.',
+              ),
+            ),
+          );
+
+          expect(
+            () => TutorFamilia(
+              id: 'tutor-vacio',
+              academiaId: motor.academia.id,
+              nombreCompleto: vacio,
+              telefonoWhatsapp: '5512345678',
+              correo: 'vacio@familia.mx',
+              parentesco: 'Padre',
+              consentimiento: const ConsentimientoTutor(
+                tutorId: 'tutor-vacio',
+                declaracionPatriaPotestad: true,
+                aceptoAvisoIntegral: true,
+                versionAviso: 'v2026.1',
+                registradoEnIso: '2026-11-23T12:00:00Z',
+              ),
+            ),
+            throwsArgumentError,
+          );
+
+          expect(
+            () => Alumno(
+              id: 'alumno-nombre-vacio',
+              academiaId: motor.academia.id,
+              tutorId: 'tutor-laura',
+              nombre: vacio,
+              apellidos: 'Hernández',
+              fechaNacimientoIso: '2015-04-12',
+              sexoRama: SexoRama.varonil,
+              gradoActualId: 'grado-10-kup',
+              fechaUltimoGradoIso: '2026-06-15',
+              asistenciasEnGradoActual: 0,
+              horarioGrupo: 'Infantil 17:00',
+              codigoQr: 'QR-VACIO-1',
+            ),
+            throwsArgumentError,
+          );
+
+          expect(
+            () => Alumno(
+              id: 'alumno-apellido-vacio',
+              academiaId: motor.academia.id,
+              tutorId: 'tutor-laura',
+              nombre: 'Mateo',
+              apellidos: vacio,
+              fechaNacimientoIso: '2015-04-12',
+              sexoRama: SexoRama.varonil,
+              gradoActualId: 'grado-10-kup',
+              fechaUltimoGradoIso: '2026-06-15',
+              asistenciasEnGradoActual: 0,
+              horarioGrupo: 'Infantil 17:00',
+              codigoQr: 'QR-VACIO-2',
+            ),
+            throwsArgumentError,
+          );
+        }
+
+        // La anonimización ARCO sigue funcionando con valores no vacíos
+        motor.ejecutarBajaArcoTutorOAlumno(
+          tutorId: 'tutor-laura',
+          ejecutadoPorId: 'dueno-1',
+        );
+        expect(
+          motor.obtenerTutorPorId('tutor-laura').nombreCompleto,
+          equals('TUTOR CANCELADO ARCO'),
+        );
+        expect(
+          motor.obtenerAlumnoPorId('alumno-mateo').nombre,
+          equals('REGISTRO CANCELADO'),
+        );
+        expect(
+          motor.obtenerAlumnoPorId('alumno-mateo').apellidos,
+          equals('ARCO'),
+        );
+      },
+    );
+
+    test(
+      'BUG-018 · generarComprobanteHtmlImprimible y generarBytesEscPosTicket incluyen telefono, direccion y leyendaTicket sin duplicar nombre',
+      () {
+        final motor = MotorDoyang.demo();
+        final academiaPersonalizada = motor.academia.copyWith(
+          nombre: 'Dojang Tigres del Sur',
+          telefono: '55 9090 1212',
+          direccion: 'Calz. de Tlalpan 2500, Coyoacán, CDMX',
+          leyendaTicket:
+              'Recibo escolar personalizado — Conserve este comprobante para aclaraciones.',
+        );
+        motor.actualizarAcademia(academiaPersonalizada);
+
+        final ticket = motor.tickets.first;
+
+        final html = generarComprobanteHtmlImprimible(
+          ticket: ticket,
+          academia: motor.academia,
+        );
+        final htmlCompacto = html.replaceAll(RegExp(r'\s+'), ' ');
+        expect(html, contains('55 9090 1212'));
+        expect(html, contains('Calz. de Tlalpan 2500, Coyoacán, CDMX'));
+        expect(
+          htmlCompacto,
+          contains(
+            'Recibo escolar personalizado — Conserve este comprobante para aclaraciones.',
+          ),
+        );
+
+        final bytes = generarBytesEscPosTicket(
+          ticket: ticket,
+          academia: motor.academia,
+          anchoColumnas: 48,
+        );
+        final textoEscPos = String.fromCharCodes(bytes);
+        final textoEscPosCompacto = textoEscPos.replaceAll(RegExp(r'\s+'), ' ');
+        expect(textoEscPos, contains('55 9090 1212'));
+        expect(textoEscPos, contains('Calz. de Tlalpan 2500, Coyoacan, CDMX'));
+        expect(
+          textoEscPosCompacto,
+          contains(
+            'Recibo escolar personalizado - Conserve este comprobante para aclaraciones.',
+          ),
+        );
+
+        final ocurrenciasNombre = RegExp('DOJANG TIGRES DEL SUR')
+            .allMatches(textoEscPos)
+            .length;
+        expect(
+          ocurrenciasNombre,
+          equals(1),
+          reason:
+              'generarBytesEscPosTicket imprimió más de una vez el nombre de la academia en el encabezado.',
+        );
+      },
+    );
+  });
 }

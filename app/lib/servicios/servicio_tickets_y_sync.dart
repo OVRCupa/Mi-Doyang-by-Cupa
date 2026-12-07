@@ -41,12 +41,14 @@ class ResultadoSyncBackend {
   final int sincronizados;
   final int pendientes;
   final bool servidorAlcanzado;
+  final bool huboErrorServidor;
   final String mensaje;
 
   const ResultadoSyncBackend({
     required this.sincronizados,
     required this.pendientes,
     required this.servidorAlcanzado,
+    this.huboErrorServidor = false,
     required this.mensaje,
   });
 }

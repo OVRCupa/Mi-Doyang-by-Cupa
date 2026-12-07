@@ -69,40 +69,171 @@ export interface RepositorioDoyang {
 }
 
 // Protección estricta anti-PAN (13 a 19 dígitos de tarjeta) y códigos CVV en el servidor
-const PATRON_PAN_TARJETA = /(?:\d[ -]*?){13,19}/;
-const PATRON_CVV = /\b(?:cvv|cvc|nip)\s*[:=]?\s*\d{3,4}\b/i;
+const PATRON_PAN_TARJETA = /(?<!\d)(?:\d[ -]*?){13,19}(?!\d)/;
+const PATRON_CVV =
+  /\b(?:cvv2?|cvc2?|cid|nip|c[oó]d(?:igo)?\.?\s*(?:de\s*)?seg(?:uridad)?)\s*[:=#-]?\s*\d{3,4}\b/i;
 
-export function validarPayloadSinDatosTarjeta(valor: unknown): void {
-  const serializado = JSON.stringify(valor ?? {});
-  if (PATRON_PAN_TARJETA.test(serializado) || PATRON_CVV.test(serializado)) {
-    throw new Error(
-      'VIOLACION_PCI: Prohibido enviar o almacenar números de tarjeta bancaria (PAN) o códigos CVV.',
-    );
+const CLAVES_EXCLUIDAS_INSPECCION_PCI = new Set<string>([
+  'id',
+  'eventoId',
+  'academiaId',
+  'entidadId',
+  'usuarioId',
+  'tutorId',
+  'tutorIdOpcional',
+  'alumnoId',
+  'cargoId',
+  'folio',
+  'codigoVerificacionQr',
+  'codigoQr',
+  'telefono',
+  'telefonoAcademia',
+  'telefonoWhatsapp',
+  'telefonoEmergenciaOpcional',
+  'emitidoEnIso',
+  'creadoEnIso',
+  'registradoEnIso',
+  'registradaEnIso',
+  'evaluadoEnIso',
+  'actualizadoEnIso',
+  'responsivaAceptadaEnIso',
+]);
+
+function inspeccionarValorSinDatosTarjeta(actual: unknown, visitados: WeakSet<object>): void {
+  if (actual === null || actual === undefined) {
+    return;
+  }
+  if (typeof actual === 'number' || typeof actual === 'boolean') {
+    // Nunca convertir números flotantes IEEE-754 (ej. 36.300000000000004) a cadenas para anti-PAN
+    return;
+  }
+  if (typeof actual === 'string') {
+    if (PATRON_PAN_TARJETA.test(actual) || PATRON_CVV.test(actual)) {
+      throw new Error(
+        'VIOLACION_PCI: Prohibido enviar o almacenar números de tarjeta bancaria (PAN) o códigos CVV.',
+      );
+    }
+    return;
+  }
+  if (typeof actual === 'object') {
+    if (visitados.has(actual)) {
+      return;
+    }
+    visitados.add(actual);
+    if (Array.isArray(actual)) {
+      for (const elemento of actual) {
+        inspeccionarValorSinDatosTarjeta(elemento, visitados);
+      }
+      return;
+    }
+    for (const [clave, subvalor] of Object.entries(actual as Record<string, unknown>)) {
+      if (CLAVES_EXCLUIDAS_INSPECCION_PCI.has(clave)) {
+        continue;
+      }
+      inspeccionarValorSinDatosTarjeta(subvalor, visitados);
+    }
   }
 }
 
-const OPERACIONES_SOLO_ADMINISTRACION = new Set<string>([
+export function validarPayloadSinDatosTarjeta(valor: unknown): void {
+  inspeccionarValorSinDatosTarjeta(valor, new WeakSet<object>());
+}
+
+const OPERACIONES_SOLO_DUENO = new Set<string>([
   'ACTUALIZAR_ACADEMIA',
   'GUARDAR_GRADO_CINTA',
-  'EMITIR_TICKET_PAGO',
-  'CANCELAR_TICKET_PAGO',
-  'REGISTRAR_GASTO',
-  'GENERAR_CARGO_MENSUALIDAD',
-  'APLICAR_RECARGO_MORA',
+  'EJECUTAR_BAJA_ARCO',
   'BAJA_BLOQUEO_ARCO',
 ]);
 
+const OPERACIONES_SOLO_ADMINISTRACION = new Set<string>([
+  'EMITIR_TICKET_PAGO',
+  'CANCELAR_TICKET_PAGO',
+  'REGISTRAR_GASTO',
+  'CANCELAR_GASTO',
+  'REGISTRAR_TUTOR',
+  'REGISTRAR_ALUMNO',
+  'REGISTRAR_CARGO',
+  'GENERAR_CARGO_MENSUALIDAD',
+  'APLICAR_RECARGO_MORA',
+  'CREAR_CONVOCATORIA_EXAMEN',
+  'GUARDAR_PRODUCTO_EQUIPO',
+  'ENTREGAR_PEDIDO_EQUIPO',
+  'CREAR_TORNEO',
+  'REVOCAR_CONSENTIMIENTO_SALUD',
+]);
+
+const OPERACIONES_PERMITIDAS_INSTRUCTOR = new Set<string>([
+  'REGISTRAR_ASISTENCIA',
+  'EVALUAR_EXAMEN_GRADO',
+]);
+
+const OPERACIONES_PERMITIDAS_TUTOR = new Set<string>([
+  'CREAR_PEDIDO_EQUIPO',
+  'INSCRIBIR_TORNEO',
+  'INSCRIBIR_ALUMNO_TORNEO',
+  'INSCRIBIR_ALUMNO_EXAMEN',
+]);
+
 export function validarPermisoRolOperacion(rol: RolUsuarioDoyang, tipoOperacion: string): void {
+  if (!tipoOperacion || !tipoOperacion.trim()) {
+    throw new Error('PERMISO_DENEGADO: Tipo de operación vacío o inválido.');
+  }
+  if (OPERACIONES_SOLO_DUENO.has(tipoOperacion)) {
+    if (rol !== 'dueno') {
+      throw new Error(
+        `PERMISO_DENEGADO: Solo el rol 'dueno' está autorizado para ejecutar '${tipoOperacion}'.`,
+      );
+    }
+    return;
+  }
   if (OPERACIONES_SOLO_ADMINISTRACION.has(tipoOperacion)) {
     if (rol !== 'dueno' && rol !== 'recepcion') {
       throw new Error(
         `PERMISO_DENEGADO: El rol '${rol}' no está autorizado para ejecutar '${tipoOperacion}'.`,
       );
     }
+    return;
   }
-  if (tipoOperacion === 'CANCELAR_TICKET_PAGO' && rol !== 'dueno') {
-    throw new Error('PERMISO_DENEGADO: Solo el rol dueno puede cancelar tickets emitidos.');
+  if (rol === 'instructor') {
+    if (!OPERACIONES_PERMITIDAS_INSTRUCTOR.has(tipoOperacion)) {
+      throw new Error(
+        `PERMISO_DENEGADO: El rol 'instructor' solo puede ejecutar operaciones de tatami, no '${tipoOperacion}'.`,
+      );
+    }
+    return;
   }
+  if (rol === 'tutor') {
+    if (!OPERACIONES_PERMITIDAS_TUTOR.has(tipoOperacion)) {
+      throw new Error(
+        `PERMISO_DENEGADO: El rol 'tutor' no está autorizado para ejecutar '${tipoOperacion}'.`,
+      );
+    }
+    return;
+  }
+  if (rol !== 'dueno' && rol !== 'recepcion') {
+    throw new Error(
+      `PERMISO_DENEGADO: El rol '${rol}' no está reconocido para ejecutar '${tipoOperacion}'.`,
+    );
+  }
+}
+
+function extraerEnteroPositivoFinito(valor: unknown, nombreCampo: string): number {
+  const num = Number(valor);
+  if (!Number.isFinite(num) || Math.trunc(num) <= 0) {
+    throw new Error(
+      `DATOS_INVALIDOS: El campo '${nombreCampo}' debe ser un entero positivo finito en centavos.`,
+    );
+  }
+  return Math.trunc(num);
+}
+
+function normalizarMetodoPagoSql(valor: unknown): 'efectivo' | 'transferencia' | 'terminal' {
+  const metodo = String(valor ?? 'efectivo');
+  if (metodo === 'efectivo' || metodo === 'transferencia' || metodo === 'terminal') {
+    return metodo;
+  }
+  return 'efectivo';
 }
 
 /**
@@ -452,21 +583,29 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
           academiaId,
         );
     } else if (ev.tipoOperacion === 'EMITIR_TICKET_PAGO') {
+      const totalPagadoCentavos = extraerEnteroPositivoFinito(
+        p.totalPagadoCentavos,
+        'totalPagadoCentavos',
+      );
+      const folio = String(p.folio ?? '').trim();
+      if (!folio) {
+        throw new Error('DATOS_INVALIDOS: El folio del ticket es obligatorio.');
+      }
       this.db
         .prepare(
           `INSERT INTO tickets_pago
             (id, academia_id, folio, tutor_id, metodo_pago, referencia_pago, total_pagado_centavos, codigo_verificacion_qr, cancelado, emitido_en_iso)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-           ON CONFLICT(id) DO NOTHING`,
+           ON CONFLICT DO NOTHING`,
         )
         .run(
           String(p.id ?? ev.entidadId),
           academiaId,
-          String(p.folio),
-          String(p.tutorId),
-          String(p.metodoPago ?? 'efectivo'),
+          folio,
+          String(p.tutorId ?? ''),
+          normalizarMetodoPagoSql(p.metodoPago),
           p.referenciaPagoOpcional != null ? String(p.referenciaPagoOpcional) : null,
-          Number(p.totalPagadoCentavos),
+          totalPagadoCentavos,
           String(p.codigoVerificacionQr ?? ''),
           String(p.emitidoEnIso ?? ev.creadoEnIso),
         );
@@ -480,10 +619,11 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         .run(
           p.motivoCancelacionOpcional != null ? String(p.motivoCancelacionOpcional) : 'Cancelado',
           p.folioReversoOpcional != null ? String(p.folioReversoOpcional) : null,
-          String(p.id ?? ev.entidadId),
+          String(p.id ?? p.ticketId ?? ev.entidadId),
           academiaId,
         );
     } else if (ev.tipoOperacion === 'REGISTRAR_GASTO') {
+      const montoCentavos = extraerEnteroPositivoFinito(p.montoCentavos, 'montoCentavos');
       this.db
         .prepare(
           `INSERT INTO gastos_academia
@@ -494,13 +634,21 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         .run(
           String(p.id ?? ev.entidadId),
           academiaId,
-          String(p.concepto),
+          String(p.concepto ?? 'Gasto operativo'),
           String(p.categoria ?? 'otros'),
-          Number(p.montoCentavos),
-          String(p.metodoPago ?? 'efectivo'),
+          montoCentavos,
+          normalizarMetodoPagoSql(p.metodoPago),
           p.referenciaOpcional != null ? String(p.referenciaOpcional) : null,
           String(p.fechaIso ?? ev.creadoEnIso.slice(0, 10)),
         );
+    } else if (ev.tipoOperacion === 'CANCELAR_GASTO') {
+      this.db
+        .prepare(
+          `UPDATE gastos_academia
+           SET cancelado = 1
+           WHERE id = ? AND academia_id = ?`,
+        )
+        .run(String(p.id ?? p.gastoId ?? ev.entidadId), academiaId);
     }
   }
 
@@ -681,6 +829,11 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
 
     try {
       await cliente.query('BEGIN');
+      await cliente.query(
+        `INSERT INTO academias (id, nombre) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+        [academiaId, academiaId],
+      );
+
       for (const ev of eventos) {
         const ins = await cliente.query(
           `INSERT INTO eventos_outbox_procesados
@@ -703,25 +856,60 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
         procesadosNuevos++;
 
         const p = ev.payload;
-        if (ev.tipoOperacion === 'EMITIR_TICKET_PAGO') {
+        if (ev.tipoOperacion === 'ACTUALIZAR_ACADEMIA') {
+          await cliente.query(
+            `UPDATE academias
+             SET nombre = $1, lema = $2, color_primario_hex = $3, actualizado_en = NOW()
+             WHERE id = $4`,
+            [
+              String(p.nombre ?? 'Mi Academia'),
+              String(p.lema ?? ''),
+              String(p.colorPrimarioHex ?? '#1644AD'),
+              academiaId,
+            ],
+          );
+        } else if (ev.tipoOperacion === 'EMITIR_TICKET_PAGO') {
+          const totalPagadoCentavos = extraerEnteroPositivoFinito(
+            p.totalPagadoCentavos,
+            'totalPagadoCentavos',
+          );
+          const folio = String(p.folio ?? '').trim();
+          if (!folio) {
+            throw new Error('DATOS_INVALIDOS: El folio del ticket es obligatorio.');
+          }
           await cliente.query(
             `INSERT INTO tickets_pago
               (id, academia_id, folio, tutor_id, metodo_pago, referencia_pago, total_pagado_centavos, codigo_verificacion_qr, cancelado, emitido_en_iso)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, $9)
-             ON CONFLICT (id) DO NOTHING`,
+             ON CONFLICT (academia_id, folio) DO NOTHING`,
             [
               String(p.id ?? ev.entidadId),
               academiaId,
-              String(p.folio),
-              String(p.tutorId),
-              String(p.metodoPago ?? 'efectivo'),
+              folio,
+              String(p.tutorId ?? ''),
+              normalizarMetodoPagoSql(p.metodoPago),
               p.referenciaPagoOpcional != null ? String(p.referenciaPagoOpcional) : null,
-              Number(p.totalPagadoCentavos),
+              totalPagadoCentavos,
               String(p.codigoVerificacionQr ?? ''),
               String(p.emitidoEnIso ?? ev.creadoEnIso),
             ],
           );
+        } else if (ev.tipoOperacion === 'CANCELAR_TICKET_PAGO') {
+          await cliente.query(
+            `UPDATE tickets_pago
+             SET cancelado = TRUE, motivo_cancelacion = $1, folio_reverso = $2
+             WHERE id = $3 AND academia_id = $4`,
+            [
+              p.motivoCancelacionOpcional != null
+                ? String(p.motivoCancelacionOpcional)
+                : 'Cancelado',
+              p.folioReversoOpcional != null ? String(p.folioReversoOpcional) : null,
+              String(p.id ?? p.ticketId ?? ev.entidadId),
+              academiaId,
+            ],
+          );
         } else if (ev.tipoOperacion === 'REGISTRAR_GASTO') {
+          const montoCentavos = extraerEnteroPositivoFinito(p.montoCentavos, 'montoCentavos');
           await cliente.query(
             `INSERT INTO gastos_academia
               (id, academia_id, concepto, categoria, monto_centavos, metodo_pago, referencia_opcional, fecha_iso, cancelado)
@@ -730,13 +918,20 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
             [
               String(p.id ?? ev.entidadId),
               academiaId,
-              String(p.concepto),
+              String(p.concepto ?? 'Gasto operativo'),
               String(p.categoria ?? 'otros'),
-              Number(p.montoCentavos),
-              String(p.metodoPago ?? 'efectivo'),
+              montoCentavos,
+              normalizarMetodoPagoSql(p.metodoPago),
               p.referenciaOpcional != null ? String(p.referenciaOpcional) : null,
               String(p.fechaIso ?? ev.creadoEnIso.slice(0, 10)),
             ],
+          );
+        } else if (ev.tipoOperacion === 'CANCELAR_GASTO') {
+          await cliente.query(
+            `UPDATE gastos_academia
+             SET cancelado = TRUE
+             WHERE id = $1 AND academia_id = $2`,
+            [String(p.id ?? p.gastoId ?? ev.entidadId), academiaId],
           );
         }
       }

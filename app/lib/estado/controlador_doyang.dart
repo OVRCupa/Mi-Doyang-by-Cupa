@@ -10,6 +10,10 @@ final almacenDoyangProvider = Provider<AlmacenDoyang>(
   (ref) => AlmacenArchivoDoyang(),
 );
 
+final configBackendDoyangProvider = Provider<ConfigBackendDoyang>(
+  (ref) => ConfigBackendDoyang.desdeEntorno(),
+);
+
 /// En la app real siempre arranca en la Pantalla de Inicio amigable.
 /// Las pruebas que evalúan directamente una vista pueden sobreescribirlo a `false`.
 final iniciarEnPantallaInicioProvider = Provider<bool>((ref) => true);
@@ -19,7 +23,7 @@ final controladorDoyangProvider =
   ControladorDoyang.new,
 );
 
-/// Estado reactivo compartido entre las 3 vistas de **Mi Doyang by Cupa**:
+/// Estado reactivo compartido entre las vistas de **Mi Doyang by Cupa**:
 /// 1. Escritorio Windows / Recepción y Administración (`dueno` / `recepcion`)
 /// 2. App Móvil Android — Portal del Padre de Familia (`tutor`)
 /// 3. App Móvil Android — Instructor / Sabonim en Tatami (`instructor`)
@@ -35,6 +39,8 @@ class EstadoAppDoyang {
   final int anchoTicketColumnas;
   final String filtroBusqueda;
   final String filtroExamenes;
+  final bool sincronizando;
+  final int solicitudFocoBusqueda;
   final String? avisoExito;
   final String? avisoError;
   final String? textoExportadoReciente;
@@ -52,27 +58,58 @@ class EstadoAppDoyang {
     required this.anchoTicketColumnas,
     required this.filtroBusqueda,
     required this.filtroExamenes,
+    this.sincronizando = false,
+    this.solicitudFocoBusqueda = 0,
     this.avisoExito,
     this.avisoError,
     this.textoExportadoReciente,
     this.revision = 0,
   });
 
+  static final TutorFamilia _tutorRespaldoVacio = TutorFamilia(
+    id: 'tutor-vacio',
+    academiaId: 'academia-vacia',
+    nombreCompleto: 'Sin familias activas',
+    telefonoWhatsapp: '-',
+    correo: '-',
+    parentesco: 'Tutor',
+    bloqueadoArco: true,
+    consentimiento: const ConsentimientoTutor(
+      tutorId: 'tutor-vacio',
+      declaracionPatriaPotestad: true,
+      aceptoAvisoIntegral: true,
+      consentimientoSaludExpreso: false,
+      consentimientoFotoInterna: false,
+      consentimientoPromociones: false,
+      versionAviso: 'v2026.1',
+      registradoEnIso: '2026-01-01T00:00:00Z',
+    ),
+  );
+
+  /// BUG-011: Prioriza tutores activos no bloqueados por ARCO y jamás lanza `No element`.
   TutorFamilia get tutorActual {
-    final encontrados =
-        motor.tutores.where((t) => t.id == tutorSeleccionadoId);
-    if (encontrados.isNotEmpty) {
-      return encontrados.first;
+    final activos = motor.tutores.where((t) => !t.bloqueadoArco).toList();
+    final coincidenciaActiva =
+        activos.where((t) => t.id == tutorSeleccionadoId);
+    if (coincidenciaActiva.isNotEmpty) {
+      return coincidenciaActiva.first;
     }
-    return motor.tutores.first;
+    if (activos.isNotEmpty) {
+      return activos.first;
+    }
+    final cualquiera = motor.tutores.where((t) => t.id == tutorSeleccionadoId);
+    if (cualquiera.isNotEmpty) {
+      return cualquiera.first;
+    }
+    return motor.tutores.isNotEmpty ? motor.tutores.first : _tutorRespaldoVacio;
   }
 
   List<Alumno> get hijosTutorActual {
-    final hijos = motor.hijosDeTutor(
+    if (tutorActual.id == _tutorRespaldoVacio.id) return const <Alumno>[];
+    return motor.hijosDeTutor(
       tutorActual.id,
       incluirBloqueados: false,
     );
-    return hijos;
   }
 
   Alumno? get hijoActual {
@@ -103,6 +140,8 @@ class EstadoAppDoyang {
     int? anchoTicketColumnas,
     String? filtroBusqueda,
     String? filtroExamenes,
+    bool? sincronizando,
+    int? solicitudFocoBusqueda,
     String? avisoExito,
     bool limpiarAvisoExito = false,
     String? avisoError,
@@ -123,6 +162,9 @@ class EstadoAppDoyang {
       anchoTicketColumnas: anchoTicketColumnas ?? this.anchoTicketColumnas,
       filtroBusqueda: filtroBusqueda ?? this.filtroBusqueda,
       filtroExamenes: filtroExamenes ?? this.filtroExamenes,
+      sincronizando: sincronizando ?? this.sincronizando,
+      solicitudFocoBusqueda:
+          solicitudFocoBusqueda ?? this.solicitudFocoBusqueda,
       avisoExito:
           limpiarAvisoExito ? null : (avisoExito ?? this.avisoExito),
       avisoError:
@@ -149,7 +191,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       pestanaPadreIndex: 0,
       tutorSeleccionadoId: 'tutor-laura',
       hijoSeleccionadoId: 'alumno-mateo',
-      ticketSeleccionadoId: motor.tickets.first.id,
+      ticketSeleccionadoId:
+          motor.tickets.isNotEmpty ? motor.tickets.first.id : null,
       anchoTicketColumnas: 48,
       filtroBusqueda: '',
       filtroExamenes: 'todos',
@@ -162,12 +205,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (json == null) return;
     try {
       final motorRestaurado = MotorDoyang.fromJson(json);
-      final primerTutor = motorRestaurado.tutores.isNotEmpty
-          ? motorRestaurado.tutores.first.id
-          : 'tutor-laura';
-      final primerHijo = motorRestaurado.alumnos.isNotEmpty
-          ? motorRestaurado.alumnos.first.id
-          : 'alumno-mateo';
+      final tutoresActivos =
+          motorRestaurado.tutores.where((t) => !t.bloqueadoArco).toList();
+      final primerTutor = tutoresActivos.isNotEmpty
+          ? tutoresActivos.first.id
+          : (motorRestaurado.tutores.isNotEmpty
+              ? motorRestaurado.tutores.first.id
+              : 'tutor-laura');
+      final hijosPrimerTutor = motorRestaurado.hijosDeTutor(
+        primerTutor,
+        incluirBloqueados: false,
+      );
+      final primerHijo = hijosPrimerTutor.isNotEmpty
+          ? hijosPrimerTutor.first.id
+          : (motorRestaurado.alumnosActivos.isNotEmpty
+              ? motorRestaurado.alumnosActivos.first.id
+              : 'alumno-mateo');
       state = state.copyWith(
         motor: motorRestaurado,
         tutorSeleccionadoId: primerTutor,
@@ -183,8 +236,12 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? error,
     String? textoExportado,
     String? ticketId,
+    String? tutorSeleccionadoId,
+    String? hijoSeleccionadoId,
   }) {
     state = state.copyWith(
+      tutorSeleccionadoId: tutorSeleccionadoId,
+      hijoSeleccionadoId: hijoSeleccionadoId,
       ticketSeleccionadoId: ticketId ?? state.ticketSeleccionadoId,
       avisoExito: exito,
       limpiarAvisoExito: exito == null,
@@ -225,14 +282,41 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
   }
 
-  void abrirRecepcionSeccion(int seccionIndex, {String? ticketId}) {
+  void abrirRecepcionSeccion(
+    int seccionIndex, {
+    String? ticketId,
+    String? tutorId,
+    String? alumnoId,
+  }) {
+    var nuevoTutor = tutorId ?? state.tutorSeleccionadoId;
+    var nuevoHijo = alumnoId ?? state.hijoSeleccionadoId;
+    if (tutorId != null && alumnoId == null) {
+      final hijos = state.motor.hijosDeTutor(tutorId, incluirBloqueados: false);
+      if (hijos.isNotEmpty) {
+        nuevoHijo = hijos.first.id;
+      }
+    }
     state = state.copyWith(
       mostrarInicio: false,
       rolActivo: RolUsuario.dueno,
       seccionRecepcionIndex: seccionIndex,
+      tutorSeleccionadoId: nuevoTutor,
+      hijoSeleccionadoId: nuevoHijo,
       ticketSeleccionadoId: ticketId ?? state.ticketSeleccionadoId,
       limpiarAvisoExito: true,
       limpiarAvisoError: true,
+    );
+  }
+
+  void solicitarFocoBusqueda() {
+    final seccionDestino = (state.seccionRecepcionIndex == 0 ||
+            state.seccionRecepcionIndex == 1)
+        ? state.seccionRecepcionIndex
+        : 1;
+    state = state.copyWith(
+      mostrarInicio: false,
+      seccionRecepcionIndex: seccionDestino,
+      solicitudFocoBusqueda: state.solicitudFocoBusqueda + 1,
     );
   }
 
@@ -272,7 +356,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   void seleccionarTutor(String tutorId) {
     final hijos =
-        state.motor.hijosDeTutor(tutorId, incluirBloqueados: true);
+        state.motor.hijosDeTutor(tutorId, incluirBloqueados: false);
     state = state.copyWith(
       tutorSeleccionadoId: tutorId,
       hijoSeleccionadoId:
@@ -329,6 +413,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   // ── M2 · Alta de Familias, Alumnos, Privacidad LFPDPPP 2025 y Asistencia ─
 
+  String _generarTutorIdUnico() {
+    var n = state.motor.tutores.length + 1;
+    while (state.motor.tutores.any((t) => t.id == 'tutor-$n')) {
+      n++;
+    }
+    return 'tutor-$n';
+  }
+
+  String _generarAlumnoIdUnico() {
+    var n = state.motor.alumnos.length + 1;
+    while (state.motor.alumnos.any((a) => a.id == 'alumno-$n')) {
+      n++;
+    }
+    return 'alumno-$n';
+  }
+
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
     required String telefonoWhatsapp,
@@ -364,7 +464,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           ),
         );
       } else {
-        final nuevoTutorId = 'tutor-${motor.tutores.length + 1}';
+        final nuevoTutorId = _generarTutorIdUnico();
         tutor = TutorFamilia(
           id: nuevoTutorId,
           academiaId: motor.academia.id,
@@ -385,7 +485,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         );
       }
 
-      final nuevoAlumnoId = 'alumno-${motor.alumnos.length + 1}';
+      final nuevoAlumnoId = _generarAlumnoIdUnico();
       final alumno = Alumno(
         id: nuevoAlumnoId,
         academiaId: motor.academia.id,
@@ -414,11 +514,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       validarPrivacidadAlumno(alumno: alumno, tutor: tutor);
       motor.registrarTutor(tutor);
       motor.registrarAlumno(alumno);
-      state = state.copyWith(
+      _persistir(
         tutorSeleccionadoId: tutor.id,
         hijoSeleccionadoId: alumno.id,
-      );
-      _persistir(
         exito:
             'Expediente de ${alumno.nombreCompleto} registrado conforme a LFPDPPP 2025.',
       );
@@ -503,6 +601,26 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  TicketPago? cobrarTodoFamiliaSeleccionada({
+    MetodoPago metodoPago = MetodoPago.efectivo,
+    String? referenciaPagoOpcional,
+  }) {
+    final tutor = state.tutorActual;
+    final pendientes = state.motor.cargosPendientesTutor(tutor.id);
+    if (pendientes.isEmpty) {
+      _persistir(error: 'La familia seleccionada no tiene cargos por cobrar.');
+      return null;
+    }
+    return cobrarCargos(
+      tutorId: tutor.id,
+      abonosPorCargoId: <String, int>{
+        for (final c in pendientes) c.id: c.saldoCentavos,
+      },
+      metodoPago: metodoPago,
+      referenciaPagoOpcional: referenciaPagoOpcional,
+    );
+  }
+
   bool cancelarTicketConReverso({
     required String ticketId,
     required String motivo,
@@ -530,17 +648,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     unawaited(sincronizarConServidorDoyang());
   }
 
+  /// BUG-008: Candado anti-reentrada `sincronizando` y separación real entre éxito y rechazo HTTP.
   Future<void> sincronizarConServidorDoyang() async {
-    final sincronizador = SincronizadorBackendDoyang(
-      config: ConfigBackendDoyang.desdeEntorno(),
-    );
-    final res = await sincronizador.sincronizarOutbox(state.motor);
-    if (!res.servidorAlcanzado && res.pendientes > 0) {
-      // En modo offline local mantenemos la operación sin bloquear recepción
+    if (state.sincronizando) return;
+    state = state.copyWith(sincronizando: true);
+    try {
+      final sincronizador = SincronizadorBackendDoyang(
+        config: ref.read(configBackendDoyangProvider),
+      );
+      final res = await sincronizador.sincronizarOutbox(state.motor);
+      state = state.copyWith(sincronizando: false);
+      if (res.huboErrorServidor) {
+        _persistir(error: res.mensaje);
+        return;
+      }
       _persistir(exito: res.mensaje);
-      return;
+    } on Object catch (e) {
+      state = state.copyWith(sincronizando: false);
+      _persistir(error: 'Error al sincronizar la cola: $e');
     }
-    _persistir(exito: res.mensaje);
   }
 
   bool registrarNuevoGasto({
@@ -563,6 +689,31 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(
         exito:
             'Gasto registrado: ${gasto.concepto} (${formatearMxn(gasto.montoCentavos)}).',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool cancelarGastoOperativo({
+    required String gastoId,
+    String motivo = 'Cancelación de egreso autorizada',
+  }) {
+    try {
+      final rolOperativo = (state.rolActivo == RolUsuario.dueno ||
+              state.rolActivo == RolUsuario.recepcion)
+          ? state.rolActivo
+          : RolUsuario.dueno;
+      final cancelado = state.motor.cancelarGasto(
+        gastoId: gastoId,
+        motivo: motivo,
+        rolActor: rolOperativo,
+      );
+      _persistir(
+        exito:
+            'Gasto cancelado: ${cancelado.concepto} (${formatearMxn(cancelado.montoCentavos)}).',
       );
       return true;
     } on Object catch (e) {
@@ -773,14 +924,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
-  // Sincronización conectada a SincronizadorBackendDoyang (Node.js/TS + SQL)
-
   // ── Derechos ARCO (LFPDPPP 2025) ─────────────────────────────────────────
 
   String exportarExpedienteArco(String tutorId) {
     final json = state.motor.exportarExpedienteArcoJson(tutorId);
     _persistir(
-      exito: 'Expediente ARCO completo exportado en JSON (registrado en bitácora).',
+      exito:
+          'Expediente ARCO completo exportado en JSON (registrado en bitácora).',
       textoExportado: json,
     );
     return json;
@@ -793,7 +943,27 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         tutorId: tutorId,
         ejecutadoPorId: 'dueno-1',
       );
+      // BUG-011: Reasignar familia e hijo seleccionados si el actual quedó dado de baja ARCO
+      final tutoresActivos =
+          state.motor.tutores.where((t) => !t.bloqueadoArco).toList();
+      final nuevoTutorId = tutoresActivos.isNotEmpty
+          ? (tutoresActivos.any((t) => t.id == state.tutorSeleccionadoId)
+              ? state.tutorSeleccionadoId
+              : tutoresActivos.first.id)
+          : state.tutorSeleccionadoId;
+      final hijosRestantes = state.motor.hijosDeTutor(
+        nuevoTutorId,
+        incluirBloqueados: false,
+      );
+      final nuevoHijoId = hijosRestantes.isNotEmpty
+          ? (hijosRestantes.any((h) => h.id == state.hijoSeleccionadoId)
+              ? state.hijoSeleccionadoId
+              : hijosRestantes.first.id)
+          : state.hijoSeleccionadoId;
+
       _persistir(
+        tutorSeleccionadoId: nuevoTutorId,
+        hijoSeleccionadoId: nuevoHijoId,
         exito:
             'Baja y bloqueo ARCO ejecutado: datos sensibles purgados y folios contables disociados.',
       );

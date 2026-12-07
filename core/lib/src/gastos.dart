@@ -85,6 +85,9 @@ class GastoAcademia {
     );
   }
 
+  /// Devuelve una copia inmutable marcada como cancelada (`cancelado: true`).
+  GastoAcademia cancelar() => copyWith(cancelado: true);
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'academiaId': academiaId,

@@ -1,6 +1,14 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Escuadrón de Agentes/Subagentes de Diseño, QA y Control + Rediseño Integral `UI UX Pro Max` / `Frontend Design` y Cierre de `BUG-006` a `BUG-019`:**
+  - **7 agentes especializados** definidos en `.claude/agents/` y orquestados mediante `.agents/skills/escuadron-calidad-ui/SKILL.md`: `arquitecto-ui-ux` (integrando `ui-ux-pro-max`, `frontend-design` y `diseno-con-criterio`), `cazador-qa-adversarial`, `corrector-bugs-ui` y los 4 guardianes de control (`guardian-tokens-accesibilidad`, `auditor-caja-sincronizacion`, `auditor-privacidad-arco` y `guardian-compilacion-entrega`).
+  - **Rediseño visual y operativo completo** de las 5 pantallas de **Mi Doyang by Cupa**:
+    - `tema_doyang.dart` y `ticket_termico_widget.dart`: jerarquía tipográfica sin saturación de mayúsculas, botones secundarios con borde neutro *white-label*, `EtiquetasDominioDoyang` legibles, `EstilosBotonDoyang` semánticos y recibo con corte térmico y `QrDeterministaDoyang`.
+    - `pantalla_inicio_doyang.dart`: *Mesa de mando del Sabonim* con banda ejecutiva protagonista (*Balance neto en caja* oscuro + 3 métricas de soporte), muestras rápidas de color en el encabezado, validación en línea y cancelación auditable de gastos.
+    - `pantalla_principal.dart` y `vista_recepcion_windows.dart`: buscador instantáneo conectado a `[F3]`, doble columna independiente en Caja, selector de hermano en Equipo y en Alta de familia, barra de filtros real en Exámenes con cintas minimalistas y edición completa de datos de ticket en Ajustes.
+    - `vista_padre_android.dart` y `vista_instructor_android.dart`: credencial QR escaneable de entrada al tatami, recibos seleccionables, elección de modalidad en torneos y nuevo **Modo de Evaluación de Exámenes en Tatami** para instructores.
+  - **14 bugs críticos/altos/medios resueltos (`BUG-006` a `BUG-019`)** y verificados con **62/62 pruebas automatizadas en verde** (`7` en `backend/`, `40` en `core/` y `15` en `app/`).
 - **Backend Propio Node.js / TypeScript + SQLite y PostgreSQL (`D-04`) y Diseño Minimalista de Alumnos:**
   - Reemplazo de Supabase por el nuevo servidor propio `backend/` homologado con `OVR-CUPA-V2` (`Node.js >= 22.16` + TypeScript, doble adaptador `RepositorioSqliteDoyang` sobre `node:sqlite` y `RepositorioPostgresDoyang` con migración `backend/sql/001_esquema_postgres.sql`, JWT `HS256` + `scrypt`, aislamiento multi-tenant, RBAC, cola `outbox` idempotente y bloqueo anti-PAN/CVV), conectado a `SincronizadorBackendDoyang` en `app/`.
   - Rediseño minimalista y limpio de las filas de **Alumnos en la academia**, **Caja** y **Padrón** eliminando la barra sólida de ancho completo y reemplazándola por avatar de iniciales, indicador limpio de estado y `BeltWidget(minimalista: true)` (pastilla discreta con miniatura real de la cinta Kup/Poom/Dan).

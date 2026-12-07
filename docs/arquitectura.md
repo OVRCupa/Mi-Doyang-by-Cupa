@@ -12,7 +12,7 @@
 4. **Todo pago produce un comprobante verificable (Físico ESC/POS + Digital PDF con QR).** Nunca hay un cobro "de palabra". Cada transacción genera un registro inmutable `pagos_tickets` con desglose de conceptos (`pagos_detalle`), imprimible en papel térmico de 58/80 mm y consultable como PDF/imagen en la app Android del padre con un código QR de verificación.
 5. **Las reglas de la academia son datos, no código.** El sistema de cintas (colores, puntas, meses y clases requeridas), tarifas, días de corte, recargos, descuentos familiares y logotipo se configuran por academia en base de datos.
 6. **Mínimos datos personales y privacidad por diseño (LFPDPPP 2025).** Solo se solicitan los datos indispensables para la operación deportiva y escolar; las fotos y comprobantes viven en buckets privados con URLs firmadas temporales; el consentimiento del tutor queda registrado y existen herramientas ARCO de exportación y borrado en dos clics.
-7. **Independencia total entre proyectos CUPA.** Este repositorio no importa código ni comparte base de datos con `marcador-tkd` ni con ningún otro proyecto. La interoperabilidad con torneos CUPA se realiza mediante exportación de archivos estándar JSON/CSV.
+7. **Independencia total entre proyectos CUPA.** Este repositorio no importa código ni comparte base de datos con `OSS Cupa Pocket` ni con ningún otro proyecto. La interoperabilidad con torneos CUPA se realiza mediante exportación de archivos estándar JSON/CSV.
 
 ---
 
@@ -21,7 +21,7 @@
 | Capa / Pieza | Elección recomendada | Por qué | Alternativa descartada |
 |---|---|---|---|
 | **UI y Multiplataforma** | **Flutter (Dart 3.x)** — Windows Desktop + Android (minSdk 26) en v1.0; iOS preparado para v1.2 | Un solo código para la recepción en Windows (con teclado físico e impresora USB) y la app móvil de padres e instructores en Android/iOS | React/PWA: acceso deficiente a impresoras térmicas USB/COM en Windows y menor fluidez offline en gama media |
-| **Motor de negocio** | **Paquete local `core/` (Dart puro)** | Se ejecuta y prueba en milisegundos con `dart test` sin emulador ni red (patrón validado en `marcador-tkd`) | Lógica mezclada en widgets o Stored Procedures exclusivos del servidor (impediría cobrar offline) |
+| **Motor de negocio** | **Paquete local `core/` (Dart puro)** | Se ejecuta y prueba en milisegundos con `dart test` sin emulador ni red (patrón validado en `OSS Cupa Pocket`) | Lógica mezclada en widgets o Stored Procedures exclusivos del servidor (impediría cobrar offline) |
 | **Gestión de estado** | **Riverpod (`flutter_riverpod`)** | Estado reactivo, inyección limpia de repositorios offline/online y fácil de probar | Bloc (exceso de código repetitivo) o Provider clásico |
 | **Base de datos local y cola Offline** | **Drift (SQLite) + `sqlite3_flutter_libs`** | Consultas SQL tipadas en Dart, transacciones locales ACID, migraciones seguras y soporte idéntico en Windows, Android e iOS | Hive / Isar (mantenimiento abandonado o incierto y sin integridad relacional para estados de cuenta) |
 | **Backend Multi-Tenant** | **Supabase (PostgreSQL 15+ / PostgREST / Auth / Storage / Realtime)** | SQL relacional real con **RLS** por `academia_id` y `tutor_id`, funciones RPC transaccionales e infraestructura administrada de bajo costo | Firebase/Firestore: modelo NoSQL inadecuado para contabilidad, saldos, inventario por tallas y reportes cruzados |

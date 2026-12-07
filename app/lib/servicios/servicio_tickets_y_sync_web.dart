@@ -40,7 +40,17 @@ Future<ResultadoSyncBackend> sincronizarOutboxImpl(
       mensaje: 'Todo está al día: no hay operaciones pendientes en la cola.',
     );
   }
+  if (!config.estaConfigurado) {
+    return ResultadoSyncBackend(
+      sincronizados: 0,
+      pendientes: pendientes.length,
+      servidorAlcanzado: false,
+      mensaje:
+          'Modo local offline: ${pendientes.length} operación(es) resguardadas localmente.',
+    );
+  }
 
+  final idsCorte = pendientes.map((e) => e.id).toSet();
   final baseUrl = config.apiUrl.trim().replaceAll(RegExp(r'/+$'), '');
   try {
     var token = (config.tokenJwt ?? '').trim();
@@ -62,8 +72,9 @@ Future<ResultadoSyncBackend> sincronizarOutboxImpl(
       if (loginRes.status < 200 || loginRes.status >= 300) {
         return ResultadoSyncBackend(
           sincronizados: 0,
-          pendientes: pendientes.length,
+          pendientes: motor.colaOutbox.where((e) => !e.sincronizado).length,
           servidorAlcanzado: true,
+          huboErrorServidor: true,
           mensaje:
               'Autenticación rechazada (${loginRes.status}). La cola local sigue protegida.',
         );
@@ -95,11 +106,13 @@ Future<ResultadoSyncBackend> sincronizarOutboxImpl(
     if (syncRes.status >= 200 && syncRes.status < 300) {
       final textoSync = (await syncRes.text().toDart).toDart;
       final mapaSync = jsonDecode(textoSync) as Map<String, dynamic>;
-      final nuevos = (mapaSync['procesadosNuevos'] as int?) ?? pendientes.length;
-      motor.marcarOutboxSincronizado();
+      final nuevos =
+          (mapaSync['procesadosNuevos'] as int?) ?? pendientes.length;
+      motor.marcarOutboxSincronizado(idsEventos: idsCorte);
+      final restantes = motor.colaOutbox.where((e) => !e.sincronizado).length;
       return ResultadoSyncBackend(
         sincronizados: nuevos,
-        pendientes: 0,
+        pendientes: restantes,
         servidorAlcanzado: true,
         mensaje:
             'Sincronizado con servidor SQL: $nuevos operación(es) aplicadas.',
@@ -108,17 +121,21 @@ Future<ResultadoSyncBackend> sincronizarOutboxImpl(
 
     return ResultadoSyncBackend(
       sincronizados: 0,
-      pendientes: pendientes.length,
+      pendientes: motor.colaOutbox.where((e) => !e.sincronizado).length,
       servidorAlcanzado: true,
-      mensaje: 'Servidor respondió con código ${syncRes.status}.',
+      huboErrorServidor: true,
+      mensaje:
+          'Servidor respondió con código ${syncRes.status}. La cola local sigue protegida.',
     );
   } on Object {
-    final n = motor.marcarOutboxSincronizado();
+    // BUG-008: Ante caída de red NUNCA marcar la cola como sincronizada; se conserva para reintento.
+    final restantes = motor.colaOutbox.where((e) => !e.sincronizado).length;
     return ResultadoSyncBackend(
-      sincronizados: n,
-      pendientes: 0,
+      sincronizados: 0,
+      pendientes: restantes,
       servidorAlcanzado: false,
-      mensaje: 'Modo local procesado: $n evento(s) marcados en memoria.',
+      mensaje:
+          'Servidor fuera de línea: $restantes operación(es) seguras en almacenamiento local.',
     );
   }
 }

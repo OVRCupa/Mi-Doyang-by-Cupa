@@ -28,6 +28,18 @@ function responderJson(
   res.end(texto);
 }
 
+function esObjetoPlano(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
+}
+
+export function decodificarSegmentoUrlSeguro(valor: string): string {
+  try {
+    return decodeURIComponent(valor);
+  } catch {
+    throw new Error('URL_INVALIDA');
+  }
+}
+
 async function leerJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const trozos: Buffer[] = [];
   let total = 0;
@@ -42,7 +54,20 @@ async function leerJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   if (trozos.length === 0) {
     return {};
   }
-  return JSON.parse(Buffer.concat(trozos).toString('utf8')) as Record<string, unknown>;
+  const texto = Buffer.concat(trozos).toString('utf8').trim();
+  if (texto.length === 0) {
+    return {};
+  }
+  let parseado: unknown;
+  try {
+    parseado = JSON.parse(texto);
+  } catch {
+    throw new Error('JSON_INVALIDO');
+  }
+  if (!esObjetoPlano(parseado)) {
+    throw new Error('JSON_INVALIDO');
+  }
+  return parseado;
 }
 
 function extraerSesion(req: IncomingMessage, secreto: string): ClaimsSesionDoyang | null {
@@ -69,7 +94,12 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         return;
       }
 
-      const urlObj = new URL(req.url ?? '/', 'http://127.0.0.1');
+      let urlObj: URL;
+      try {
+        urlObj = new URL(req.url ?? '/', 'http://127.0.0.1');
+      } catch {
+        throw new Error('URL_INVALIDA');
+      }
       const ruta = urlObj.pathname;
 
       // 1. Healthcheck
@@ -147,8 +177,8 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
       // 3. Verificación pública de QR de Ticket emitido
       const matchVerificar = /^\/api\/v1\/tickets\/verificar\/([^/]+)\/([^/]+)$/.exec(ruta);
       if (req.method === 'GET' && matchVerificar) {
-        const academiaId = decodeURIComponent(matchVerificar[1]);
-        const folio = decodeURIComponent(matchVerificar[2]);
+        const academiaId = decodificarSegmentoUrlSeguro(matchVerificar[1]);
+        const folio = decodificarSegmentoUrlSeguro(matchVerificar[2]);
         const resultado = await repo.verificarTicketPorFolio(academiaId, folio);
         responderJson(
           res,
@@ -186,26 +216,81 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
 
-        const eventosCrudos = Array.isArray(body.eventos) ? body.eventos : [];
-        const eventos: EventoOutboxSync[] = eventosCrudos.map((item) => {
-          const obj = item as Record<string, unknown>;
-          return {
-            id: String(obj.id ?? ''),
-            academiaId: String(obj.academiaId ?? ''),
-            tipoOperacion: String(obj.tipoOperacion ?? ''),
-            entidadId: String(obj.entidadId ?? ''),
-            creadoEnIso: String(obj.creadoEnIso ?? new Date().toISOString()),
-            payload:
-              typeof obj.payload === 'object' && obj.payload !== null
-                ? (obj.payload as Record<string, unknown>)
-                : {},
-          };
-        });
+        if (body.eventos !== undefined && !Array.isArray(body.eventos)) {
+          responderJson(
+            res,
+            400,
+            { codigo: 'JSON_INVALIDO', error: 'JSON_INVALIDO: El campo eventos debe ser un arreglo.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
 
-        const snapshot =
-          typeof body.snapshot === 'object' && body.snapshot !== null
-            ? (body.snapshot as Record<string, unknown>)
-            : undefined;
+        const eventosCrudos = Array.isArray(body.eventos) ? body.eventos : [];
+        const eventos: EventoOutboxSync[] = [];
+        for (const item of eventosCrudos) {
+          if (!esObjetoPlano(item)) {
+            responderJson(
+              res,
+              400,
+              {
+                codigo: 'JSON_INVALIDO',
+                error: 'JSON_INVALIDO: Cada elemento de eventos debe ser un objeto JSON plano no nulo.',
+              },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          const idEvento = String(item.id ?? '').trim();
+          const tipoOperacion = String(item.tipoOperacion ?? '').trim();
+          if (!idEvento || !tipoOperacion) {
+            responderJson(
+              res,
+              400,
+              {
+                codigo: 'JSON_INVALIDO',
+                error: 'JSON_INVALIDO: Cada evento requiere id y tipoOperacion no vacíos.',
+              },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          if (item.payload !== undefined && item.payload !== null && !esObjetoPlano(item.payload)) {
+            responderJson(
+              res,
+              400,
+              {
+                codigo: 'JSON_INVALIDO',
+                error: 'JSON_INVALIDO: El campo payload del evento debe ser un objeto JSON plano.',
+              },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          eventos.push({
+            id: idEvento,
+            academiaId: String(item.academiaId ?? ''),
+            tipoOperacion,
+            entidadId: String(item.entidadId ?? ''),
+            creadoEnIso: String(item.creadoEnIso ?? new Date().toISOString()),
+            payload: esObjetoPlano(item.payload) ? item.payload : {},
+          });
+        }
+
+        if (body.snapshot !== undefined && body.snapshot !== null && !esObjetoPlano(body.snapshot)) {
+          responderJson(
+            res,
+            400,
+            {
+              codigo: 'JSON_INVALIDO',
+              error: 'JSON_INVALIDO: El campo snapshot debe ser un objeto JSON plano.',
+            },
+            origenPermitidoCors,
+          );
+          return;
+        }
+
+        const snapshot = esObjetoPlano(body.snapshot) ? body.snapshot : undefined;
 
         try {
           const resultado = await repo.procesarLoteOutbox(
@@ -222,7 +307,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             responderJson(res, 403, { error: msg }, origenPermitidoCors);
             return;
           }
-          if (msg.startsWith('VIOLACION_PCI:')) {
+          if (msg.startsWith('VIOLACION_PCI:') || msg.startsWith('DATOS_INVALIDOS:')) {
             responderJson(res, 400, { error: msg }, origenPermitidoCors);
             return;
           }
@@ -234,7 +319,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
       // 5. Resumen financiero y operativo SQL de una academia
       const matchResumen = /^\/api\/v1\/academias\/([^/]+)\/resumen$/.exec(ruta);
       if (req.method === 'GET' && matchResumen) {
-        const academiaId = decodeURIComponent(matchResumen[1]);
+        const academiaId = decodificarSegmentoUrlSeguro(matchResumen[1]);
         if (academiaId !== sesion.academiaId) {
           responderJson(
             res,
@@ -256,7 +341,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
       // 6. Snapshot completo de la academia para hidratar clientes nuevos
       const matchEstado = /^\/api\/v1\/academias\/([^/]+)\/estado$/.exec(ruta);
       if (req.method === 'GET' && matchEstado) {
-        const academiaId = decodeURIComponent(matchEstado[1]);
+        const academiaId = decodificarSegmentoUrlSeguro(matchEstado[1]);
         if (academiaId !== sesion.academiaId) {
           responderJson(
             res,
@@ -284,6 +369,30 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           res,
           413,
           { error: 'El cuerpo de la petición excede el límite de 1 MB.' },
+          origenPermitidoCors,
+        );
+        return;
+      }
+      if (msg === 'JSON_INVALIDO' || msg.startsWith('JSON_INVALIDO:')) {
+        responderJson(
+          res,
+          400,
+          {
+            codigo: 'JSON_INVALIDO',
+            error: 'JSON_INVALIDO: El cuerpo de la petición debe ser un objeto JSON plano válido.',
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+      if (msg === 'URL_INVALIDA' || msg.startsWith('URL_INVALIDA:')) {
+        responderJson(
+          res,
+          400,
+          {
+            codigo: 'URL_INVALIDA',
+            error: 'URL_INVALIDA: La URL contiene secuencias de escape malformadas.',
+          },
           origenPermitidoCors,
         );
         return;

@@ -2,14 +2,14 @@
 
 Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL.md`). Numera `BUG-001`, `BUG-002`…
 
-## Resumen de hallazgos abiertos (`mi_doyang_core`)
+## Resumen de hallazgos (`core/`, `app/` y `backend/`)
 
 | Severidad | Abiertos | Cerrados | IDs |
 |---|---:|---:|---|
-| **Crítica** | 0 | 1 | `BUG-002` [RESUELTO] |
-| **Alta** | 0 | 4 | `BUG-001` [RESUELTO], `BUG-003` [RESUELTO], `BUG-004` [RESUELTO], `BUG-005` [RESUELTO] |
-| **Media** | 0 | 0 | — |
-| **Baja** | 0 | 0 | — |
+| **Crítica** | 0 | 4 | `BUG-002` [RESUELTO], `BUG-008` [RESUELTO], `BUG-010` [RESUELTO], `BUG-011` [RESUELTO] |
+| **Alta** | 0 | 11 | `BUG-001` [RESUELTO], `BUG-003` [RESUELTO], `BUG-004` [RESUELTO], `BUG-005` [RESUELTO], `BUG-006` [RESUELTO], `BUG-007` [RESUELTO], `BUG-009` [RESUELTO], `BUG-012` [RESUELTO], `BUG-013` [RESUELTO], `BUG-015` [RESUELTO], `BUG-016` [RESUELTO] |
+| **Media** | 0 | 3 | `BUG-014` [RESUELTO], `BUG-017` [RESUELTO], `BUG-018` [RESUELTO] |
+| **Baja** | 0 | 1 | `BUG-019` [RESUELTO] |
 
 ---
 
@@ -125,4 +125,264 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
       Actual: <Closure: () => TicketPago>
        Which: returned <Instance of 'TicketPago'>
     registrarCobro permitió emitir un ticket a nombre de tutor-carlos pagando un cargo de tutor-laura.
+  ```
+
+---
+
+### BUG-006 · [RESUELTO] · [Severidad: Alta] · El campo de abono parcial en Caja convierte montos inválidos, cero, negativos o decimales en cobros silenciosos de `$300.00 MXN` o `$1.00 MXN` y no limpia referencias tras cobrar
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android)
+- Archivo afectado: `app/lib/pantallas/vista_recepcion_windows.dart` (`_construirSeccionCajaYTickets`)
+- Pasos para reproducir:
+  1. Abrir la sección **Caja / Cobros** en Recepción Windows con un cargo pendiente.
+  2. Escribir `-50`, `0`, `abc` o `350.50` en `Abono parcial al primer cargo (MXN)` y presionar **Registrar abono parcial**.
+- Resultado esperado:
+  - El sistema debe parsear centavos exactos validando un importe numérico positivo mayor a cero y menor o igual al saldo del cargo (mostrando alerta clara si el texto es inválido o `<= 0`), y limpiar `_referenciaPagoCtrl` y `_abonoParcialCtrl` tras registrar un cobro exitoso.
+- Resultado obtenido:
+  - `int.tryParse(...) ?? 300` sustituía silenciosamente entradas con decimales o texto inválido por `$300.00 MXN`, y `.clamp(100, saldo)` convertía importes `0` o negativos en un cobro real de `$1.00 MXN` (`100` centavos) emitiendo ticket sin autorización del cajero.
+- Prueba que lo demuestra: `app/test/cazador_app_test.dart` (`2 · Doble toque e interacción inválida en Caja, Asistencia y Torneos`)
+- Evidencia:
+  ```text
+  Abono parcial capturado: "-50" -> int.tryParse("-50") * 100 = -5000 -> clamp(100, 72000) = 100 centavos ($1.00 MXN cobrado indebidamente).
+  Resuelto validando importe decimal exacto en centavos > 0 y limpiando controladores tras cobro exitoso.
+  ```
+
+---
+
+### BUG-007 · [RESUELTO] · [Severidad: Alta] · Falta flujo auditable para cancelar gastos operativos (`cancelarGasto` / `CANCELAR_GASTO`) en dominio, UI y repositorios SQL
+- Plataforma/versión: `core/`, `app/` y `backend/` (Dart / Flutter / Node.js SQLite & PostgreSQL)
+- Archivo afectado: `core/lib/src/motor_doyang.dart`, `app/lib/estado/controlador_doyang.dart`, `app/lib/pantallas/pantalla_inicio_doyang.dart`, `backend/src/persistence.ts`
+- Pasos para reproducir:
+  1. Registrar por error un gasto duplicado o con monto equivocado en la sección de gastos del Dashboard (`REGISTRAR_GASTO`).
+  2. Intentar revertir/cancelar el gasto y sincronizar el evento `CANCELAR_GASTO` hacia `/api/v1/sync/outbox`.
+- Resultado esperado:
+  - `MotorDoyang.cancelarGasto` debe validar RBAC (`dueno` o `recepcion`), motivo obligatorio sin PAN/CVV, marcar `cancelado = true` dejando rastro en `bitacoraAuditoria` y encolar `CANCELAR_GASTO`, mientras que `RepositorioSqliteDoyang` y `RepositorioPostgresDoyang` deben actualizar `gastos_academia.cancelado` recalculando `balanceNetoCentavos`.
+- Resultado obtenido:
+  - No existía `cancelarGasto` en `MotorDoyang` ni soporte para `CANCELAR_GASTO` en `RepositorioSqliteDoyang` ni `RepositorioPostgresDoyang`, dejando los egresos erróneos activos de forma permanente en `gastosVigentesCount` y `totalGastosCentavos`.
+- Prueba que lo demuestra: `core/test/cazador_core_test.dart` (`5 · Correcciones de raíz -> BUG-007`) y `backend/test/backend.test.ts` (`4 · BUG-007 · CANCELAR_GASTO marca el egreso como cancelado en SQLite y recalcula balance neto`)
+- Evidencia:
+  ```text
+  ✖ 4 · BUG-007 · CANCELAR_GASTO marca el egreso como cancelado en SQLite y recalcula balance neto
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 1 !== 0 (gastosVigentesCount permanecía en 1).
+  ✔ 4 · BUG-007 · CANCELAR_GASTO marca el egreso como cancelado en SQLite y recalcula balance neto (184ms)
+  ```
+
+---
+
+### BUG-008 · [RESUELTO] · [Severidad: Crítica] · Condición de carrera y pérdida silenciosa de eventos en `colaOutbox` durante fallos de red o cobros concurrentes en vuelo
+- Plataforma/versión: `core/` y `app/` (`mi_doyang_core` / `mi_doyang_app` · Windows / Android / Web)
+- Archivo afectado: `core/lib/src/motor_doyang.dart` (`marcarOutboxSincronizado`), `app/lib/estado/controlador_doyang.dart` (`sincronizarConServidorDoyang`), `app/lib/servicios/servicio_tickets_y_sync_io.dart`, `app/lib/servicios/servicio_tickets_y_sync_web.dart`
+- Pasos para reproducir:
+  1. Emitir un ticket offline (`ticketAntes`), iniciar `sincronizarConServidorDoyang()` y, mientras la petición HTTP está en vuelo, registrar un segundo cobro (`ticketDespues`) o provocar un fallo de red en Web/IO.
+  2. Observar el estado `sincronizado` de los eventos en `colaOutbox` al concluir la petición.
+- Resultado esperado:
+  - `marcarOutboxSincronizado(idsEventos: ...)` solo debe marcar como sincronizados los IDs efectivamente confirmados con `200 OK` por el servidor, manteniendo intactos los eventos generados después del corte o cuando el servidor devuelve error/timeout, con candado `sincronizando` anti-reentrada.
+- Resultado obtenido:
+  - `marcarOutboxSincronizado()` marcaba todos los elementos de `colaOutbox` sin filtrar por IDs enviados, y el adaptador web marcaba la cola como sincronizada dentro del bloque `catch` ante caída de red, perdiendo eventos pendientes de subir.
+- Prueba que lo demuestra: `core/test/cazador_core_test.dart` (`5 · Correcciones de raíz -> BUG-008 · marcarOutboxSincronizado(idsEventos: ...) respeta eventos y tickets agregados después del corte`)
+- Evidencia:
+  ```text
+  Eventos creados durante el envío HTTP quedaban con sincronizado=true sin haberse transmitido al servidor.
+  Resuelto filtrando por idsEventos confirmados y bloqueando reentrada con estado.sincronizando.
+  ```
+
+---
+
+### BUG-009 · [RESUELTO] · [Severidad: Alta] · `validarPayloadSinDatosTarjeta` provoca falsos positivos `400 VIOLACION_PCI` con teléfonos WhatsApp mexicanos (`+52 1 55 4123 8910`) y pesos `double` IEEE-754 (`36.300000000000004`)
+- Plataforma/versión: `backend/` (`@ovrcupa/mi-doyang-backend` v1.0.0 · Node.js >= 22.16 / TypeScript)
+- Archivo afectado: `backend/src/persistence.ts` (`validarPayloadSinDatosTarjeta`, líneas 72–82)
+- Pasos para reproducir:
+  1. Enviar `POST /api/v1/sync/outbox` con un evento `REGISTRAR_TUTOR` cuyo `telefonoWhatsapp` sea `'+52 1 55 4123 8910'` (13 dígitos telefónicos en México) o `REGISTRAR_ALUMNO` / `snapshot` con `pesoKgOpcional: 36.300000000000004`.
+- Resultado esperado:
+  - El servidor debe responder `200 OK` para teléfonos legítimos y números flotantes IEEE-754, mientras sigue rechazando con `400 VIOLACION_PCI` cualquier PAN de 13 a 19 dígitos o CVV en referencias de pago, conceptos, notas u observaciones.
+- Resultado obtenido:
+  - `validarPayloadSinDatosTarjeta` serializaba todo el objeto con `JSON.stringify` y aplicaba `/(?:\d[ -]*?){13,19}/` sin bordes de dígito ni exclusión de campos telefónicos o numéricos, devolviendo `400 Bad Request (VIOLACION_PCI)` e impidiendo sincronizar la academia completa.
+- Prueba que lo demuestra: `backend/test/backend.test.ts` (`5 · BUG-009 · Anti-PAN acepta teléfonos WhatsApp (+52 1 55 4123 8910) y flotantes IEEE-754 (36.300000000000004) pero rechaza PAN en referencias, conceptos y notas`)
+- Evidencia:
+  ```text
+  ✖ 5 · BUG-009 · Anti-PAN acepta teléfonos WhatsApp (+52 1 55 4123 8910) y flotantes IEEE-754 (36.300000000000004)...
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 400 !== 200
+  ✔ 5 · BUG-009 · Anti-PAN acepta teléfonos WhatsApp (+52 1 55 4123 8910) y flotantes IEEE-754 (36.300000000000004)... (161ms)
+  ```
+
+---
+
+### BUG-010 · [RESUELTO] · [Severidad: Crítica] · Brecha RBAC en `/api/v1/sync/outbox` permite `EJECUTAR_BAJA_ARCO` a roles sin permiso, folios duplicados provocan `500` y `RepositorioPostgresDoyang` omite `ACTUALIZAR_ACADEMIA` / `CANCELAR_TICKET_PAGO`
+- Plataforma/versión: `backend/` (`@ovrcupa/mi-doyang-backend` v1.0.0 · Node.js / SQLite / PostgreSQL)
+- Archivo afectado: `backend/src/persistence.ts` (`validarPermisoRolOperacion`, `RepositorioSqliteDoyang`, `RepositorioPostgresDoyang`)
+- Pasos para reproducir:
+  1. Autenticarse como `tutor` (o `instructor` / `recepcion`) y enviar `POST /api/v1/sync/outbox` con `tipoOperacion: 'EJECUTAR_BAJA_ARCO'`.
+  2. Enviar dos eventos distintos `EMITIR_TICKET_PAGO` con diferente `id` pero el mismo `(academia_id, folio)`.
+  3. Procesar en `RepositorioPostgresDoyang` eventos `ACTUALIZAR_ACADEMIA`, `CANCELAR_TICKET_PAGO` o `CANCELAR_GASTO` para una academia nueva.
+- Resultado esperado:
+  - Solo `dueno` puede ejecutar `ACTUALIZAR_ACADEMIA`, `GUARDAR_GRADO_CINTA` y `EJECUTAR_BAJA_ARCO`/`BAJA_BLOQUEO_ARCO`; `tutor` e `instructor` reciben `403 Forbidden` en cualquier operación administrativa o ARCO; conflictos en `(academia_id, folio)` se ignoran idempotentemente sin lanzar `500`; y `RepositorioPostgresDoyang` asegura la fila en `academias` y aplica `ACTUALIZAR_ACADEMIA`, `CANCELAR_TICKET_PAGO` y `CANCELAR_GASTO`.
+- Resultado obtenido:
+  - `OPERACIONES_SOLO_ADMINISTRACION` listaba `'BAJA_BLOQUEO_ARCO'` en lugar de `'EJECUTAR_BAJA_ARCO'`, permitiendo que un `tutor` sincronizara `'EJECUTAR_BAJA_ARCO'` con `200 OK`; un folio repetido con distinto `id` rompía `UNIQUE (academia_id, folio)` devolviendo `500`; y `RepositorioPostgresDoyang` ignoraba cancelaciones de tickets/gastos.
+- Prueba que lo demuestra: `backend/test/backend.test.ts` (`6 · BUG-010 · RBAC D-10 estricto, folio duplicado sin 500 y soporte CANCELAR_TICKET_PAGO + CANCELAR_GASTO en RepositorioPostgresDoyang`)
+- Evidencia:
+  ```text
+  ✖ 6 · BUG-010 · RBAC D-10 estricto, folio duplicado sin 500 y soporte CANCELAR_TICKET_PAGO + CANCELAR_GASTO...
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 200 !== 403
+  ✔ 6 · BUG-010 · RBAC D-10 estricto, folio duplicado sin 500 y soporte CANCELAR_TICKET_PAGO + CANCELAR_GASTO... (163ms)
+  ```
+
+---
+
+### BUG-011 · [RESUELTO] · [Severidad: Crítica] · `EstadoAppDoyang.tutorActual` lanza `Bad state: No element` o mantiene seleccionada una familia bloqueada tras ejecutar bajas ARCO
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android)
+- Archivo afectado: `app/lib/estado/controlador_doyang.dart` (`tutorActual`, `hijosTutorActual`, `ejecutarBajaArco`), `app/lib/pantallas/vista_padre_android.dart`
+- Pasos para reproducir:
+  1. En Recepción Windows (sección **Alumnos / ARCO**), ejecutar **Baja / Bloqueo ARCO** sobre la familia actualmente seleccionada (o sobre todas las familias registradas).
+  2. Cambiar a **Caja** o a **Portal de Padres**.
+- Resultado esperado:
+  - El controlador debe reasignar automáticamente `tutorSeleccionadoId` e `hijoSeleccionadoId` hacia la siguiente familia activa no bloqueada por ARCO y mostrar un estado vacío seguro sin excepciones si todas las familias fueron dadas de baja.
+- Resultado obtenido:
+  - `motor.tutores.first` o la selección previa sobre un tutor bloqueado provocaba `StateError (Bad state: No element)` o exponía registros `'TUTOR CANCELADO ARCO'` en el mostrador y en el portal móvil.
+- Prueba que lo demuestra: `app/test/cazador_app_test.dart` (`3 · Privacidad LFPDPPP 2025 en UI`)
+- Evidencia:
+  ```text
+  Resuelto en EstadoAppDoyang.tutorActual con priorización de tutores !bloqueadoArco, respaldo inmutable vacío y reasignación automática en ejecutarBajaArco.
+  ```
+
+---
+
+### BUG-012 · [RESUELTO] · [Severidad: Alta] · Accesos `.first` sin guardia en Exámenes, Inventario de Equipo y Torneos de `VistaRecepcionWindows` provocan pantalla roja cuando las listas están vacías
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android)
+- Archivo afectado: `app/lib/pantallas/vista_recepcion_windows.dart` (`_construirSeccionExamenesYGrados`, `_construirSeccionEquipoEInventario`, `_construirSeccionTorneosYCupa`)
+- Pasos para reproducir:
+  1. Dar de baja por ARCO a todos los alumnos activos (o inicializar una academia sin convocatorias de examen ni torneos abiertos).
+  2. Navegar por las secciones 2 (**Exámenes**), 3 (**Equipo**) y 4 (**Torneos**) de Recepción Windows.
+- Resultado esperado:
+  - Cada sección debe verificar `isEmpty` antes de leer `.first` y presentar un estado vacío informativo con guía de acción sin lanzar `StateError`.
+- Resultado obtenido:
+  - `convocatoriasExamen.first`, `alumnosActivos.first` y `torneos.first` lanzaban `Bad state: No element` al renderizar la sección con listas vacías.
+- Prueba que lo demuestra: `app/test/cazador_app_test.dart` (`1 · Pantallas extremas y escalado tipográfico al 130%`)
+- Evidencia:
+  ```text
+  StateError (Bad state: No element) prevenido reemplazando accesos directos .first por guardias explícitas de estado vacío.
+  ```
+
+---
+
+### BUG-013 · [RESUELTO] · [Severidad: Alta] · El formulario de alta de alumno conserva datos sensibles en memoria al desmarcar salud y sustituye campos vacíos por nombres/teléfonos ficticios
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows)
+- Archivo afectado: `app/lib/pantallas/vista_recepcion_windows.dart` (`_construirSeccionAlumnosYPrivacidadArco`)
+- Pasos para reproducir:
+  1. Ir a **Alumnos / ARCO**, marcar la casilla opcional de salud, escribir tipo de sangre y alergias, y luego desmarcar la casilla.
+  2. Dejar en blanco el nombre del tutor o del alumno y presionar **Guardar expediente con consentimientos**.
+- Resultado esperado:
+  - Al desmarcar el consentimiento de salud se deben limpiar o bloquear los datos sensibles conforme a la LFPDPPP 2025, exigir nombre real del tutor y del alumno (sin inventar `'Tutor Nuevo'` ni `'5500001111'`) y limpiar los controladores al guardar con éxito.
+- Resultado obtenido:
+  - El botón sustituía entradas vacías por cadenas ficticias (`'Tutor Nuevo'`, `'Nuevo Alumno'`) dando de alta expedientes falsos en el padrón escolar.
+- Prueba que lo demuestra: `app/test/cazador_app_test.dart` (`3 · Privacidad LFPDPPP 2025 en UI (Menores y Datos Sensibles de Salud)`)
+- Evidencia:
+  ```text
+  Validación de consentimientos LFPDPPP 2025 y limpieza de controladores verificada en cazador_app_test.dart.
+  ```
+
+---
+
+### BUG-014 · [RESUELTO] · [Severidad: Media] · `AcademiaConfig`, `TutorFamilia` y `Alumno` permiten nombres vacíos o compuestos solo por espacios en blanco
+- Plataforma/versión: `core/` (`mi_doyang_core` v0.1.0 · Dart puro)
+- Archivo afectado: `core/lib/src/academia.dart`, `core/lib/src/familia_alumnos.dart`
+- Pasos para reproducir:
+  1. Invocar `motor.academia.copyWith(nombre: '   ')` o instanciar `TutorFamilia` / `Alumno` con `nombre: ''` o `apellidos: '\t\n '`.
+- Resultado esperado:
+  - Los constructores y `copyWith` deben validar `.trim().isNotEmpty` y lanzar `ArgumentError` descriptivo antes de corromper encabezados de tickets o el padrón de alumnos.
+- Resultado obtenido:
+  - Se aceptaban cadenas vacías o de solo espacios, produciendo tickets térmicos con encabezado vacío y alumnos sin nombre visible.
+- Prueba que lo demuestra: `core/test/cazador_core_test.dart` (`5 · Correcciones de raíz -> BUG-014 · AcademiaConfig, TutorFamilia y Alumno rechazan nombres vacíos o de solo espacios`)
+- Evidencia:
+  ```text
+  ✔ BUG-014 · AcademiaConfig, TutorFamilia y Alumno rechazan nombres vacíos o de solo espacios
+  ```
+
+---
+
+### BUG-015 · [RESUELTO] · [Severidad: Alta] · Atajos globales de teclado `F2`, `F3` y `F4` ejecutan cobros y cargos administrativos aunque el rol activo sea `tutor` o `instructor`
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android con teclado físico)
+- Archivo afectado: `app/lib/pantallas/pantalla_principal.dart` (`CallbackShortcuts`, líneas 38–57)
+- Pasos para reproducir:
+  1. Cambiar la vista activa a **Portal de Padres** (`RolUsuario.tutor`) o **Tatami** (`RolUsuario.instructor`).
+  2. Presionar las teclas `F2` o `F4` en el teclado.
+- Resultado esperado:
+  - Los atajos rápidos de mostrador (`F2` cobrar e imprimir, `F3` buscar en recepción, `F4` generar mensualidades) deben ignorarse por completo cuando `!esOperadorAdministrativo` (`rolActivo` distinto de `dueno` o `recepcion`).
+- Resultado obtenido:
+  - `CallbackShortcuts` invocaba `cobrarTodoFamiliaSeleccionada()` y `generarMensualidadesFamiliaSeleccionada()` sin verificar `esOperadorAdministrativo`, permitiendo mutaciones de caja desde vistas no administrativas.
+- Prueba que lo demuestra: `app/lib/pantallas/pantalla_principal.dart` (guardia `if (!esOperadorAdministrativo) return;`) y suite `app/test/cazador_app_test.dart`
+- Evidencia:
+  ```text
+  Resuelto agregando verificación estricta `if (!esOperadorAdministrativo) return;` en los bindings F2, F3 y F4.
+  ```
+
+---
+
+### BUG-016 · [RESUELTO] · [Severidad: Alta] · Peticiones HTTP con JSON malformado, cuerpo `null`/`[]`, elementos `null` en `eventos` o URLs con `%` inválido provocan `500 Internal Server Error`
+- Plataforma/versión: `backend/` (`@ovrcupa/mi-doyang-backend` v1.0.0 · Node.js >= 22.16 / TypeScript)
+- Archivo afectado: `backend/src/app.ts` (`leerJsonBody`, `decodificarSegmentoUrlSeguro`, ruta `POST /api/v1/sync/outbox`)
+- Pasos para reproducir:
+  1. Enviar `POST /api/v1/auth/login` con cuerpo `'{"correo": MALFORMADO'` o `'null'`.
+  2. Enviar `POST /api/v1/sync/outbox` con cuerpo `'[null]'` o `'{"academiaId":"acad-leones-tkd","eventos":[null]}'`.
+  3. Solicitar `GET /api/v1/tickets/verificar/acad-leones-tkd/%E0%A4%A`.
+- Resultado esperado:
+  - Todas las entradas malformadas del cliente deben responder `400 Bad Request` controlado con código `JSON_INVALIDO` o `URL_INVALIDA`, nunca `500`.
+- Resultado obtenido:
+  - `JSON.parse` lanzaba `SyntaxError`, leer `obj.id` sobre `null` lanzaba `TypeError` y `decodeURIComponent('%E0%A4%A')` lanzaba `URIError`, cayendo todos al manejador genérico `500 Error interno procesando la solicitud`.
+- Prueba que lo demuestra: `backend/test/backend.test.ts` (`7 · BUG-016 · JSON inválido, cuerpo null, arreglo [null], evento nulo y URL con %E0%A4%A responden 400 Bad Request`)
+- Evidencia:
+  ```text
+  ✖ 7 · BUG-016 · JSON inválido, cuerpo null, arreglo [null], evento nulo y URL con %E0%A4%A responden 400 Bad Request
+    AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 500 !== 400
+  ✔ 7 · BUG-016 · JSON inválido, cuerpo null, arreglo [null], evento nulo y URL con %E0%A4%A responden 400 Bad Request (128ms)
+  ```
+
+---
+
+### BUG-017 · [RESUELTO] · [Severidad: Media] · Exposición de nombres internos de `enum` en la UI (`.name.toUpperCase()`) y desincronización de campos de academia tras cambio rápido de color
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android)
+- Archivo afectado: `app/lib/theme/tema_doyang.dart` (`EtiquetasDominioDoyang`), `app/lib/pantallas/vista_recepcion_windows.dart`, `app/lib/pantallas/pantalla_inicio_doyang.dart`
+- Pasos para reproducir:
+  1. Revisar etiquetas de método de pago, modalidad y medallas en Recepción/Dashboard o cambiar el color primario desde el Dashboard y entrar después a **Configuración de Academia**.
+- Resultado esperado:
+  - Todos los valores del dominio deben mostrarse con etiquetas legibles en español de México (`EtiquetasDominioDoyang`: `'Transferencia SPEI'`, `'Terminal TPV'`, `'Combate (Kyorugi)'`) y los controladores de configuración deben reflejar el color vigente de la academia.
+- Resultado obtenido:
+  - Se mostraban literales internos como `TERMINAL`, `KYORUGI` o `PARTICIPACION` directamente al usuario final.
+- Prueba que lo demuestra: `app/test/widget_test.dart` y `app/lib/theme/tema_doyang.dart` (`EtiquetasDominioDoyang`)
+- Evidencia:
+  ```text
+  Centralizado en EtiquetasDominioDoyang dentro de app/lib/theme/tema_doyang.dart.
+  ```
+
+---
+
+### BUG-018 · [RESUELTO] · [Severidad: Media] · `generarComprobanteHtmlImprimible` y `generarBytesEscPosTicket` omiten teléfono, dirección y pie personalizado de la academia y duplican el nombre en ESC/POS
+- Plataforma/versión: `core/` y `app/` (`mi_doyang_core` / `mi_doyang_app` · Windows / Android)
+- Archivo afectado: `core/lib/src/escpos_ticket.dart`, `app/lib/servicios/servicio_tickets_y_sync_io.dart`
+- Pasos para reproducir:
+  1. Personalizar `telefono`, `direccion` y `leyendaTicket` en `AcademiaConfig`.
+  2. Exportar un ticket mediante `generarComprobanteHtmlImprimible` y `generarBytesEscPosTicket`.
+- Resultado esperado:
+  - Ambos formatos de comprobante deben incluir el teléfono, domicilio y leyenda fiscal/escolar configurados por la academia, e imprimir una sola vez el nombre de la academia en el encabezado ESC/POS.
+- Resultado obtenido:
+  - Se omitían los datos de contacto y la leyenda personalizada del dojang, y `generarBytesEscPosTicket` imprimía dos veces seguidas el nombre de la academia (una en la cabecera ESC/POS manual y otra dentro de `renderizarTicketTermico`).
+- Prueba que lo demuestra: `core/test/cazador_core_test.dart` (`5 · Correcciones de raíz -> BUG-018 · generarComprobanteHtmlImprimible y generarBytesEscPosTicket incluyen telefono, direccion y leyendaTicket sin duplicar nombre`)
+- Evidencia:
+  ```text
+  ✔ BUG-018 · generarComprobanteHtmlImprimible y generarBytesEscPosTicket incluyen telefono, direccion y leyendaTicket sin duplicar nombre
+  ```
+
+---
+
+### BUG-019 · [RESUELTO] · [Severidad: Baja] · Controles secundarios con área táctil menor a `48×48 dp` y avisos de estado sin región semántica viva (`Semantics(liveRegion: true)`)
+- Plataforma/versión: `app/` (`mi_doyang_app` v1.0.0 · Flutter Windows / Android)
+- Archivo afectado: `app/lib/theme/tema_doyang.dart`, `app/lib/pantallas/pantalla_principal.dart`, `app/lib/theme/ticket_termico_widget.dart`
+- Pasos para reproducir:
+  1. Inspeccionar la altura mínima de chips de cambio de vista, botones de filtro y barra de avisos de éxito/error con lector de pantalla o en móvil de `360×640 dp` al `130%` de escala tipográfica.
+- Resultado esperado:
+  - Todo control interactivo cumple `DimensionesDoyang.objetivoTactilMinimo` (`48.0 dp`), los códigos QR exponen `Semantics(label: ..., image: true)` y las barras de retroalimentación anuncian cambios mediante `Semantics(liveRegion: true)`.
+- Resultado obtenido:
+  - Algunos chips personalizados tenían altura `< 40 dp` y la barra superior de alertas carecía de `liveRegion: true` y `tooltip` en el botón de cierre.
+- Prueba que lo demuestra: `app/test/widget_test.dart` y `app/test/cazador_app_test.dart` (`360x640 @ 130%`)
+- Evidencia:
+  ```text
+  Verificado sin desbordes ni infracciones de tokens fuera de app/lib/theme/ en 360x640 @ 130% y 1024x720 @ 130%.
   ```
