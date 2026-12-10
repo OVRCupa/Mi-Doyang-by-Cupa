@@ -69,6 +69,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   late final TextEditingController _mensualidadAcadCtrl;
   late final TextEditingController _desc2HermanoCtrl;
   late final TextEditingController _desc3HermanoCtrl;
+  late final TextEditingController _instructoresAcadCtrl;
+  late final TextEditingController _sueldosAcadCtrl;
 
   @override
   void initState() {
@@ -92,6 +94,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     );
     _desc3HermanoCtrl = TextEditingController(
       text: acad.descuentoTercerHermanoPct.toString(),
+    );
+    _instructoresAcadCtrl = TextEditingController(
+      text: acad.instructoresActivosCount.toString(),
+    );
+    _sueldosAcadCtrl = TextEditingController(
+      text: (acad.nominaMensualSueldosCentavos / 100).toStringAsFixed(
+        acad.nominaMensualSueldosCentavos % 100 == 0 ? 0 : 2,
+      ),
     );
   }
 
@@ -120,6 +130,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     if (_desc2HermanoCtrl.text != d2Texto) _desc2HermanoCtrl.text = d2Texto;
     final d3Texto = acad.descuentoTercerHermanoPct.toString();
     if (_desc3HermanoCtrl.text != d3Texto) _desc3HermanoCtrl.text = d3Texto;
+    final instTexto = acad.instructoresActivosCount.toString();
+    if (_instructoresAcadCtrl.text != instTexto) {
+      _instructoresAcadCtrl.text = instTexto;
+    }
+    final sueldosTexto =
+        (acad.nominaMensualSueldosCentavos / 100).toStringAsFixed(
+      acad.nominaMensualSueldosCentavos % 100 == 0 ? 0 : 2,
+    );
+    if (_sueldosAcadCtrl.text != sueldosTexto) {
+      _sueldosAcadCtrl.text = sueldosTexto;
+    }
   }
 
   @override
@@ -146,6 +167,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     _mensualidadAcadCtrl.dispose();
     _desc2HermanoCtrl.dispose();
     _desc3HermanoCtrl.dispose();
+    _instructoresAcadCtrl.dispose();
+    _sueldosAcadCtrl.dispose();
     super.dispose();
   }
 
@@ -176,7 +199,11 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           prevAcad.descuentoSegundoHermanoPct !=
               nextAcad.descuentoSegundoHermanoPct ||
           prevAcad.descuentoTercerHermanoPct !=
-              nextAcad.descuentoTercerHermanoPct) {
+              nextAcad.descuentoTercerHermanoPct ||
+          prevAcad.instructoresActivosCount !=
+              nextAcad.instructoresActivosCount ||
+          prevAcad.nominaMensualSueldosCentavos !=
+              nextAcad.nominaMensualSueldosCentavos) {
         _sincronizarCamposAcademia(nextAcad);
       }
       if (prev?.solicitudFocoBusqueda != next.solicitudFocoBusqueda) {
@@ -398,8 +425,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
                     tutoresActivos.isEmpty
-                        ? 'No existen familias activas en el padrón.'
-                        : 'Ninguna familia o alumno coincide con "${estado.filtroBusqueda}".',
+                        ? 'No existen familias activas en integrantes.'
+                        : 'Ninguna familia o integrante coincide con "${estado.filtroBusqueda}".',
                     style: TipografiaDoyang.celda(
                       color: ColoresDoyang.tintaGrafito,
                     ),
@@ -1010,9 +1037,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         children: <Widget>[
           _TarjetaSeccion(
             titulo:
-                'Padrón de alumnos y derechos ARCO (${alumnosFiltrados.length}/${estado.motor.alumnos.length})',
+                'Integrantes de la academia y derechos ARCO (${alumnosFiltrados.length}/${estado.motor.alumnos.length})',
             subtitulo:
-                'Consulta expedientes, alertas médicas autorizadas y solicitudes LFPDPPP 2025',
+                'Consulta integrantes, alertas médicas autorizadas y solicitudes LFPDPPP 2025',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -1946,9 +1973,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _TarjetaSeccion(
-            titulo: 'Identidad, recibos y reglas de tu academia',
+            titulo: 'Ajustes de diseño, plantilla, sueldos y reglas de tu academia',
             subtitulo:
-                'Personaliza nombre, datos de comprobante, tarifas y color institucional con validación WCAG AA',
+                'Aquí se concentra toda la personalización visual (colores, nombre, lema, tickets), tarifas y sueldos mensuales para ingresos estimados',
             accionEncabezado: FilledButton(
               key: const Key('btn-guardar-ajustes-academia'),
               onPressed: () {
@@ -1959,6 +1986,15 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     acad.descuentoSegundoHermanoPct;
                 final d3 = int.tryParse(_desc3HermanoCtrl.text.trim()) ??
                     acad.descuentoTercerHermanoPct;
+                final instCount =
+                    int.tryParse(_instructoresAcadCtrl.text.trim()) ??
+                        acad.instructoresActivosCount;
+                final textoSueldos = _sueldosAcadCtrl.text.trim();
+                final sueldosCentavos =
+                    (textoSueldos == '0' || textoSueldos == '0.00')
+                        ? 0
+                        : (parsearMontoMxnACentavosSeguro(textoSueldos) ??
+                            acad.nominaMensualSueldosCentavos);
                 ctrl.actualizarConfiguracionAcademia(
                   acad.copyWith(
                     nombre: _nombreAcadCtrl.text.trim(),
@@ -1970,6 +2006,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     mensualidadBaseCentavos: mensCentavos,
                     descuentoSegundoHermanoPct: d2,
                     descuentoTercerHermanoPct: d3,
+                    instructoresActivosCount: instCount < 0 ? 0 : instCount,
+                    nominaMensualSueldosCentavos: sueldosCentavos,
                   ),
                 );
               },
@@ -2085,6 +2123,37 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              key: const Key('input-ajustes-instructores'),
+                              controller: _instructoresAcadCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Instructores en plantilla',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              key: const Key('input-ajustes-sueldos'),
+                              controller: _sueldosAcadCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Sueldos mensuales de plantilla (MXN)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ] else ...<Widget>[
                       TextField(
                         controller: _nombreAcadCtrl,
@@ -2151,6 +2220,26 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         controller: _colorAcadCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Código de color (#RRGGBB)',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('input-ajustes-instructores'),
+                        controller: _instructoresAcadCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Instructores en plantilla',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('input-ajustes-sueldos'),
+                        controller: _sueldosAcadCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Sueldos mensuales de plantilla (MXN)',
                         ),
                       ),
                     ],
@@ -2747,8 +2836,8 @@ class _BarraNavegacionLateral extends StatelessWidget {
       Icons.point_of_sale_rounded,
     ),
     (
-      'Alumnos y Familias',
-      'Alumnos',
+      'Integrantes y Familias',
+      'Integrantes',
       Icons.groups_outlined,
       Icons.groups_rounded,
     ),

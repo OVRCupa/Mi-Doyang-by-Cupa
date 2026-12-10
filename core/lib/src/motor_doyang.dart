@@ -1050,6 +1050,62 @@ class MotorDoyang {
   int get balanceNetoCentavos =>
       calcularCorteCaja().totalCobradoCentavos - totalGastosVigentesCentavos;
 
+  /// Total de integrantes activos de la academia (alumnos activos + instructores en plantilla).
+  int get totalIntegrantesActivos =>
+      alumnosActivos.length + academia.instructoresActivosCount;
+
+  /// Ingreso bruto mensual estimado por colegiaturas de los alumnos activos,
+  /// aplicando automáticamente los descuentos de 2.º y 3.er hermano por familia.
+  int get colegiaturasMensualesEstimadasCentavos {
+    final base = academia.mensualidadBaseCentavos;
+    if (base <= 0) return 0;
+    var total = 0;
+    final contabilizados = <String>{};
+
+    for (final tutor in tutores.where((t) => !t.bloqueadoArco)) {
+      final hijos = hijosDeTutor(tutor.id, incluirBloqueados: false);
+      for (var i = 0; i < hijos.length; i++) {
+        contabilizados.add(hijos[i].id);
+        final pctDesc = i == 0
+            ? 0
+            : (i == 1
+                ? academia.descuentoSegundoHermanoPct
+                : academia.descuentoTercerHermanoPct);
+        final descuento = (base * pctDesc) ~/ 100;
+        total += base - descuento;
+      }
+    }
+
+    for (final al in alumnosActivos) {
+      if (!contabilizados.contains(al.id)) {
+        total += base;
+      }
+    }
+    return total;
+  }
+
+  /// Sueldos mensuales comprometidos de la plantilla de instructores
+  /// (nómina base configurada más recibos vigentes de honorarios adicionales).
+  int get sueldosMensualesEstimadosCentavos {
+    final honorariosExtra = gastos
+        .where(
+          (g) =>
+              !g.cancelado &&
+              g.categoria == CategoriaGasto.nominaInstructores,
+        )
+        .fold<int>(0, (acc, g) => acc + g.montoCentavos);
+    return academia.nominaMensualSueldosCentavos + honorariosExtra;
+  }
+
+  /// Ingresos estimados netos del mes (`Colegiaturas esperadas − Sueldos`).
+  int get ingresosEstimadosNetosCentavos =>
+      colegiaturasMensualesEstimadasCentavos -
+      sueldosMensualesEstimadosCentavos;
+
+  /// Ingresos obtenidos (lo ya cobrado con recibos vigentes en caja).
+  int get ingresosObtenidosCentavos =>
+      calcularCorteCaja().totalCobradoCentavos;
+
   /// Registra un gasto operativo del dojang validando rol (`dueno` o `recepcion`),
   /// montos positivos en centavos enteros y ausencia de PAN/CVV en la referencia.
   GastoAcademia registrarGasto({
@@ -2190,6 +2246,8 @@ class MotorDoyang {
       recargoMoraCentavos: 8000,
       descuentoSegundoHermanoPct: 10,
       descuentoTercerHermanoPct: 20,
+      instructoresActivosCount: 1,
+      nominaMensualSueldosCentavos: 90000,
       leyendaTicket:
           'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
     );

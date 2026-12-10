@@ -41,6 +41,8 @@ class AcademiaConfig {
   final int recargoMoraCentavos;
   final int descuentoSegundoHermanoPct;
   final int descuentoTercerHermanoPct;
+  final int instructoresActivosCount;
+  final int nominaMensualSueldosCentavos;
   final String leyendaTicket;
 
   AcademiaConfig({
@@ -58,6 +60,8 @@ class AcademiaConfig {
     required this.recargoMoraCentavos,
     required this.descuentoSegundoHermanoPct,
     required this.descuentoTercerHermanoPct,
+    this.instructoresActivosCount = 1,
+    this.nominaMensualSueldosCentavos = 0,
     this.leyendaTicket =
         'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
   }) {
@@ -73,8 +77,10 @@ class AcademiaConfig {
     }
     if (mensualidadBaseCentavos < 0 ||
         inscripcionCentavos < 0 ||
-        recargoMoraCentavos < 0) {
-      throw ArgumentError('Los montos en centavos no pueden ser negativos.');
+        recargoMoraCentavos < 0 ||
+        instructoresActivosCount < 0 ||
+        nominaMensualSueldosCentavos < 0) {
+      throw ArgumentError('Los montos y conteos no pueden ser negativos.');
     }
     if (descuentoSegundoHermanoPct < 0 ||
         descuentoSegundoHermanoPct > 100 ||
@@ -112,6 +118,8 @@ class AcademiaConfig {
     int? recargoMoraCentavos,
     int? descuentoSegundoHermanoPct,
     int? descuentoTercerHermanoPct,
+    int? instructoresActivosCount,
+    int? nominaMensualSueldosCentavos,
     String? leyendaTicket,
   }) {
     return AcademiaConfig(
@@ -132,6 +140,10 @@ class AcademiaConfig {
           descuentoSegundoHermanoPct ?? this.descuentoSegundoHermanoPct,
       descuentoTercerHermanoPct:
           descuentoTercerHermanoPct ?? this.descuentoTercerHermanoPct,
+      instructoresActivosCount:
+          instructoresActivosCount ?? this.instructoresActivosCount,
+      nominaMensualSueldosCentavos:
+          nominaMensualSueldosCentavos ?? this.nominaMensualSueldosCentavos,
       leyendaTicket: leyendaTicket ?? this.leyendaTicket,
     );
   }
@@ -151,6 +163,8 @@ class AcademiaConfig {
         'recargoMoraCentavos': recargoMoraCentavos,
         'descuentoSegundoHermanoPct': descuentoSegundoHermanoPct,
         'descuentoTercerHermanoPct': descuentoTercerHermanoPct,
+        'instructoresActivosCount': instructoresActivosCount,
+        'nominaMensualSueldosCentavos': nominaMensualSueldosCentavos,
         'leyendaTicket': leyendaTicket,
       };
 
@@ -170,6 +184,10 @@ class AcademiaConfig {
       recargoMoraCentavos: json['recargoMoraCentavos'] as int,
       descuentoSegundoHermanoPct: json['descuentoSegundoHermanoPct'] as int,
       descuentoTercerHermanoPct: json['descuentoTercerHermanoPct'] as int,
+      instructoresActivosCount:
+          (json['instructoresActivosCount'] as int?) ?? 1,
+      nominaMensualSueldosCentavos:
+          (json['nominaMensualSueldosCentavos'] as int?) ?? 0,
       leyendaTicket: (json['leyendaTicket'] as String?) ??
           'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
     );

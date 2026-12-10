@@ -879,7 +879,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   String exportarTorneoCupaJson(String torneoId) {
     final json = state.motor.exportarInscritosTorneoCupaJson(torneoId);
     _persistir(
-      exito: 'Padrón de competidores pagados exportado en formato CUPA JSON.',
+      exito: 'Lista de integrantes pagados exportada en formato CUPA JSON.',
       textoExportado: json,
     );
     return json;
@@ -888,7 +888,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   String exportarTorneoCupaCsv(String torneoId) {
     final csv = state.motor.exportarInscritosTorneoCupaCsv(torneoId);
     _persistir(
-      exito: 'Padrón de competidores pagados exportado en formato CUPA CSV.',
+      exito: 'Lista de integrantes pagados exportada en formato CUPA CSV.',
       textoExportado: csv,
     );
     return csv;

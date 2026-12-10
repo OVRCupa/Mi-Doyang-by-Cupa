@@ -141,6 +141,8 @@ abstract final class DimensionesDoyang {
 
   static const objetivoTactilMinimo = 48.0;
   static const altoFilaTactil = 56.0;
+  static const altoNavbarEscritorio = 88.0;
+  static const anchoMaxDashboard = 1320.0;
   static const puntoQuiebreEscritorioCompacto = 1100.0;
   static const anchoRailCompacto = 80.0;
   static const anchoSidebarExpandido = 232.0;

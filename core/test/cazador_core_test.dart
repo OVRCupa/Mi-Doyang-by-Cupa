@@ -1516,5 +1516,63 @@ void main() {
         );
       },
     );
+
+    test(
+      'Dashboard Minimalista · calcula integrantes activos, colegiaturas con descuentos de hermanos, sueldos e ingresos estimados/obtenidos',
+      () {
+        final motor = MotorDoyang.demo();
+
+        // Demo: 3 alumnos (Mateo $800, Sofía 2.ª hermana -10% = $720, Diego $800) = $2,320.00 (232000 centavos)
+        // Plantilla: 1 instructor ($900.00 = 90000 centavos) -> 4 integrantes activos
+        expect(motor.alumnosActivos.length, equals(3));
+        expect(motor.totalIntegrantesActivos, equals(4));
+        expect(motor.colegiaturasMensualesEstimadasCentavos, equals(232000));
+        expect(motor.sueldosMensualesEstimadosCentavos, equals(90000));
+        expect(motor.ingresosEstimadosNetosCentavos, equals(142000));
+        expect(motor.ingresosObtenidosCentavos, equals(80000));
+
+        // Agregar un 3.er hermano (-20% de $800 = $640) y aumentar nómina a $1,200 + gasto extra de nómina de $300
+        motor.registrarAlumno(
+          Alumno(
+            id: 'alumno-lucas',
+            academiaId: motor.academia.id,
+            tutorId: 'tutor-laura',
+            nombre: 'Lucas',
+            apellidos: 'Hernández López',
+            fechaNacimientoIso: '2019-04-10',
+            sexoRama: SexoRama.varonil,
+            gradoActualId: 'grado-10-kup',
+            fechaUltimoGradoIso: '2026-10-01',
+            asistenciasEnGradoActual: 4,
+            horarioGrupo: 'Preescolar M-J 16:00',
+            codigoQr: 'QR-LUCAS',
+          ),
+        );
+        motor.actualizarAcademia(
+          motor.academia.copyWith(
+            instructoresActivosCount: 2,
+            nominaMensualSueldosCentavos: 120000,
+          ),
+        );
+        motor.registrarGasto(
+          categoria: CategoriaGasto.nominaInstructores,
+          concepto: 'Bono arbitraje asistente',
+          montoCentavos: 30000,
+          metodoPago: MetodoPago.transferencia,
+        );
+
+        // 4 alumnos + 2 instructores = 6 integrantes; colegiaturas 232000 + 64000 = 296000; sueldos 120000 + 30000 = 150000
+        expect(motor.totalIntegrantesActivos, equals(6));
+        expect(motor.colegiaturasMensualesEstimadasCentavos, equals(296000));
+        expect(motor.sueldosMensualesEstimadosCentavos, equals(150000));
+        expect(motor.ingresosEstimadosNetosCentavos, equals(146000));
+
+        // Persistencia JSON preserva instructoresActivosCount y nominaMensualSueldosCentavos
+        final restaurado = MotorDoyang.fromJson(motor.toJson());
+        expect(restaurado.academia.instructoresActivosCount, equals(2));
+        expect(restaurado.academia.nominaMensualSueldosCentavos, equals(120000));
+        expect(restaurado.ingresosEstimadosNetosCentavos, equals(146000));
+      },
+    );
   });
 }

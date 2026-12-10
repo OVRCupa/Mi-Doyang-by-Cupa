@@ -26,11 +26,11 @@ Widget _crearAppPrueba({
 
 void main() {
   testWidgets(
-    'Dashboard de Inicio (1366x840 y 360x640 @ 130%) muestra alumnos, ingresos, gastos interactivos, eventos y 3 módulos compactos',
+    'Dashboard de Inicio minimalista Opción A (1366x840) muestra academia, cantidad de alumnos/integrantes, ingresos estimados, obtenidos y sin selectores de color',
     (WidgetTester tester) async {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      // 1. Escritorio 1366x840: logo a la izquierda, academia centrada, 4 paneles y alta de gasto
+      // 1. Escritorio 1366x840: Navbar 88 dp, 3 KPIs minimalistas, Integrantes y alta de gasto
       await tester.binding.setSurfaceSize(const Size(1366, 840));
       await tester.pumpWidget(
         _crearAppPrueba(escalaTexto: 1.0, mostrarInicio: true),
@@ -39,11 +39,25 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(LogoMiDoyang), findsOneWidget);
       expect(find.bySemanticsLabel('Mi Doyang By Cupa'), findsOneWidget);
-      expect(find.text('Módulos principales'), findsOneWidget);
+      expect(
+        find.byKey(const Key('titulo-dashboard-academia')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('kpi-dashboard-integrantes')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('kpi-dashboard-estimados')), findsOneWidget);
+      expect(find.byKey(const Key('kpi-dashboard-obtenidos')), findsOneWidget);
+      expect(find.text('Cantidad de alumnos'), findsOneWidget);
+      expect(find.text('Ingresos estimados'), findsOneWidget);
+      expect(find.text('Ingresos obtenidos (Cobrado)'), findsOneWidget);
+      expect(find.text('Integrantes'), findsWidgets);
+      expect(find.textContaining('Padrón'), findsNothing);
       expect(find.byKey(const Key('panel-dashboard-alumnos')), findsOneWidget);
       expect(find.byKey(const Key('panel-dashboard-ingresos')), findsOneWidget);
 
-      // Desplazar hasta Sección de Gastos y registrar un egreso operativo real
+      // Desplazar hasta actividad reciente y registrar un egreso operativo real
       await tester.scrollUntilVisible(
         find.byKey(const Key('btn-toggle-nuevo-gasto')),
         220,
@@ -52,6 +66,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('panel-dashboard-eventos')), findsOneWidget);
 
+      await tester.ensureVisible(
+        find.byKey(const Key('btn-toggle-nuevo-gasto')),
+      );
       await tester.tap(find.byKey(const Key('btn-toggle-nuevo-gasto')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -67,6 +84,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Pago internet fibra dojang'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Personalización visual y sueldos viven en Ajustes y actualizan Ingresos estimados e Integrantes en el Dashboard',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1366, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        _crearAppPrueba(escalaTexto: 1.0, mostrarInicio: true),
+      );
+      await tester.pumpAndSettle();
+
+      // Demo inicia con 3 alumnos + 1 instructor = 4 integrantes, colegiaturas $2,320 - sueldos $900 = $1,420.00 MXN
+      expect(find.text('4 integrantes'), findsOneWidget);
+      expect(find.textContaining('\$1,420.00 MXN'), findsOneWidget);
+
+      // Abrir Ajustes desde la Navbar minimalista
+      await tester.tap(find.byKey(const Key('nav-inicio-ajustes')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('input-ajustes-instructores')),
+        '2',
+      );
+      await tester.enterText(
+        find.byKey(const Key('input-ajustes-sueldos')),
+        '1000',
+      );
+      final btnGuardar = find.byKey(const Key('btn-guardar-ajustes-academia'));
+      await tester.ensureVisible(btnGuardar);
+      await tester.tap(btnGuardar);
+      await tester.pumpAndSettle();
+
+      // Regresar al Dashboard de Inicio y verificar actualización (3 alumnos + 2 instructores = 5 integrantes; $2,320 - $1,000 = $1,320.00 MXN)
+      await tester.tap(find.byKey(const Key('selector-vista-inicio')));
+      await tester.pumpAndSettle();
+      expect(find.text('5 integrantes'), findsOneWidget);
+      expect(find.textContaining('\$1,320.00 MXN'), findsOneWidget);
     },
   );
 

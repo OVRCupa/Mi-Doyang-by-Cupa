@@ -201,6 +201,8 @@ void main() {
 
         final btnAsistenciaMateo =
             find.byKey(const Key('btn-asistencia-alumno-mateo'));
+        await tester.ensureVisible(btnAsistenciaMateo);
+        await tester.pumpAndSettle();
         await tester.tap(btnAsistenciaMateo);
         await tester.pumpAndSettle();
 
