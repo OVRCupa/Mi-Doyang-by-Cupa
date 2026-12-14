@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'academia.dart';
 import 'caja_tickets.dart';
+import 'dia_examen.dart';
 import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
@@ -1526,42 +1527,7 @@ class MotorDoyang {
     inscripcionesExamen[idxInsc] = actualizada;
 
     if (evaluacion.aprobado) {
-      final idxAlumno =
-          alumnos.indexWhere((a) => a.id == inscripcion.alumnoId);
-      if (idxAlumno >= 0) {
-        final alumnoActual = alumnos[idxAlumno];
-        final fechaAscensoIso = evaluacion.evaluadoEnIso.length >= 10
-            ? evaluacion.evaluadoEnIso.substring(0, 10)
-            : evaluacion.evaluadoEnIso;
-
-        alumnos[idxAlumno] = alumnoActual.copyWith(
-          gradoActualId: inscripcion.gradoAspiradoId,
-          fechaUltimoGradoIso: fechaAscensoIso,
-          asistenciasEnGradoActual: 0,
-        );
-
-        final convocatoria = convocatoriasExamen.firstWhere(
-          (c) => c.id == inscripcion.convocatoriaId,
-          orElse: () => ConvocatoriaExamen(
-            id: inscripcion.convocatoriaId,
-            academiaId: academia.id,
-            titulo: 'Examen de Grado',
-            fechaIso: fechaAscensoIso,
-            sinodal: 'Sinodal Oficial',
-          ),
-        );
-
-        historialGrados.add(
-          RegistroHistorialGrado(
-            id: _siguienteId('hist-grado'),
-            alumnoId: alumnoActual.id,
-            gradoId: inscripcion.gradoAspiradoId,
-            obtenidoEnIso: fechaAscensoIso,
-            sinodal: convocatoria.sinodal,
-            convocatoriaIdOpcional: convocatoria.id,
-          ),
-        );
-      }
+      _promoverPorExamen(actualizada, evaluacion.evaluadoEnIso);
     }
 
     _encolarOutbox(
@@ -1571,6 +1537,450 @@ class MotorDoyang {
       fechaIso: evaluacion.evaluadoEnIso,
     );
     return actualizada;
+  }
+
+  /// Sube al alumno al grado al que aspiraba y deja el registro en su historial.
+  void _promoverPorExamen(InscripcionExamen inscripcion, String evaluadoEnIso) {
+    final idxAlumno = alumnos.indexWhere((a) => a.id == inscripcion.alumnoId);
+    if (idxAlumno < 0) return;
+    final alumnoActual = alumnos[idxAlumno];
+    final fechaAscensoIso =
+        evaluadoEnIso.length >= 10 ? evaluadoEnIso.substring(0, 10) : evaluadoEnIso;
+
+    alumnos[idxAlumno] = alumnoActual.copyWith(
+      gradoActualId: inscripcion.gradoAspiradoId,
+      fechaUltimoGradoIso: fechaAscensoIso,
+      asistenciasEnGradoActual: 0,
+    );
+
+    final convocatoria = convocatoriasExamen.firstWhere(
+      (c) => c.id == inscripcion.convocatoriaId,
+      orElse: () => ConvocatoriaExamen(
+        id: inscripcion.convocatoriaId,
+        academiaId: academia.id,
+        titulo: 'Examen de Grado',
+        fechaIso: fechaAscensoIso,
+        sinodal: 'Sinodal Oficial',
+      ),
+    );
+
+    historialGrados.add(
+      RegistroHistorialGrado(
+        id: _siguienteId('hist-grado'),
+        alumnoId: alumnoActual.id,
+        gradoId: inscripcion.gradoAspiradoId,
+        obtenidoEnIso: fechaAscensoIso,
+        sinodal: convocatoria.sinodal,
+        convocatoriaIdOpcional: convocatoria.id,
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // M4b · DÍA DEL EXAMEN (bloques, números, calificar por fila y firmar)
+  // ===========================================================================
+
+  int _indiceConvocatoria(String convocatoriaId) {
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) {
+      throw ArgumentError('Convocatoria de examen no encontrada: $convocatoriaId');
+    }
+    return idx;
+  }
+
+  int _indiceInscripcionExamen(String inscripcionExamenId) {
+    final idx =
+        inscripcionesExamen.indexWhere((i) => i.id == inscripcionExamenId);
+    if (idx < 0) {
+      throw ArgumentError(
+        'Inscripción a examen no encontrada: $inscripcionExamenId',
+      );
+    }
+    return idx;
+  }
+
+  /// Inscritos de una convocatoria en el orden del día: cinta y luego edad.
+  List<InscripcionExamen> inscritosOrdenadosParaExamen(String convocatoriaId) {
+    return ordenarParaDiaExamen(
+      inscripcionesExamen.where((i) => i.convocatoriaId == convocatoriaId).toList(),
+      alumnos: alumnos,
+      grados: grados,
+    );
+  }
+
+  /// Guarda los bloques del día (horarios y modo de calificación) y la
+  /// calificación mínima. No se puede quitar un bloque que ya tiene alumnos.
+  ConvocatoriaExamen organizarBloquesExamen({
+    required String convocatoriaId,
+    required List<BloqueExamen> bloques,
+    double? calificacionMinima,
+  }) {
+    final idx = _indiceConvocatoria(convocatoriaId);
+    final convocatoria = convocatoriasExamen[idx];
+    if (convocatoria.cerrada) {
+      throw StateError('La convocatoria ${convocatoria.titulo} ya está cerrada.');
+    }
+    final numeros = bloques.map((b) => b.numero).toList();
+    if (numeros.toSet().length != numeros.length) {
+      throw ArgumentError('Hay dos bloques con el mismo número.');
+    }
+    for (final anterior in convocatoria.bloques) {
+      final sigue = bloques.any((b) => b.numero == anterior.numero);
+      final tieneAlumnos = inscripcionesExamen.any(
+        (i) => i.convocatoriaId == convocatoriaId && i.bloqueOpcional == anterior.numero,
+      );
+      if (!sigue && tieneAlumnos) {
+        throw StateError(
+          'El bloque ${anterior.numero} tiene alumnos; muévelos antes de quitarlo.',
+        );
+      }
+      if (anterior.firmado) {
+        final nuevo = bloques.firstWhere(
+          (b) => b.numero == anterior.numero,
+          orElse: () => anterior,
+        );
+        if (!nuevo.firmado) {
+          throw StateError('El bloque ${anterior.numero} ya está firmado y no se puede reabrir.');
+        }
+      }
+    }
+    final ordenados = List<BloqueExamen>.from(bloques)
+      ..sort((a, b) => a.numero.compareTo(b.numero));
+    final actualizada = convocatoria.copyWith(
+      bloques: ordenados,
+      calificacionMinima: calificacionMinima,
+    );
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'ORGANIZAR_BLOQUES_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return actualizada;
+  }
+
+  /// Pone a los alumnos en un bloque, en el orden dado, y les da su número
+  /// (bloque 2 → 201, 202…). Para reordenar, vuelve a llamarla con el nuevo
+  /// orden. Una vez impresas las pegatinas los números ya no cambian.
+  List<InscripcionExamen> asignarBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+    required List<String> inscripcionIdsEnOrden,
+  }) {
+    final convocatoria = convocatoriasExamen[_indiceConvocatoria(convocatoriaId)];
+    if (convocatoria.numerosFijos) {
+      throw StateError(
+        'Las pegatinas ya se imprimieron: los números de este examen ya no cambian.',
+      );
+    }
+    final bloqueDatos = convocatoria.bloque(bloque);
+    if (bloqueDatos == null) {
+      throw ArgumentError('El bloque $bloque no existe en este examen.');
+    }
+    if (bloqueDatos.firmado) {
+      throw StateError('El bloque $bloque ya está firmado.');
+    }
+    final numeros = numerarBloqueExamen(bloque, inscripcionIdsEnOrden);
+    final resultado = <InscripcionExamen>[];
+    for (final entry in numeros.entries) {
+      final idx = _indiceInscripcionExamen(entry.key);
+      final insc = inscripcionesExamen[idx];
+      if (insc.convocatoriaId != convocatoriaId) {
+        throw ArgumentError('${insc.id} no pertenece a este examen.');
+      }
+      final actualizada = insc.copyWith(bloqueOpcional: bloque, numeroOpcional: entry.value);
+      inscripcionesExamen[idx] = actualizada;
+      resultado.add(actualizada);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'NUMERAR_BLOQUE_EXAMEN',
+      entidadId: '$convocatoriaId:$bloque',
+      payload: <String, dynamic>{
+        'convocatoriaId': convocatoriaId,
+        'bloque': bloque,
+        'numeros': numeros,
+      },
+    );
+    return resultado;
+  }
+
+  /// Fija los números al imprimir las pegatinas. Si alguien falta el día del
+  /// examen, su número se salta; nadie más cambia de número.
+  ConvocatoriaExamen fijarNumerosExamen(String convocatoriaId) {
+    final idx = _indiceConvocatoria(convocatoriaId);
+    final sinNumero = inscripcionesExamen.where(
+      (i) => i.convocatoriaId == convocatoriaId && i.numeroOpcional == null,
+    );
+    if (sinNumero.isNotEmpty) {
+      throw StateError(
+        'Faltan ${sinNumero.length} alumnos por acomodar en un bloque antes de imprimir.',
+      );
+    }
+    final actualizada = convocatoriasExamen[idx].copyWith(numerosFijos: true);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'FIJAR_NUMEROS_EXAMEN',
+      entidadId: convocatoriaId,
+      payload: <String, dynamic>{'convocatoriaId': convocatoriaId},
+    );
+    return actualizada;
+  }
+
+  /// Marca en la invitación de cada alumno la fecha en que se envió.
+  List<InscripcionExamen> marcarInvitacionesExamenEnviadas({
+    required List<String> inscripcionIds,
+    required String enviadasEnIso,
+  }) {
+    final resultado = <InscripcionExamen>[];
+    for (final id in inscripcionIds) {
+      final idx = _indiceInscripcionExamen(id);
+      final actualizada =
+          inscripcionesExamen[idx].copyWith(invitacionEnviadaEnIsoOpcional: enviadasEnIso);
+      inscripcionesExamen[idx] = actualizada;
+      resultado.add(actualizada);
+      _encolarOutbox(
+        tipoOperacion: 'INVITAR_EXAMEN',
+        entidadId: id,
+        payload: actualizada.toJson(),
+        fechaIso: enviadasEnIso,
+      );
+    }
+    return resultado;
+  }
+
+  /// Pase de lista del día del examen.
+  InscripcionExamen marcarPresenciaExamen({
+    required String inscripcionExamenId,
+    required bool presente,
+  }) {
+    final idx = _indiceInscripcionExamen(inscripcionExamenId);
+    final actualizada = inscripcionesExamen[idx].copyWith(presenteOpcional: presente);
+    inscripcionesExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'PRESENCIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return actualizada;
+  }
+
+  BloqueExamen? _bloqueDeInscripcion(InscripcionExamen insc) {
+    final convocatoria = convocatoriasExamen.firstWhere(
+      (c) => c.id == insc.convocatoriaId,
+      orElse: () => throw StateError('Convocatoria no encontrada: ${insc.convocatoriaId}'),
+    );
+    final numero = insc.bloqueOpcional;
+    return numero == null ? null : convocatoria.bloque(numero);
+  }
+
+  InscripcionExamen _guardarEvaluacionParcial(
+    int idx,
+    EvaluacionExamen evaluacion,
+  ) {
+    final insc = inscripcionesExamen[idx];
+    if (_bloqueDeInscripcion(insc)?.firmado ?? false) {
+      throw StateError(
+        'El bloque ${insc.bloqueOpcional} ya está firmado: sus calificaciones no cambian.',
+      );
+    }
+    final actualizada = insc.copyWith(evaluacionOpcional: evaluacion);
+    inscripcionesExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'EVALUAR_EXAMEN_GRADO',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+      fechaIso: evaluacion.evaluadoEnIso,
+    );
+    return actualizada;
+  }
+
+  /// El sinodal califica una sección (0 a 10) de un alumno. Se guarda al
+  /// momento, pero el alumno no sube de grado hasta que se firma el bloque.
+  InscripcionExamen calificarSeccionExamen({
+    required String inscripcionExamenId,
+    required SeccionExamen seccion,
+    required double calificacion,
+    String? nota,
+    required String evaluadoEnIso,
+  }) {
+    final idx = _indiceInscripcionExamen(inscripcionExamenId);
+    final insc = inscripcionesExamen[idx];
+    if (insc.falto) {
+      throw StateError('Ese alumno está marcado como ausente.');
+    }
+    final minima = convocatoriasExamen
+        .firstWhere(
+          (c) => c.id == insc.convocatoriaId,
+          orElse: () => throw StateError('Convocatoria no encontrada: ${insc.convocatoriaId}'),
+        )
+        .calificacionMinima;
+    final base = insc.evaluacionOpcional ??
+        EvaluacionExamen(calificacionMinima: minima, evaluadoEnIso: evaluadoEnIso);
+    return _guardarEvaluacionParcial(
+      idx,
+      base.conCalificacion(seccion, calificacion, nota: nota, evaluadoEnIso: evaluadoEnIso),
+    );
+  }
+
+  /// Comentario general o trazos del S Pen para un alumno.
+  InscripcionExamen comentarExamen({
+    required String inscripcionExamenId,
+    String? observaciones,
+    String? trazosSPenJson,
+    required String evaluadoEnIso,
+  }) {
+    final idx = _indiceInscripcionExamen(inscripcionExamenId);
+    final insc = inscripcionesExamen[idx];
+    final base = insc.evaluacionOpcional ?? EvaluacionExamen(evaluadoEnIso: evaluadoEnIso);
+    return _guardarEvaluacionParcial(
+      idx,
+      base.copyWith(
+        observaciones: observaciones,
+        trazosSPenJsonOpcional: trazosSPenJson,
+        evaluadoEnIso: evaluadoEnIso,
+      ),
+    );
+  }
+
+  /// El sinodal decide Aprobado (`true`) o No aprobado (`false`) aunque no
+  /// coincida con el promedio. Con `null`, vuelve a decidir el promedio.
+  InscripcionExamen dictaminarExamen({
+    required String inscripcionExamenId,
+    required bool? aprobado,
+    required String evaluadoEnIso,
+  }) {
+    final idx = _indiceInscripcionExamen(inscripcionExamenId);
+    final insc = inscripcionesExamen[idx];
+    final base = insc.evaluacionOpcional ?? EvaluacionExamen(evaluadoEnIso: evaluadoEnIso);
+    return _guardarEvaluacionParcial(
+      idx,
+      base.conDictamen(aprobado, evaluadoEnIso: evaluadoEnIso),
+    );
+  }
+
+  /// El sinodal firma el bloque: sus calificaciones quedan fijas y los que
+  /// aprobaron (y tienen pagado su derecho a examen) suben de grado.
+  ResultadoFirmaBloque firmarBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+    required String firmadoPor,
+    required String firmadoEnIso,
+    bool exigirPagoDerechoExamen = true,
+  }) {
+    final idxConv = _indiceConvocatoria(convocatoriaId);
+    final convocatoria = convocatoriasExamen[idxConv];
+    final bloqueDatos = convocatoria.bloque(bloque);
+    if (bloqueDatos == null) {
+      throw ArgumentError('El bloque $bloque no existe en este examen.');
+    }
+    if (bloqueDatos.firmado) {
+      throw StateError('El bloque $bloque ya está firmado.');
+    }
+    if (firmadoPor.trim().isEmpty) {
+      throw ArgumentError('Falta el nombre de quien firma.');
+    }
+
+    final promovidos = <String>[];
+    final noAprobados = <String>[];
+    final pendientesDePago = <String>[];
+    final sinCalificar = <String>[];
+    final ausentes = <String>[];
+
+    for (final insc in inscripcionesExamen
+        .where((i) => i.convocatoriaId == convocatoriaId && i.bloqueOpcional == bloque)
+        .toList()) {
+      if (insc.falto) {
+        ausentes.add(insc.id);
+        continue;
+      }
+      final ev = insc.evaluacionOpcional;
+      if (ev == null || !ev.tieneResultado) {
+        sinCalificar.add(insc.id);
+        continue;
+      }
+      if (!ev.aprobado) {
+        noAprobados.add(insc.id);
+        continue;
+      }
+      final cargo = cargos.where((c) => c.id == insc.cargoId);
+      final pagado = cargo.isNotEmpty && cargo.first.estado == EstadoCargo.pagado;
+      if (exigirPagoDerechoExamen && !pagado) {
+        pendientesDePago.add(insc.id);
+        continue;
+      }
+      _promoverPorExamen(insc, firmadoEnIso);
+      promovidos.add(insc.id);
+    }
+
+    final bloquesActualizados = convocatoria.bloques
+        .map((b) => b.numero == bloque
+            ? b.copyWith(firmadoPorOpcional: firmadoPor.trim(), firmadoEnIsoOpcional: firmadoEnIso)
+            : b)
+        .toList();
+    convocatoriasExamen[idxConv] = convocatoria.copyWith(bloques: bloquesActualizados);
+
+    final resultado = ResultadoFirmaBloque(
+      bloque: bloque,
+      promovidos: promovidos,
+      noAprobados: noAprobados,
+      pendientesDePago: pendientesDePago,
+      sinCalificar: sinCalificar,
+      ausentes: ausentes,
+    );
+    _encolarOutbox(
+      tipoOperacion: 'FIRMAR_BLOQUE_EXAMEN',
+      entidadId: '$convocatoriaId:$bloque',
+      payload: <String, dynamic>{
+        'convocatoriaId': convocatoriaId,
+        'bloque': bloque,
+        'firmadoPor': firmadoPor.trim(),
+        'firmadoEnIso': firmadoEnIso,
+        'resultado': resultado.toJson(),
+      },
+      fechaIso: firmadoEnIso,
+    );
+    return resultado;
+  }
+
+  /// Para quien aprobó en un bloque ya firmado pero debía su derecho a examen:
+  /// una vez pagado, sube de grado.
+  InscripcionExamen promoverPendienteDePagoExamen({
+    required String inscripcionExamenId,
+    required String fechaIso,
+  }) {
+    final insc = inscripcionesExamen[_indiceInscripcionExamen(inscripcionExamenId)];
+    final bloque = _bloqueDeInscripcion(insc);
+    if (bloque == null || !bloque.firmado) {
+      throw StateError('El bloque de este alumno todavía no se firma.');
+    }
+    final ev = insc.evaluacionOpcional;
+    if (ev == null || !ev.aprobado) {
+      throw StateError('Este alumno no aprobó el examen.');
+    }
+    final cargo = cargos.firstWhere(
+      (c) => c.id == insc.cargoId,
+      orElse: () => throw StateError('Cargo de examen no encontrado: ${insc.cargoId}'),
+    );
+    if (cargo.estado != EstadoCargo.pagado) {
+      throw StateError('El derecho a examen todavía tiene saldo pendiente.');
+    }
+    if (historialGrados.any((h) =>
+        h.alumnoId == insc.alumnoId &&
+        h.gradoId == insc.gradoAspiradoId &&
+        h.convocatoriaIdOpcional == insc.convocatoriaId)) {
+      throw StateError('Este alumno ya subió de grado con este examen.');
+    }
+    _promoverPorExamen(insc, fechaIso);
+    _encolarOutbox(
+      tipoOperacion: 'PROMOVER_PENDIENTE_EXAMEN',
+      entidadId: insc.id,
+      payload: <String, dynamic>{
+        'convocatoriaId': insc.convocatoriaId,
+        'inscripcionId': insc.id,
+      },
+      fechaIso: fechaIso,
+    );
+    return insc;
   }
 
   // ===========================================================================
@@ -2454,6 +2864,10 @@ class MotorDoyang {
       fechaIso: '2026-12-12',
       sinodal: 'Sabonim Kim Tae-Hyun (7.º Dan)',
       cerrada: false,
+      bloques: <BloqueExamen>[
+        BloqueExamen(numero: 1, horaInicio: '09:00', horaFin: '10:30'),
+        BloqueExamen(numero: 2, horaInicio: '10:45', horaFin: '12:15'),
+      ],
     );
 
     final catalogoEquipo = <ProductoEquipo>[

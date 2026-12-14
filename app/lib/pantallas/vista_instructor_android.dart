@@ -5,6 +5,7 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/calificar_por_fila.dart';
 
 /// Vista 3 · App Móvil Android — Instructor / Sabonim en Tatami (`docs/diseno.md` §6.4).
 ///
@@ -12,9 +13,9 @@ import '../theme/tema_doyang.dart';
 /// - **Modo 1 · Pase de lista rápido:** progreso de grupo en tiempo real,
 ///   filtro por horario, filas minimalistas con `BeltWidget(minimalista: true)`,
 ///   alertas médicas autorizadas y objetivos táctiles `>= 48 dp`.
-/// - **Modo 2 · Evaluación de exámenes en tatami:** calificación táctil de
-///   Poomsae, Kyorugi, Rompimiento y Teoría sin exponer información financiera
-///   de la academia (`D-10`).
+/// - **Modo 2 · Día del examen:** calificación por fila (5 alumnos a la vez)
+///   de las 5 secciones de la hoja, deslizando con el dedo para cambiar de
+///   fila, sin exponer información financiera de la academia (`D-10`).
 class VistaInstructorAndroid extends ConsumerStatefulWidget {
   const VistaInstructorAndroid({super.key});
 
@@ -29,15 +30,7 @@ class _VistaInstructorAndroidState
 
   int _submodoIndex = 0; // 0 = Pase de lista, 1 = Evaluar examen
   String _grupoSeleccionado = 'todos';
-  final Map<String, ({int poomsae, int kyorugi, int rompimiento, int teoria})>
-      _notasExamenPorInscripcion =
-      <String, ({int poomsae, int kyorugi, int rompimiento, int teoria})>{};
-
-  ({int poomsae, int kyorugi, int rompimiento, int teoria}) _notasPara(
-    String id,
-  ) =>
-      _notasExamenPorInscripcion[id] ??
-      (poomsae: 90, kyorugi: 90, rompimiento: 90, teoria: 90);
+  int _bloqueExamen = 1;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +290,10 @@ class _VistaInstructorAndroidState
     final inscripciones = estado.motor.inscripcionesExamen
         .where((i) => i.convocatoriaId == convocatoria.id)
         .toList();
+    final bloques = convocatoria.bloques;
+    final bloqueElegido = bloques.any((b) => b.numero == _bloqueExamen)
+        ? _bloqueExamen
+        : (bloques.isEmpty ? 1 : bloques.first.numero);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -324,189 +321,164 @@ class _VistaInstructorAndroidState
               'Aún no hay aspirantes inscritos en esta convocatoria desde Recepción.',
               style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
             )
-          else
-            for (final insc in inscripciones) ...<Widget>[
-              _construirTarjetaEvaluacionSinodal(estado, ctrl, insc),
-              const SizedBox(height: 10),
-            ],
-        ],
-      ),
-    );
-  }
-
-  Widget _construirTarjetaEvaluacionSinodal(
-    EstadoAppDoyang estado,
-    ControladorDoyang ctrl,
-    InscripcionExamen insc,
-  ) {
-    final alumno = estado.motor.obtenerAlumnoPorId(insc.alumnoId);
-    final gradoActual = estado.motor.obtenerGradoPorId(insc.gradoActualId);
-    final gradoObjetivo = estado.motor.obtenerGradoPorId(insc.gradoAspiradoId);
-    final notas = _notasPara(insc.id);
-    final yaEvaluado = insc.evaluacionOpcional != null;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: ColoresDoyang.papelDobok,
-        borderRadius: const BorderRadius.all(
-          Radius.circular(DimensionesDoyang.radioBoton),
-        ),
-        border: Border.all(color: ColoresDoyang.bordePiedra),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            alumno.nombreCompleto,
-            style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              BeltWidget(grado: gradoActual, minimalista: true),
-              const Icon(
-                Icons.arrow_forward_rounded,
-                size: 16,
-                color: ColoresDoyang.tintaGrafito,
-              ),
-              BeltWidget(grado: gradoObjetivo, minimalista: true),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (yaEvaluado)
+          else if (bloques.isEmpty)
             Text(
-              insc.evaluacionOpcional!.aprobado
-                  ? 'Aprobado y promovido ✓'
-                  : 'Evaluación registrada (No aprobado)',
-              style: TipografiaDoyang.celda(
-                color: insc.evaluacionOpcional!.aprobado
-                    ? ColoresDoyang.jadeAprobado
-                    : ColoresDoyang.selloHong,
-                peso: FontWeight.w700,
-              ),
+              'Este examen todavía no tiene bloques. Organízalos en la computadora de recepción.',
+              style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
             )
           else ...<Widget>[
-            _ControlNotaRubro(
-              etiqueta: 'Poomsae',
-              valor: notas.poomsae,
-              alCambiar: (v) => setState(() {
-                _notasExamenPorInscripcion[insc.id] = (
-                  poomsae: v,
-                  kyorugi: notas.kyorugi,
-                  rompimiento: notas.rompimiento,
-                  teoria: notas.teoria,
-                );
-              }),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final b in bloques)
+                  ChoiceChip(
+                    label: Text(
+                      'Bloque ${b.numero} · ${b.horaInicio} a ${b.horaFin}'
+                      '${b.firmado ? ' · firmado' : ''}',
+                    ),
+                    selected: b.numero == bloqueElegido,
+                    onSelected: (_) => setState(() => _bloqueExamen = b.numero),
+                  ),
+              ],
             ),
-            _ControlNotaRubro(
-              etiqueta: 'Kyorugi',
-              valor: notas.kyorugi,
-              alCambiar: (v) => setState(() {
-                _notasExamenPorInscripcion[insc.id] = (
-                  poomsae: notas.poomsae,
-                  kyorugi: v,
-                  rompimiento: notas.rompimiento,
-                  teoria: notas.teoria,
-                );
-              }),
-            ),
-            _ControlNotaRubro(
-              etiqueta: 'Rompimiento',
-              valor: notas.rompimiento,
-              alCambiar: (v) => setState(() {
-                _notasExamenPorInscripcion[insc.id] = (
-                  poomsae: notas.poomsae,
-                  kyorugi: notas.kyorugi,
-                  rompimiento: v,
-                  teoria: notas.teoria,
-                );
-              }),
-            ),
-            _ControlNotaRubro(
-              etiqueta: 'Teoría',
-              valor: notas.teoria,
-              alCambiar: (v) => setState(() {
-                _notasExamenPorInscripcion[insc.id] = (
-                  poomsae: notas.poomsae,
-                  kyorugi: notas.kyorugi,
-                  rompimiento: notas.rompimiento,
-                  teoria: v,
-                );
-              }),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              style: EstilosBotonDoyang.confirmacionJade(),
-              onPressed: () => ctrl.evaluarAlumnoEnExamen(
-                inscripcionExamenId: insc.id,
-                poomsae: notas.poomsae,
-                kyorugi: notas.kyorugi,
-                rompimiento: notas.rompimiento,
-                teoria: notas.teoria,
-                aprobado: (notas.poomsae +
-                            notas.kyorugi +
-                            notas.rompimiento +
-                            notas.teoria) /
-                        4 >=
-                    70,
-                observaciones: 'Evaluado en tatami por instructor.',
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 560,
+              child: CalificarPorFila(
+                key: ValueKey<int>(bloqueElegido),
+                convocatoria: convocatoria,
+                bloque: bloqueElegido,
+                inscripciones: inscripciones,
+                datosDe: (insc) => (
+                  nombre: estado.motor.obtenerAlumnoPorId(insc.alumnoId).nombreCompleto,
+                  grado: estado.motor.obtenerGradoPorId(insc.gradoActualId),
+                ),
+                alCalificar: (insc, seccion, valor) => ctrl.calificarSeccionExamen(
+                  inscripcionExamenId: insc.id,
+                  seccion: seccion,
+                  calificacion: valor,
+                ),
+                alComentar: (insc, seccion) => _pedirComentario(ctrl, insc, seccion),
               ),
-              child: const Text('Guardar calificación de examen'),
+            ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                final bloque = convocatoria.bloque(bloqueElegido);
+                if (bloque == null || bloque.firmado) {
+                  return const SizedBox.shrink();
+                }
+                return FilledButton.icon(
+                  style: EstilosBotonDoyang.confirmacionJade(),
+                  onPressed: () => _confirmarFirma(ctrl, convocatoria, bloqueElegido),
+                  icon: const Icon(Icons.draw_rounded),
+                  label: Text('Firmar bloque $bloqueElegido'),
+                );
+              },
             ),
           ],
         ],
       ),
     );
   }
-}
 
-class _ControlNotaRubro extends StatelessWidget {
-  final String etiqueta;
-  final int valor;
-  final ValueChanged<int> alCambiar;
-
-  const _ControlNotaRubro({
-    required this.etiqueta,
-    required this.valor,
-    required this.alCambiar,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              etiqueta,
-              style: TipografiaDoyang.celda(peso: FontWeight.w600),
-            ),
+  /// Comentario por sección: con el teclado o escribiendo con el S Pen en el
+  /// campo (el teclado de Samsung convierte la letra a texto).
+  Future<void> _pedirComentario(
+    ControladorDoyang ctrl,
+    InscripcionExamen insc,
+    SeccionExamen seccion,
+  ) async {
+    final campo = TextEditingController(
+      text: insc.evaluacionOpcional?.notasPorSeccion[seccion] ?? '',
+    );
+    final texto = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${insc.numeroOpcional ?? ''} · ${seccion.descripcion}'),
+        content: TextField(
+          controller: campo,
+          autofocus: true,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'Escribe con el teclado o con el S Pen',
           ),
-          IconButton(
-            tooltip: 'Restar 5 puntos en $etiqueta',
-            onPressed: () => alCambiar((valor - 5).clamp(0, 100)),
-            icon: const Icon(Icons.remove_circle_outline_rounded),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
           ),
-          SizedBox(
-            width: 38,
-            child: Text(
-              '$valor',
-              textAlign: TextAlign.center,
-              style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Sumar 5 puntos en $etiqueta',
-            onPressed: () => alCambiar((valor + 5).clamp(0, 100)),
-            icon: const Icon(Icons.add_circle_outline_rounded),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(campo.text),
+            child: const Text('Guardar'),
           ),
         ],
       ),
+    );
+    campo.dispose();
+    if (texto == null) return;
+    final valor = insc.evaluacionOpcional?.calificaciones[seccion];
+    if (valor == null) {
+      ctrl.comentarExamen(
+        inscripcionExamenId: insc.id,
+        observaciones: texto,
+      );
+    } else {
+      ctrl.calificarSeccionExamen(
+        inscripcionExamenId: insc.id,
+        seccion: seccion,
+        calificacion: valor,
+        nota: texto,
+      );
+    }
+  }
+
+  Future<void> _confirmarFirma(
+    ControladorDoyang ctrl,
+    ConvocatoriaExamen convocatoria,
+    int bloque,
+  ) async {
+    final nombre = TextEditingController(text: convocatoria.sinodal);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Firmar bloque $bloque'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Text(
+              'Al firmar, las calificaciones del bloque ya no cambian y los '
+              'alumnos aprobados con su examen pagado suben de grado.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: nombre,
+              decoration: const InputDecoration(labelText: 'Nombre de quien firma'),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Firmar'),
+          ),
+        ],
+      ),
+    );
+    final firmadoPor = nombre.text;
+    nombre.dispose();
+    if (ok != true) return;
+    ctrl.firmarBloqueExamen(
+      convocatoriaId: convocatoria.id,
+      bloque: bloque,
+      firmadoPor: firmadoPor,
     );
   }
 }

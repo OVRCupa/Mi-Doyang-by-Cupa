@@ -307,25 +307,17 @@ void main() {
           throwsArgumentError,
         );
 
-        // Calificaciones fuera de 0..100
+        // Calificaciones de sección fuera de 0..10
         expect(
           () => EvaluacionExamen(
-            poomsae: 101,
-            kyorugi: 90,
-            rompimiento: 90,
-            teoria: 90,
-            aprobado: true,
+            calificaciones: <SeccionExamen, double>{SeccionExamen.poomsae: 10.5},
             evaluadoEnIso: '2026-12-12T10:00:00Z',
           ),
           throwsArgumentError,
         );
         expect(
           () => EvaluacionExamen(
-            poomsae: 90,
-            kyorugi: -1,
-            rompimiento: 90,
-            teoria: 90,
-            aprobado: true,
+            calificaciones: <SeccionExamen, double>{SeccionExamen.balKisul: -1},
             evaluadoEnIso: '2026-12-12T10:00:00Z',
           ),
           throwsArgumentError,
@@ -855,11 +847,7 @@ void main() {
           () => motor.registrarEvaluacionExamen(
             inscripcionExamenId: inscripcion.id,
             evaluacion: EvaluacionExamen(
-              poomsae: 95,
-              kyorugi: 90,
-              rompimiento: 92,
-              teoria: 94,
-              aprobado: true,
+              dictamenManualOpcional: true,
               evaluadoEnIso: '2026-12-12T12:00:00Z',
             ),
           ),

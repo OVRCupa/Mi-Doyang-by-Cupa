@@ -1,0 +1,123 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mi_doyang_app/widgets/calificar_por_fila.dart';
+import 'package:mi_doyang_core/mi_doyang_core.dart';
+
+final _grado = GradoCinta(
+  id: 'g-verde',
+  orden: 5,
+  codigo: '7 KUP',
+  nombre: 'Verde',
+  colorBaseHex: '#1E7B3A',
+  mesesMinimos: 3,
+  asistenciasMinimas: 24,
+  costoExamenCentavos: 50000,
+);
+
+ConvocatoriaExamen _convocatoria() => ConvocatoriaExamen(
+      id: 'conv-1',
+      academiaId: 'acad',
+      titulo: 'Examen de invierno',
+      fechaIso: '2026-12-12',
+      sinodal: 'Sabonim Kim',
+      bloques: <BloqueExamen>[
+        BloqueExamen(numero: 2, horaInicio: '10:45', horaFin: '12:15'),
+      ],
+    );
+
+List<InscripcionExamen> _inscritos() => <InscripcionExamen>[
+      for (var n = 1; n <= 12; n++)
+        InscripcionExamen(
+          id: 'i$n',
+          convocatoriaId: 'conv-1',
+          alumnoId: 'a$n',
+          gradoActualId: 'g-verde',
+          gradoAspiradoId: 'g-azul',
+          cargoId: 'c$n',
+          consentimientoTutorAceptado: true,
+          bloqueOpcional: 2,
+          numeroOpcional: 200 + n,
+        ),
+    ];
+
+Future<List<String>> _montar(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(1280, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final calificados = <String>[];
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: CalificarPorFila(
+          convocatoria: _convocatoria(),
+          bloque: 2,
+          inscripciones: _inscritos(),
+          datosDe: (i) => (nombre: 'Alumno ${i.numeroOpcional}', grado: _grado),
+          alCalificar: (i, s, v) => calificados.add('${i.numeroOpcional}:${s.clave}:$v'),
+        ),
+      ),
+    ),
+  );
+  return calificados;
+}
+
+void main() {
+  testWidgets('deslizar con el dedo pasa a los siguientes 5 alumnos', (tester) async {
+    await _montar(tester);
+    expect(find.textContaining('Fila 1 de 3 · 201 a 205'), findsOneWidget);
+
+    await tester.drag(find.text('Alumno 203'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 2 de 3 · 206 a 210'), findsOneWidget);
+    expect(find.text('Alumno 207'), findsOneWidget);
+
+    // Deslizar al otro lado regresa
+    await tester.drag(find.text('Alumno 208'), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+  });
+
+  testWidgets('el S Pen no mueve la fila', (tester) async {
+    await _montar(tester);
+    await tester.drag(
+      find.text('Alumno 203'),
+      const Offset(-500, 0),
+      kind: PointerDeviceKind.stylus,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 1 de 3 · 201 a 205'), findsOneWidget);
+  });
+
+  testWidgets('soltar antes de un cuarto de pantalla regresa la fila', (tester) async {
+    await _montar(tester);
+    final gesto = await tester.startGesture(tester.getCenter(find.text('Alumno 203')));
+    for (var i = 0; i < 10; i++) {
+      await gesto.moveBy(const Offset(-15, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await gesto.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+  });
+
+  testWidgets('en la última fila ofrece la siguiente sección desde la fila 1', (tester) async {
+    await _montar(tester);
+    await tester.tap(find.textContaining('Fila 2 · 206 a 210'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Fila 3 · 211 a 212'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 3 de 3'), findsOneWidget);
+
+    await tester.tap(find.text('Pateo · desde la fila 1'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+  });
+
+  testWidgets('calificar manda la sección y el valor', (tester) async {
+    final calificados = await _montar(tester);
+    await tester.tap(find.text('9').first);
+    await tester.pump();
+    expect(calificados, <String>['201:sogui_kisul:9.0']);
+  });
+}

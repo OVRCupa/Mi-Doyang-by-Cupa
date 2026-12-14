@@ -546,14 +546,19 @@ void main() {
 
         // Si intenta evaluar antes de pagar el derecho a examen, lo bloquea
         final evaluacionAprobatoria = EvaluacionExamen(
-          poomsae: 92,
-          kyorugi: 88,
-          rompimiento: 95,
-          teoria: 90,
-          aprobado: true,
+          calificaciones: <SeccionExamen, double>{
+            SeccionExamen.soguiKisul: 9,
+            SeccionExamen.balKisul: 8.5,
+            SeccionExamen.poomsae: 9.5,
+            SeccionExamen.sonKisul: 9,
+            SeccionExamen.kyokPa: 10,
+          },
           observaciones: 'Excelente ejecución de Taegeuk Oh Jang.',
           evaluadoEnIso: '2026-12-12T11:30:00Z',
         );
+        expect(evaluacionAprobatoria.completa, isTrue);
+        expect(evaluacionAprobatoria.promedio, closeTo(9.2, 1e-9));
+        expect(evaluacionAprobatoria.aprobado, isTrue);
         expect(
           () => motor.registrarEvaluacionExamen(
             inscripcionExamenId: inscripcion.id,

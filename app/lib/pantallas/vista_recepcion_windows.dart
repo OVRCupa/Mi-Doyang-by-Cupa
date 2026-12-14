@@ -2729,11 +2729,7 @@ class _FilaCandidatoExamen extends StatelessWidget {
                   style: EstilosBotonDoyang.confirmacionJade(),
                   onPressed: () => ctrl.evaluarAlumnoEnExamen(
                     inscripcionExamenId: inscripcion.id,
-                    poomsae: 92,
-                    kyorugi: 90,
-                    rompimiento: 95,
-                    teoria: 90,
-                    aprobado: true,
+                    dictamen: true,
                     observaciones: 'Aprobado en examen oficial de dojang.',
                   ),
                   child: const Text('Aprobar y promover cinta'),

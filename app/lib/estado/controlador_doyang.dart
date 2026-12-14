@@ -809,25 +809,29 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  String _ahoraIso() => DateTime.now().toUtc().toIso8601String();
+
+  /// Registra el examen completo de un alumno de una vez (las 5 secciones y/o
+  /// el dictamen). Si aprueba y su derecho a examen está pagado, sube de grado.
   bool evaluarAlumnoEnExamen({
     required String inscripcionExamenId,
-    required int poomsae,
-    required int kyorugi,
-    required int rompimiento,
-    required int teoria,
-    required bool aprobado,
+    Map<SeccionExamen, double> calificaciones = const <SeccionExamen, double>{},
+    bool? dictamen,
     String observaciones = '',
     bool exigirPagoDerechoExamen = true,
   }) {
     try {
+      final insc0 = state.motor.inscripcionesExamen
+          .firstWhere((i) => i.id == inscripcionExamenId);
+      final minima = state.motor.convocatoriasExamen
+          .firstWhere((c) => c.id == insc0.convocatoriaId)
+          .calificacionMinima;
       final evaluacion = EvaluacionExamen(
-        poomsae: poomsae,
-        kyorugi: kyorugi,
-        rompimiento: rompimiento,
-        teoria: teoria,
-        aprobado: aprobado,
+        calificaciones: calificaciones,
+        dictamenManualOpcional: dictamen,
+        calificacionMinima: minima,
         observaciones: observaciones,
-        evaluadoEnIso: '2026-12-12T12:00:00Z',
+        evaluadoEnIso: _ahoraIso(),
       );
       final insc = state.motor.registrarEvaluacionExamen(
         inscripcionExamenId: inscripcionExamenId,
@@ -837,7 +841,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       final alumno = state.motor.obtenerAlumnoPorId(insc.alumnoId);
       final gradoNuevo = state.motor.obtenerGradoPorId(alumno.gradoActualId);
       _persistir(
-        exito: aprobado
+        exito: evaluacion.aprobado
             ? '¡Examen aprobado! ${alumno.nombreCompleto} ascendió a ${gradoNuevo.codigo} (${gradoNuevo.nombre}).'
             : 'Evaluación de examen registrada para ${alumno.nombreCompleto}.',
       );
@@ -845,6 +849,152 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     } on Object catch (e) {
       _persistir(error: e.toString());
       return false;
+    }
+  }
+
+  // ── Día del examen ────────────────────────────────────────────────────────
+
+  bool organizarBloquesExamen({
+    required String convocatoriaId,
+    required List<BloqueExamen> bloques,
+    double? calificacionMinima,
+  }) {
+    try {
+      state.motor.organizarBloquesExamen(
+        convocatoriaId: convocatoriaId,
+        bloques: bloques,
+        calificacionMinima: calificacionMinima,
+      );
+      _persistir(exito: 'Bloques del examen guardados.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool asignarBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+    required List<String> inscripcionIdsEnOrden,
+  }) {
+    try {
+      state.motor.asignarBloqueExamen(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        inscripcionIdsEnOrden: inscripcionIdsEnOrden,
+      );
+      _persistir(exito: 'Bloque $bloque numerado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool fijarNumerosExamen(String convocatoriaId) {
+    try {
+      state.motor.fijarNumerosExamen(convocatoriaId);
+      _persistir(exito: 'Números fijos. Ya puedes imprimir las pegatinas.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool marcarPresenciaExamen(String inscripcionExamenId, bool presente) {
+    try {
+      state.motor.marcarPresenciaExamen(
+        inscripcionExamenId: inscripcionExamenId,
+        presente: presente,
+      );
+      _persistir();
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  /// Guarda al momento una sección de un alumno (el sinodal califica por fila).
+  bool calificarSeccionExamen({
+    required String inscripcionExamenId,
+    required SeccionExamen seccion,
+    required double calificacion,
+    String? nota,
+  }) {
+    try {
+      state.motor.calificarSeccionExamen(
+        inscripcionExamenId: inscripcionExamenId,
+        seccion: seccion,
+        calificacion: calificacion,
+        nota: nota,
+        evaluadoEnIso: _ahoraIso(),
+      );
+      _persistir();
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool comentarExamen({
+    required String inscripcionExamenId,
+    String? observaciones,
+    String? trazosSPenJson,
+  }) {
+    try {
+      state.motor.comentarExamen(
+        inscripcionExamenId: inscripcionExamenId,
+        observaciones: observaciones,
+        trazosSPenJson: trazosSPenJson,
+        evaluadoEnIso: _ahoraIso(),
+      );
+      _persistir();
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  bool dictaminarExamen(String inscripcionExamenId, bool? aprobado) {
+    try {
+      state.motor.dictaminarExamen(
+        inscripcionExamenId: inscripcionExamenId,
+        aprobado: aprobado,
+        evaluadoEnIso: _ahoraIso(),
+      );
+      _persistir();
+      return true;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return false;
+    }
+  }
+
+  ResultadoFirmaBloque? firmarBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+    required String firmadoPor,
+  }) {
+    try {
+      final r = state.motor.firmarBloqueExamen(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        firmadoPor: firmadoPor,
+        firmadoEnIso: _ahoraIso(),
+      );
+      _persistir(
+        exito: 'Bloque $bloque firmado: ${r.promovidos.length} suben de grado'
+            '${r.pendientesDePago.isEmpty ? '' : ', ${r.pendientesDePago.length} esperan su pago'}.',
+      );
+      return r;
+    } on Object catch (e) {
+      _persistir(error: e.toString());
+      return null;
     }
   }
 

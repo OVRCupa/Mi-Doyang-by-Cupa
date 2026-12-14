@@ -1,0 +1,340 @@
+import 'dart:convert';
+
+import 'package:mi_doyang_core/mi_doyang_core.dart';
+import 'package:test/test.dart';
+
+const _conv = 'conv-invierno-2026';
+const _hora = '2026-12-12T10:00:00Z';
+
+/// Inscribe a los 3 alumnos del demo al examen de invierno.
+Map<String, InscripcionExamen> _inscribirTodos(MotorDoyang motor) {
+  InscripcionExamen inscribir(String alumnoId, {bool excepcion = true}) =>
+      motor.inscribirAlumnoExamen(
+        convocatoriaId: _conv,
+        alumnoId: alumnoId,
+        consentimientoTutorAceptado: true,
+        excepcionAutorizada: excepcion,
+        motivoExcepcionOpcional: excepcion ? 'Prueba del día de examen' : null,
+      );
+  return <String, InscripcionExamen>{
+    'mateo': inscribir('alumno-mateo', excepcion: false),
+    'sofia': inscribir('alumno-sofia'),
+    'diego': inscribir('alumno-diego'),
+  };
+}
+
+void _pagarDerecho(MotorDoyang motor, InscripcionExamen insc) {
+  final cargo = motor.cargos.firstWhere((c) => c.id == insc.cargoId);
+  motor.registrarCobro(
+    tutorId: cargo.tutorId,
+    abonosPorCargoId: <String, int>{cargo.id: cargo.saldoCentavos},
+    metodoPago: MetodoPago.efectivo,
+  );
+}
+
+void _calificarTodo(MotorDoyang motor, String inscripcionId, double calificacion) {
+  for (final seccion in SeccionExamen.values) {
+    motor.calificarSeccionExamen(
+      inscripcionExamenId: inscripcionId,
+      seccion: seccion,
+      calificacion: calificacion,
+      evaluadoEnIso: _hora,
+    );
+  }
+}
+
+void main() {
+  group('Hoja de examen de 5 secciones', () {
+    test('las 5 secciones siguen el orden de la hoja de papel', () {
+      expect(
+        SeccionExamen.values.map((s) => s.descripcion).toList(),
+        <String>['Básicos', 'Pateo', 'Formas', 'Defensa personal', 'Rompimiento de tabla'],
+      );
+    });
+
+    test('aprueba con promedio de 7.0 o más y las 5 secciones calificadas', () {
+      var ev = EvaluacionExamen(evaluadoEnIso: _hora);
+      for (final s in SeccionExamen.values.take(4)) {
+        ev = ev.conCalificacion(s, 9, evaluadoEnIso: _hora);
+      }
+      expect(ev.completa, isFalse);
+      expect(ev.aprobado, isFalse, reason: 'Sin las 5 secciones no hay resultado por promedio.');
+      ev = ev.conCalificacion(SeccionExamen.kyokPa, 3, evaluadoEnIso: _hora);
+      expect(ev.promedio, closeTo(7.8, 1e-9));
+      expect(ev.aprobado, isTrue);
+
+      final justo = EvaluacionExamen(
+        calificaciones: <SeccionExamen, double>{for (final s in SeccionExamen.values) s: 7},
+        evaluadoEnIso: _hora,
+      );
+      expect(justo.aprobado, isTrue);
+      final abajo = justo.conCalificacion(SeccionExamen.poomsae, 6.5, evaluadoEnIso: _hora);
+      expect(abajo.aprobado, isFalse);
+    });
+
+    test('el dictamen del sinodal manda sobre el promedio', () {
+      final alto = EvaluacionExamen(
+        calificaciones: <SeccionExamen, double>{for (final s in SeccionExamen.values) s: 9},
+        evaluadoEnIso: _hora,
+      );
+      expect(alto.conDictamen(false, evaluadoEnIso: _hora).aprobado, isFalse);
+      expect(EvaluacionExamen(dictamenManualOpcional: true, evaluadoEnIso: _hora).aprobado, isTrue);
+    });
+
+    test('guarda y recupera calificaciones, notas y dictamen', () {
+      final ev = EvaluacionExamen(
+        calificaciones: <SeccionExamen, double>{SeccionExamen.balKisul: 8.5},
+        notasPorSeccion: <SeccionExamen, String>{SeccionExamen.balKisul: 'Bajar la guardia'},
+        observaciones: 'Buen espíritu',
+        trazosSPenJsonOpcional: '[[1,2],[3,4]]',
+        dictamenManualOpcional: false,
+        evaluadoEnIso: _hora,
+      );
+      final copia = EvaluacionExamen.fromJson(
+        jsonDecode(jsonEncode(ev.toJson())) as Map<String, dynamic>,
+      );
+      expect(copia.calificaciones[SeccionExamen.balKisul], 8.5);
+      expect(copia.notasPorSeccion[SeccionExamen.balKisul], 'Bajar la guardia');
+      expect(copia.trazosSPenJsonOpcional, '[[1,2],[3,4]]');
+      expect(copia.dictamenManualOpcional, isFalse);
+    });
+
+    test('una evaluación vieja de 0 a 100 se abre sin perder su resultado', () {
+      final vieja = EvaluacionExamen.fromJson(<String, dynamic>{
+        'poomsae': 92,
+        'kyorugi': 88,
+        'rompimiento': 95,
+        'teoria': 90,
+        'aprobado': true,
+        'observaciones': 'Muy bien',
+        'evaluadoEnIso': _hora,
+      });
+      expect(vieja.aprobado, isTrue);
+      expect(vieja.calificaciones, isEmpty);
+      expect(vieja.observaciones, contains('Poomsae 92'));
+      expect(vieja.observaciones, startsWith('Muy bien'));
+    });
+  });
+
+  group('Día del examen: bloques, números y filas de 5', () {
+    test('ordena por cinta y luego por edad', () {
+      final motor = MotorDoyang.demo();
+      _inscribirTodos(motor);
+      final orden = motor.inscritosOrdenadosParaExamen(_conv).map((i) => i.alumnoId).toList();
+      expect(orden, <String>['alumno-sofia', 'alumno-mateo', 'alumno-diego']);
+    });
+
+    test('numera por bloque (201, 202…) y bloquea los números al imprimir pegatinas', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 2,
+        inscripcionIdsEnOrden: <String>[insc['sofia']!.id, insc['mateo']!.id, insc['diego']!.id],
+      );
+      int numeroDe(String id) =>
+          motor.inscripcionesExamen.firstWhere((i) => i.id == id).numeroOpcional!;
+      expect(numeroDe(insc['sofia']!.id), 201);
+      expect(numeroDe(insc['diego']!.id), 203);
+
+      // Reordenar antes de imprimir sí se puede
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 2,
+        inscripcionIdsEnOrden: <String>[insc['diego']!.id, insc['sofia']!.id, insc['mateo']!.id],
+      );
+      expect(numeroDe(insc['diego']!.id), 201);
+
+      motor.fijarNumerosExamen(_conv);
+      expect(
+        () => motor.asignarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 1,
+          inscripcionIdsEnOrden: <String>[insc['diego']!.id],
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => motor.asignarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 7,
+          inscripcionIdsEnOrden: <String>[],
+        ),
+        throwsA(anything),
+      );
+    });
+
+    test('no deja imprimir pegatinas si falta acomodar a alguien', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[insc['mateo']!.id],
+      );
+      expect(() => motor.fijarNumerosExamen(_conv), throwsStateError);
+    });
+
+    test('las filas son de 5 y se saltan los que faltaron', () {
+      final lista = <InscripcionExamen>[
+        for (var n = 1; n <= 12; n++)
+          InscripcionExamen(
+            id: 'i$n',
+            convocatoriaId: _conv,
+            alumnoId: 'a$n',
+            gradoActualId: 'g',
+            gradoAspiradoId: 'g2',
+            cargoId: 'c$n',
+            consentimientoTutorAceptado: true,
+            bloqueOpcional: 2,
+            numeroOpcional: 200 + n,
+            presenteOpcional: n == 3 ? false : true,
+          ),
+      ];
+      final filas = filasDeBloqueExamen(lista, 2);
+      expect(filas.map((f) => f.length).toList(), <int>[5, 5, 1]);
+      expect(filas.first.map((i) => i.numeroOpcional).toList(), <int>[201, 202, 204, 205, 206]);
+      expect(filas.last.single.numeroOpcional, 212);
+    });
+
+    test('no se puede quitar un bloque que ya tiene alumnos', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 2,
+        inscripcionIdsEnOrden: <String>[insc['mateo']!.id],
+      );
+      expect(
+        () => motor.organizarBloquesExamen(
+          convocatoriaId: _conv,
+          bloques: <BloqueExamen>[BloqueExamen(numero: 1, horaInicio: '09:00', horaFin: '11:00')],
+        ),
+        throwsStateError,
+      );
+    });
+  });
+
+  group('Calificar y firmar', () {
+    test('calificar no sube de grado; firmar el bloque sí, y deja todo fijo', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[insc['sofia']!.id, insc['mateo']!.id, insc['diego']!.id],
+      );
+      _pagarDerecho(motor, insc['mateo']!);
+      _pagarDerecho(motor, insc['diego']!);
+
+      _calificarTodo(motor, insc['mateo']!.id, 9);
+      _calificarTodo(motor, insc['diego']!.id, 6);
+      _calificarTodo(motor, insc['sofia']!.id, 8);
+      expect(motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId, 'grado-6-kup',
+          reason: 'Nadie sube de grado antes de firmar.');
+
+      final eventos = motor.colaOutbox.where((e) => e.tipoOperacion == 'EVALUAR_EXAMEN_GRADO');
+      expect(eventos.first.payload['convocatoriaId'], _conv,
+          reason: 'El servidor revisa que el sinodal califique solo su examen.');
+
+      final resultado = motor.firmarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        firmadoPor: 'Sabonim Kim',
+        firmadoEnIso: '2026-12-12T12:00:00Z',
+      );
+      expect(resultado.promovidos, <String>[insc['mateo']!.id]);
+      expect(resultado.noAprobados, <String>[insc['diego']!.id]);
+      expect(resultado.pendientesDePago, <String>[insc['sofia']!.id]);
+      expect(motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId, 'grado-5-kup');
+      expect(motor.obtenerAlumnoPorId('alumno-sofia').gradoActualId, 'grado-8-kup');
+
+      // Firmado: ya no se cambia
+      expect(
+        () => motor.calificarSeccionExamen(
+          inscripcionExamenId: insc['diego']!.id,
+          seccion: SeccionExamen.poomsae,
+          calificacion: 10,
+          evaluadoEnIso: _hora,
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => motor.firmarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 1,
+          firmadoPor: 'Otro',
+          firmadoEnIso: _hora,
+        ),
+        throwsStateError,
+      );
+
+      // Sofía paga después y entonces sube de grado, una sola vez
+      _pagarDerecho(motor, insc['sofia']!);
+      motor.promoverPendienteDePagoExamen(
+        inscripcionExamenId: insc['sofia']!.id,
+        fechaIso: '2026-12-13',
+      );
+      expect(motor.obtenerAlumnoPorId('alumno-sofia').gradoActualId, isNot('grado-8-kup'));
+      expect(
+        () => motor.promoverPendienteDePagoExamen(
+          inscripcionExamenId: insc['sofia']!.id,
+          fechaIso: '2026-12-13',
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('el ausente no se califica y queda en la lista de ausentes', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[insc['mateo']!.id],
+      );
+      motor.marcarPresenciaExamen(inscripcionExamenId: insc['mateo']!.id, presente: false);
+      expect(
+        () => motor.calificarSeccionExamen(
+          inscripcionExamenId: insc['mateo']!.id,
+          seccion: SeccionExamen.poomsae,
+          calificacion: 9,
+          evaluadoEnIso: _hora,
+        ),
+        throwsStateError,
+      );
+      final r = motor.firmarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        firmadoPor: 'Sabonim Kim',
+        firmadoEnIso: _hora,
+      );
+      expect(r.ausentes, <String>[insc['mateo']!.id]);
+    });
+
+    test('bloques, números y firmas sobreviven a guardar y abrir el estado', () {
+      final motor = MotorDoyang.demo();
+      final insc = _inscribirTodos(motor);
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 2,
+        inscripcionIdsEnOrden: <String>[insc['mateo']!.id],
+      );
+      motor.calificarSeccionExamen(
+        inscripcionExamenId: insc['mateo']!.id,
+        seccion: SeccionExamen.kyokPa,
+        calificacion: 10,
+        nota: 'Rompió a la primera',
+        evaluadoEnIso: _hora,
+      );
+      final copia = MotorDoyang.fromJson(
+        jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>,
+      );
+      final c = copia.convocatoriasExamen.firstWhere((c) => c.id == _conv);
+      expect(c.bloques.map((b) => b.numero).toList(), <int>[1, 2]);
+      final i = copia.inscripcionesExamen.firstWhere((i) => i.id == insc['mateo']!.id);
+      expect(i.numeroOpcional, 201);
+      expect(i.evaluacionOpcional!.notasPorSeccion[SeccionExamen.kyokPa], 'Rompió a la primera');
+    });
+  });
+}
