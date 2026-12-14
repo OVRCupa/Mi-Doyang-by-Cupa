@@ -256,6 +256,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   .where((e) => !e.sincronizado)
                   .length,
               alSeleccionar: ctrl.cambiarSeccionRecepcion,
+              faltaElegir: estado.faltaElegirDatos,
               conectada: ref.watch(conexionServidorProvider).estaConfigurado,
               alSincronizar: ref.read(conexionServidorProvider).estaConfigurado
                   ? ctrl.sincronizarColaOutbox
@@ -2833,6 +2834,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
   final int indiceActivo;
   final bool sincronizando;
   final int pendientesOutbox;
+  final bool faltaElegir;
   final ValueChanged<int> alSeleccionar;
   final bool conectada;
   final VoidCallback alSincronizar;
@@ -2842,6 +2844,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
     required this.indiceActivo,
     required this.sincronizando,
     required this.pendientesOutbox,
+    required this.faltaElegir,
     required this.alSeleccionar,
     required this.conectada,
     required this.alSincronizar,
@@ -2986,9 +2989,18 @@ class _BarraNavegacionLateral extends StatelessWidget {
             ),
           ),
           // BUG-019 y BUG-008: Botón de sincronización accesible (>= 48 dp) con candado
-          Semantics(
+          Tooltip(
+            message: faltaElegir
+                ? 'Elegir con qué datos seguir'
+                : conectada
+                    ? 'Sincronizar con el servidor'
+                    : 'Conectar servidor',
+            excludeFromSemantics: true,
+            child: Semantics(
             button: true,
-            label: conectada
+            label: faltaElegir
+                ? 'Elegir con qué datos seguir'
+                : conectada
                 ? 'Sincronizar con el servidor'
                 : 'Conectar esta computadora con el servidor',
             child: Material(
@@ -3006,7 +3018,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: !conectada || pendientesOutbox > 0
+                    color: !conectada || faltaElegir || pendientesOutbox > 0
                         ? ColoresDoyang.ambarTatami
                         : ColoresDoyang.jadeAprobado,
                     borderRadius: const BorderRadius.all(Radius.circular(10)),
@@ -3019,6 +3031,8 @@ class _BarraNavegacionLateral extends StatelessWidget {
                             ? Icons.sync_rounded
                             : !conectada
                                 ? Icons.cloud_off_rounded
+                                : faltaElegir
+                                ? Icons.rule_rounded
                                 : pendientesOutbox == 0
                                 ? Icons.cloud_done_rounded
                                 : Icons.cloud_upload_rounded,
@@ -3033,6 +3047,8 @@ class _BarraNavegacionLateral extends StatelessWidget {
                                 ? 'Sincronizando...'
                                 : !conectada
                                     ? 'Conectar servidor'
+                                    : faltaElegir
+                                    ? 'Elegir datos'
                                     : pendientesOutbox == 0
                                     ? 'Sincronizado'
                                     : 'Subir cola ($pendientesOutbox)',
@@ -3050,6 +3066,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         ],
       ),

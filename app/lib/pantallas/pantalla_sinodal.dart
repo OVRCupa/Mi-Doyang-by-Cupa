@@ -322,8 +322,10 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
               if (bloques.isNotEmpty && examen.alumnosSinBloque > 0) ...<Widget>[
                 const SizedBox(height: DimensionesDoyang.espacioSm),
                 Text(
-                  '${examen.alumnosSinBloque} inscrito(s) sin bloque: pide en '
-                  'recepción que los acomoden.',
+                  examen.alumnosSinBloque == 1
+                      ? '1 alumno sin bloque: pide en recepción que le asignen uno.'
+                      : '${examen.alumnosSinBloque} alumnos sin bloque: pide en '
+                          'recepción que les asignen uno.',
                   style: TipografiaDoyang.celda(color: ColoresDoyang.ambarTatami),
                 ),
               ],
@@ -499,8 +501,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             content: Text(
               pendientes == 0
                   ? 'Todo ya está en la computadora. Se borra el examen de esta tablet.'
-                  : 'Faltan $pendientes cambio(s) por llegar a la computadora. Si '
-                      'terminas ahora, se pierden. Mejor acércate al Wi-Fi y espera '
+                  : '${faltanCambios(pendientes)} por llegar a la computadora. Si '
+                      'terminas ahora, se ${pendientes == 1 ? 'pierde' : 'pierden'}. Mejor acércate al Wi-Fi y espera '
                       'a que diga "Todo enviado".',
             ),
             actions: <Widget>[

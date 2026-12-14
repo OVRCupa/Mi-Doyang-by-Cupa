@@ -188,6 +188,8 @@ export interface RepositorioDoyang {
   ): Promise<CambioParaComputadora[]>;
   /** Número del último cambio guardado para la computadora; 0 si no hay. */
   obtenerSecuenciaCambios(academiaId: string): Promise<number>;
+  /** Id del cambio que tiene esa secuencia. Sirve para notar si el servidor se restauró. */
+  obtenerIdDeCambio(academiaId: string, secuencia: number): Promise<string | null>;
   verificarTicketPorFolio(
     academiaId: string,
     folio: string,
@@ -718,6 +720,13 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       .prepare(`SELECT MAX(secuencia) AS n FROM cambios_para_computadora WHERE academia_id = ?`)
       .get(academiaId) as { n: number | null };
     return Number(fila.n ?? 0);
+  }
+
+  async obtenerIdDeCambio(academiaId: string, secuencia: number): Promise<string | null> {
+    const fila = this.db
+      .prepare(`SELECT evento_id FROM cambios_para_computadora WHERE academia_id = ? AND secuencia = ?`)
+      .get(academiaId, secuencia) as { evento_id: string } | undefined;
+    return fila?.evento_id ?? null;
   }
 
   async guardarDueno(dueno: NuevoDueno): Promise<void> {
@@ -1566,6 +1575,14 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       [academiaId],
     );
     return Number(res.rows[0]?.n ?? 0);
+  }
+
+  async obtenerIdDeCambio(academiaId: string, secuencia: number): Promise<string | null> {
+    const res = await this.pool.query<{ evento_id: string }>(
+      `SELECT evento_id FROM cambios_para_computadora WHERE academia_id = $1 AND secuencia = $2`,
+      [academiaId, secuencia],
+    );
+    return res.rows[0]?.evento_id ?? null;
   }
 
   async guardarDueno(dueno: NuevoDueno): Promise<void> {

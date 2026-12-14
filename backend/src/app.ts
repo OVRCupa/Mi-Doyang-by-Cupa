@@ -250,8 +250,16 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
         // Se anota antes de consultar: si no, muchos intentos a la vez pasarían.
         for (const llave of llaves) anotarFallo(llave);
-        const usuario = await repo.autenticarUsuario(correo, password);
-        if (usuario) for (const llave of llaves) fallosLogin.delete(llave);
+        const usuario = await repo.autenticarUsuario(correo, password).catch((err) => {
+          // Si falló el servidor, no fue una contraseña equivocada.
+          llaves.forEach(perdonarFallo);
+          throw err;
+        });
+        if (usuario) {
+          fallosLogin.delete(llaves[0]);
+          // Los fallos contra otras cuentas desde este aparato siguen contando.
+          perdonarFallo(llaves[1]);
+        }
         if (!usuario) {
           responderJson(
             res,
@@ -310,7 +318,12 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
         // Sin el código impreso en el recibo no se dice ni si existe.
         anotarFallo(llave);
-        const resultado = await repo.verificarTicketPorFolio(academiaId, folio, codigo);
+        const resultado = await repo
+          .verificarTicketPorFolio(academiaId, folio, codigo)
+          .catch((err) => {
+            perdonarFallo(llave);
+            throw err;
+          });
         if (resultado.encontrado) perdonarFallo(llave);
         responderJson(
           res,
@@ -684,6 +697,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             hayMas: cambios.length === limite,
             identidadServidor: await repo.obtenerIdentidad(),
             secuenciaActual: await repo.obtenerSecuenciaCambios(sesion.academiaId),
+            idEnDesde: await repo.obtenerIdDeCambio(sesion.academiaId, desde),
           },
           origenPermitidoCors,
         );

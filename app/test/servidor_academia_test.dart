@@ -42,8 +42,12 @@ class _Servidor extends ClienteRedDoyang {
     ConfigBackendDoyang config,
     String token,
     String academiaId,
-  ) async =>
-      estado;
+  ) async {
+    await alTraerEstado?.call();
+    return estado;
+  }
+
+  Future<void> Function()? alTraerEstado;
 
   @override
   Future<PaqueteCambios> traerCambios(
@@ -58,6 +62,7 @@ class _Servidor extends ClienteRedDoyang {
       hayMas: false,
       identidadServidor: identidad,
       secuenciaActual: cambios.isEmpty ? 0 : cambios.last.secuencia,
+      idEnDesde: cambios.where((c) => c.secuencia == desde).firstOrNull?.id,
     );
   }
 
@@ -85,6 +90,22 @@ class _AlmacenOcupado extends AlmacenMemoriaDoyang {
   Future<Map<String, dynamic>?> leer() async {
     if (fallas-- > 0) throw const FileSystemException('EBUSY');
     return super.leer();
+  }
+}
+
+class _AlmacenSinCopia extends AlmacenMemoriaDoyang {
+  @override
+  Future<void> apartarCopia() async => throw const FileSystemException('EPERM');
+}
+
+class _AlmacenSinEspacio extends AlmacenMemoriaDoyang {
+  int fallas;
+  _AlmacenSinEspacio(this.fallas);
+
+  @override
+  Future<void> guardar(Map<String, dynamic> d) async {
+    if (fallas-- > 0) throw const FileSystemException('ENOSPC');
+    await super.guardar(d);
   }
 }
 
@@ -271,7 +292,7 @@ void main() {
       servidor.rechazarEntrada = const ErrorRedDoyang('Sin red');
       await ctrl(d).resolverChoque(usarLosDelServidor: false);
       expect(estado(d).choqueDeDatos, isNull);
-      expect(estado(d).avisoError, contains('volver a elegir'));
+      expect(estado(d).avisoError, contains('Elegir datos'));
       servidor.rechazarEntrada = null;
       await ctrl(d).sincronizarConServidorDoyang();
       expect(estado(d).choqueDeDatos, isNotNull);
@@ -299,6 +320,102 @@ void main() {
       await ctrl(c).sincronizarConServidorDoyang();
       expect(estado(c).motor.asistencias, hasLength(antes + 1));
       expect(estado(c).motor.ultimaSecuenciaCambiosRemotos, 21);
+    });
+
+    test('si el servidor restaurado ya rebasó la cuenta, tampoco se pierde nada', () async {
+      CambioRemoto asistencia(int n, String dia) => CambioRemoto.fromJson(<String, dynamic>{
+            'secuencia': n,
+            'id': 'a-$dia',
+            'tipoOperacion': 'REGISTRAR_ASISTENCIA',
+            'entidadId': 'alumno-mateo',
+            'payload': <String, dynamic>{
+              'alumnoId': 'alumno-mateo',
+              'fechaDiaIso': dia,
+              'metodo': 'qr',
+            },
+          });
+      final motor = _conGasto('x')
+        ..ligarAServidor('srv-1', desde: 1)
+        ..aplicarCambiosRemotos(<CambioRemoto>[
+          asistencia(2, '2026-12-02'),
+          asistencia(3, '2026-12-03'),
+        ]);
+      servidor
+        ..estado = (_conGasto('x')..ligarAServidor('srv-1', desde: 1)).aEstadoParaServidor()
+        ..cambios = <CambioRemoto>[
+          asistencia(2, '2026-12-02'),
+          asistencia(3, '2026-12-08'),
+          asistencia(4, '2026-12-09'),
+        ];
+      final antes = motor.asistencias.length;
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(motor));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).motor.asistencias, hasLength(antes + 2));
+      expect(estado(c).avisoExito, contains('2 cambios'));
+      expect(estado(c).motor.ultimaSecuenciaCambiosRemotos, 4);
+    });
+
+    test('lo registrado mientras llegan los datos del servidor no se descarta', () async {
+      servidor.estado = _conGasto('S').aEstadoParaServidor();
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));
+      await ctrl(c).sincronizarConServidorDoyang();
+      servidor.alTraerEstado = () async => ctrl(c).registrarNuevoGasto(
+            concepto: 'Mientras tanto',
+            categoria: CategoriaGasto.values.first,
+            montoCentavos: 100,
+          );
+      await ctrl(c).resolverChoque(usarLosDelServidor: true);
+      expect(estado(c).motor.gastos.last.concepto, 'Mientras tanto');
+      expect(estado(c).avisoError, contains('Se registró algo'));
+      expect(estado(c).faltaElegirDatos, isTrue);
+      expect(estado(c).sincronizando, isFalse);
+      // La siguiente vez sí.
+      servidor.alTraerEstado = null;
+      await ctrl(c).sincronizarConServidorDoyang();
+      await ctrl(c).resolverChoque(usarLosDelServidor: true);
+      expect(estado(c).motor.gastos.last.concepto, 'S');
+      expect(estado(c).faltaElegirDatos, isFalse);
+    });
+
+    test('si la sincronización recupera la lectura, no pide repetir nada', () async {
+      final almacen = _AlmacenOcupado(3)..datos = _json(_conGasto('Guardado'));
+      final c = abrir(almacen: almacen);
+      await ctrl(c).cargado;
+      expect(estado(c).avisoError, contains('No se pudo abrir'));
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect(estado(c).motor.gastos.last.concepto, 'Guardado');
+      expect(estado(c).avisoError, isNull);
+    });
+
+    test('lo guardado que no es una academia no se pisa si no se pudo apartar', () async {
+      final almacen = _AlmacenSinCopia()..datos = <String, dynamic>{'otra': 'cosa'};
+      final c = abrir(almacen: almacen);
+      await ctrl(c).cargado;
+      ctrl(c).registrarNuevoGasto(
+        concepto: 'N',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+      );
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(almacen.datos, <String, dynamic>{'otra': 'cosa'});
+      expect(servidor.subidas, 0);
+      expect(estado(c).avisoError, contains('No se pudo abrir'));
+    });
+
+    testWidgets('el aviso de que no se pudo guardar se quita al guardar', (tester) async {
+      final almacen = _AlmacenSinEspacio(1);
+      final c = abrir(almacen: almacen);
+      await tester.pump();
+      ctrl(c).registrarNuevoGasto(
+        concepto: 'N',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      expect(estado(c).avisoError, contains('No se pudo guardar'));
+      await tester.pump(const Duration(seconds: 11));
+      expect((almacen.datos!['gastos'] as List).last['concepto'], 'N');
+      expect(estado(c).avisoError, isNull);
     });
 
     testWidgets('la pregunta de datos distintos sale también en Inicio', (tester) async {
@@ -683,7 +800,14 @@ void main() {
       await File(ruta).writeAsString('{"v":');
       await File('$ruta.bak').writeAsString('x');
       await expectLater(a().leer(), throwsA(isA<ArchivoDanadoException>()));
+      // Repetir lo mismo no saca a las copias anteriores.
+      for (var i = 0; i < 3; i++) {
+        await a().apartarCopia();
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(dir.listSync().where((f) => f.path.contains('.copia-')), hasLength(1));
       for (var i = 0; i < 8; i++) {
+        await File(ruta).writeAsString('dañado $i');
         await a().apartarCopia();
         await Future<void>.delayed(const Duration(milliseconds: 2));
       }

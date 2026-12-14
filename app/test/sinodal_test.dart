@@ -248,7 +248,7 @@ void main() {
       final conv = servidor.motor.convocatoriasExamen.first;
       servidor.motor.convocatoriasExamen[0] = conv.copyWith(id: 'conv-otra');
       expect(await ctrl().entrarCon(enlace), isFalse);
-      expect(estado().error, contains('sin mandar'));
+      expect(estado().error, contains('falta 1 cambio por mandar'));
       expect(estado().examen!.convocatoria.id, conv.id);
       servidor.sinWifi = false;
       expect(await ctrl().entrarCon(enlace), isTrue);
@@ -313,7 +313,7 @@ void main() {
         ..accesoVencido = true;
       expect(await ctrl().borrarSiYaTermino(), isTrue);
       expect(estado().examen, isNull);
-      expect(estado().error, contains('1 cambio no llegó'));
+      expect(estado().error, contains('1 cambio no entró'));
       expect(estado().aviso, isNull);
       expect(almacen.datos, isNull);
     });
@@ -353,6 +353,38 @@ void main() {
       expect(estado().examen!.convocatoria.bloque(1)!.firmado, isFalse);
     });
 
+    test('lo que el servidor no aceptó no se borra sin que alguien lo lea', () async {
+      await ctrl().entrarCon(enlace);
+      final conv = estado().examen!.convocatoria.id;
+      servidor.rechazar.add('$conv:1');
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(estado().examen!.rechazados, hasLength(1));
+      hora = DateTime.utc(2099, 1, 2);
+      expect(await ctrl().borrarSiYaTermino(), isFalse);
+      // Con límite: a los 7 días se borra, pero diciendo que no entró.
+      hora = DateTime.utc(2099, 1, 9);
+      expect(await ctrl().borrarSiYaTermino(), isTrue);
+      expect(estado().error, contains('1 cambio no entró'));
+      expect(estado().aviso, isNull);
+    });
+
+    test('un examen dañado se borra y se avisa', () async {
+      almacen.datos = <String, dynamic>{'otra': 'cosa'};
+      final otra = ProviderContainer(
+        overrides: [
+          almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+          almacenSinodalProvider.overrideWithValue(almacen),
+        ],
+      );
+      addTearDown(otra.dispose);
+      otra.read(controladorSinodalProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(almacen.datos, isNull);
+      expect(otra.read(controladorSinodalProvider).abierto, isTrue);
+      expect(otra.read(controladorSinodalProvider).error, contains('se dañó'));
+    });
+
     test('un guardado que falla se repite; si no se puede borrar, lo dice', () async {
       await ctrl().entrarCon(enlace);
       await Future<void>.delayed(Duration.zero);
@@ -364,9 +396,10 @@ void main() {
       await ctrl().enviarPendientes(silencioso: true);
       await Future<void>.delayed(Duration.zero);
       expect(almacen.datos!['porEnviar'], hasLength(1));
+      expect(estado().error, isNull);
       almacen.noBorra = true;
       await ctrl().terminar(perderPendientes: true);
-      expect(estado().error, contains('no pudo borrar'));
+      expect(estado().error, contains('No se pudo borrar'));
     });
 
     test('un examen guardado que no abre se avisa y no se pisa', () async {

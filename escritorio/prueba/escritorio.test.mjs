@@ -21,6 +21,12 @@ test('guarda en disco, recupera el anterior si el archivo se daña y deja copia'
   fs.writeFileSync(path.join(dir, n), '{"v":');
   assert.equal(await a.leer(n), '{"v":1}');
   assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.copia-')).length, 1);
+  // Apartar otra vez lo mismo no hace otra copia: sacaría a las anteriores.
+  await a.apartarCopia(n);
+  fs.writeFileSync(path.join(dir, n), '{"v":');
+  await a.apartarCopia(n);
+  assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.copia-')).length, 1);
+  assert.equal(await a.leer(n), '{"v":1}');
   // El dañado no debe quedar como respaldo del siguiente guardado.
   await a.guardar(n, '{"v":3}');
   assert.equal(fs.readFileSync(path.join(dir, `${n}.bak`), 'utf8'), '{"v":1}');

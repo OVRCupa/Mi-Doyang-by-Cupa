@@ -168,6 +168,16 @@ class MotorDoyang {
   /// ya trajo del servidor. La siguiente vez pide solo lo que llegó después.
   int ultimaSecuenciaCambiosRemotos;
 
+  /// Id del cambio que tiene esa secuencia, o `null` si no se sabe. Si el
+  /// servidor tiene otro en ese número, se restauró de un respaldo.
+  String? ultimoCambioRemotoIdOpcional;
+
+  /// Ids de los últimos cambios recibidos. Si hay que volver a pedirlos, los que
+  /// ya se aplicaron no pisan lo que recepción corrigió después.
+  final List<String> idsCambiosRemotos;
+
+  static const int _maxIdsCambiosRemotos = 2000;
+
   /// Base de datos del servidor con la que se comparte este estado, o `null` si
   /// nunca se ha sincronizado. Sirve para no encimar los datos de otra academia.
   String? identidadServidorOpcional;
@@ -198,9 +208,13 @@ class MotorDoyang {
     List<EntradaBitacoraAuditoria>? bitacoraAuditoria,
     int secuenciaInterna = 100,
     this.ultimaSecuenciaCambiosRemotos = 0,
+    this.ultimoCambioRemotoIdOpcional,
+    List<String>? idsCambiosRemotos,
     this.identidadServidorOpcional,
     List<CambioOmitido>? cambiosOmitidos,
-  })  : cambiosOmitidos =
+  })  : idsCambiosRemotos =
+            List<String>.from(idsCambiosRemotos ?? const <String>[]),
+        cambiosOmitidos =
             List<CambioOmitido>.from(cambiosOmitidos ?? const <CambioOmitido>[]),
         grados = List<GradoCinta>.from(
           grados ?? EscalafonGrados.taekwondoWtMexico(),
@@ -1245,11 +1259,18 @@ class MotorDoyang {
   /// [desde]: hasta qué cambio de tablets ya está reflejado en estos datos.
   void ligarAServidor(String identidad, {int? desde}) {
     if (desde != null) {
-      ultimaSecuenciaCambiosRemotos = desde;
+      volverASecuencia(desde);
     } else if (identidadServidorOpcional != identidad) {
-      ultimaSecuenciaCambiosRemotos = 0;
+      volverASecuencia(0);
     }
     identidadServidorOpcional = identidad;
+  }
+
+  /// La siguiente vez se piden los cambios que siguen a [secuencia].
+  void volverASecuencia(int secuencia) {
+    if (secuencia == ultimaSecuenciaCambiosRemotos) return;
+    ultimaSecuenciaCambiosRemotos = secuencia;
+    ultimoCambioRemotoIdOpcional = null;
   }
 
   /// Quita de la cola los envíos viejos que el servidor ya confirmó.
@@ -2238,9 +2259,15 @@ class MotorDoyang {
     var aplicados = 0;
     final omitidos = <CambioOmitido>[];
     final firmas = <ResultadoFirmaBloque>[];
+    final yaRecibidos = idsCambiosRemotos.toSet();
 
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
+      if (yaRecibidos.contains(cambio.id)) {
+        ultimaSecuenciaCambiosRemotos = cambio.secuencia;
+        ultimoCambioRemotoIdOpcional = cambio.id;
+        continue;
+      }
       try {
         switch (cambio.tipoOperacion) {
           case 'EVALUAR_EXAMEN_GRADO':
@@ -2268,8 +2295,16 @@ class MotorDoyang {
         cambiosOmitidos.add(omitidos.last);
       }
       ultimaSecuenciaCambiosRemotos = cambio.secuencia;
+      ultimoCambioRemotoIdOpcional = cambio.id;
+      idsCambiosRemotos.add(cambio.id);
     }
 
+    if (idsCambiosRemotos.length > _maxIdsCambiosRemotos) {
+      idsCambiosRemotos.removeRange(
+        0,
+        idsCambiosRemotos.length - _maxIdsCambiosRemotos,
+      );
+    }
     if (cambiosOmitidos.length > _maxCambiosOmitidos) {
       cambiosOmitidos.removeRange(0, cambiosOmitidos.length - _maxCambiosOmitidos);
     }
@@ -2341,6 +2376,20 @@ class MotorDoyang {
         firmadoPor is! String ||
         firmadoEnIso is! String) {
       throw StateError('la firma llegó incompleta');
+    }
+    final alumnos = cambio.payload['alumnos'];
+    if (alumnos is Map) {
+      for (final par in alumnos.entries) {
+        final sigueIgual = inscripcionesExamen.any(
+          (i) =>
+              i.id == par.key &&
+              i.alumnoId == par.value &&
+              i.convocatoriaId == convocatoriaId,
+        );
+        if (!sigueIgual) {
+          throw StateError('la firma era de un bloque con otros alumnos');
+        }
+      }
     }
     return firmarBloqueExamen(
       convocatoriaId: convocatoriaId,
@@ -3471,6 +3520,8 @@ class MotorDoyang {
             bitacoraAuditoria.map((b) => b.toJson()).toList(),
         'secuenciaInterna': _secuenciaInterna,
         'ultimaSecuenciaCambiosRemotos': ultimaSecuenciaCambiosRemotos,
+        'ultimoCambioRemotoIdOpcional': ultimoCambioRemotoIdOpcional,
+        'idsCambiosRemotos': idsCambiosRemotos.toList(),
         'identidadServidorOpcional': identidadServidorOpcional,
         'cambiosOmitidos': cambiosOmitidos.map((c) => c.toJson()).toList(),
       };
@@ -3587,6 +3638,11 @@ class MotorDoyang {
       secuenciaInterna: (json['secuenciaInterna'] as int?) ?? 100,
       ultimaSecuenciaCambiosRemotos:
           (json['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0,
+      ultimoCambioRemotoIdOpcional:
+          json['ultimoCambioRemotoIdOpcional'] as String?,
+      idsCambiosRemotos: (json['idsCambiosRemotos'] as List<dynamic>?)
+          ?.whereType<String>()
+          .toList(),
       identidadServidorOpcional: json['identidadServidorOpcional'] as String?,
       cambiosOmitidos: (json['cambiosOmitidos'] as List<dynamic>?)
           ?.map(

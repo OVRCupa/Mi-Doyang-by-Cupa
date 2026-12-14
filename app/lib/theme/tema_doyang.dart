@@ -128,6 +128,9 @@ abstract final class DimensionesDoyang {
   static const espacioXl = 24.0;
 
   static const objetivoTactilMinimo = 48.0;
+
+  /// Grosor del anillo de foco, que se dibuja por fuera del botón.
+  static const anilloFoco = 3.0;
   static const altoBotonPrincipal = 52.0;
   static const altoFilaTactil = 56.0;
   static const altoNavbarEscritorio = 88.0;
@@ -480,8 +483,11 @@ ThemeData construirTemaDoyang({String colorPrimarioHex = '#1D58D8'}) {
     colorScheme: esquema,
     scaffoldBackgroundColor: ColoresDoyang.papelDobok,
     dividerColor: ColoresDoyang.bordePiedra,
-    // Sin el tinte gris que pone Material al desplazar.
-    appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
+    // Una línea en lugar del tinte gris que pone Material al desplazar.
+    appBarTheme: const AppBarTheme(
+      scrolledUnderElevation: 0,
+      shape: Border(bottom: BorderSide(color: ColoresDoyang.bordePiedra)),
+    ),
     textTheme: TextTheme(
       displaySmall: TipografiaDoyang.marcadorPrincipal(),
       headlineLarge: TipografiaDoyang.granTotal(),

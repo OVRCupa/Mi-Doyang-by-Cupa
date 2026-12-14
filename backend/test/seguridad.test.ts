@@ -332,6 +332,22 @@ con('S20 · Si reemplazan los datos, la nota no cae en otro alumno con el mismo 
   const r = await c.subir(token, [nota], { permitirParcial: true });
   assert.equal(r.json.rechazados.length, 1);
   assert.match(r.json.rechazados[0].motivo, /otro alumno/);
+  const firma = {
+    id: 'f1',
+    tipoOperacion: 'FIRMAR_BLOQUE_EXAMEN',
+    entidadId: 'conv-1:1',
+    creadoEnIso: nota.creadoEnIso,
+    payload: {
+      convocatoriaId: 'conv-1',
+      bloque: 1,
+      firmadoPor: 'X',
+      firmadoEnIso: nota.creadoEnIso,
+      alumnos: { 'ie-1': 'a-1' },
+    },
+  };
+  const f = await c.subir(token, [firma], { permitirParcial: true });
+  assert.equal(f.json.rechazados.length, 1);
+  assert.match(f.json.rechazados[0].motivo, /otros alumnos/);
 });
 
 con('S21 · El servidor dice hasta dónde va su cuenta', async (c) => {
@@ -342,6 +358,20 @@ con('S21 · El servidor dice hasta dónde va su cuenta', async (c) => {
   const r = await cambios(50);
   assert.equal(r.cambios.length, 0);
   assert.ok(r.secuenciaActual > 0);
+  assert.equal(r.idEnDesde, null);
+  assert.equal((await cambios(r.secuenciaActual)).idEnDesde, 'n1');
+});
+
+con('S23 · Una falla del servidor no cuenta como contraseña equivocada', async (c) => {
+  const entrar = (password: string) =>
+    c.pedir('POST', '/auth/login', undefined, { correo: 'sabonim@leones.tkd', password });
+  const real = c.repo.autenticarUsuario;
+  c.repo.autenticarUsuario = async () => {
+    throw new Error('la base no responde');
+  };
+  for (let i = 0; i < 12; i++) assert.equal((await entrar('x')).status, 500);
+  c.repo.autenticarUsuario = real;
+  assert.equal((await entrar('mala')).status, 401);
 });
 
 con('S22 · Muchos intentos a la vez no se saltan el freno', async (c) => {

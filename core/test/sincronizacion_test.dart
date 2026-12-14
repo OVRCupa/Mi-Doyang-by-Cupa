@@ -617,6 +617,48 @@ void main() {
       expect(motor.inscripcionesExamen[idx].evaluacionOpcional, isNull);
     });
 
+    test('la firma de una tablet con otros alumnos no firma el bloque', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      a.firmarBloque(bloque: 1, ahoraIso: '2026-12-12T18:00:00Z');
+      expect(a.porEnviar.last.payload['alumnos'], containsPair(insc['mateo']!.id, 'alumno-mateo'));
+      final idx = motor.inscripcionesExamen.indexWhere((i) => i.id == insc['mateo']!.id);
+      motor.inscripcionesExamen[idx] = InscripcionExamen.fromJson(
+        motor.inscripcionesExamen[idx].toJson()..['alumnoId'] = 'alumno-otro',
+      );
+      final r = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r.omitidos.single.motivo, contains('otros alumnos'));
+      expect(motor.convocatoriasExamen.firstWhere((c) => c.id == _conv).bloque(1)!.firmado, isFalse);
+    });
+
+    test('un cambio ya recibido no se repite aunque se vuelva a pedir', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      _calificarTodo(a, insc['mateo']!.id, 5);
+      final cambios = _comoLosEntregaElServidor(a.porEnviar);
+      motor.aplicarCambiosRemotos(cambios);
+      expect(motor.ultimoCambioRemotoIdOpcional, cambios.last.id);
+      motor.calificarSeccionExamen(
+        inscripcionExamenId: insc['mateo']!.id,
+        seccion: SeccionExamen.poomsae,
+        calificacion: 9,
+        evaluadoEnIso: '2026-12-12T19:00:00Z',
+      );
+      final abierto = MotorDoyang.fromJson(
+        jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>,
+      )..volverASecuencia(0);
+      expect(abierto.ultimoCambioRemotoIdOpcional, isNull);
+      expect(abierto.aplicarCambiosRemotos(cambios).aplicados, 0);
+      expect(abierto.ultimaSecuenciaCambiosRemotos, cambios.length);
+      expect(
+        abierto.inscripcionesExamen
+            .firstWhere((i) => i.id == insc['mateo']!.id)
+            .evaluacionOpcional!
+            .calificaciones[SeccionExamen.poomsae],
+        9,
+      );
+    });
+
     test('un examen sin costo guardado antes como pendiente se abre pagado', () {
       final motor = MotorDoyang.demo();
       final i = motor.inscribirAlumnoExamen(

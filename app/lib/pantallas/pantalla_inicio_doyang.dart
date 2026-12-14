@@ -875,7 +875,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                             ),
                           ),
                           Text(
-                            '${EtiquetasDominioDoyang.metodoPago(t.metodoPago)} · ${t.emitidoEnIso.length >= 10 ? t.emitidoEnIso.substring(0, 10) : t.emitidoEnIso}',
+                            '${EtiquetasDominioDoyang.metodoPago(t.metodoPago)} · ${fechaLegible(t.emitidoEnIso)}',
                             style: TipografiaDoyang.metadato(),
                           ),
                         ],

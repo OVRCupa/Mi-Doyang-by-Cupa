@@ -30,7 +30,16 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
       antes,
       choque,
     ) {
-      if (choque != null && antes == null) mostrarDialogoChoque(context, ctrl, choque);
+      if (choque == null || antes != null) return;
+      // Sobre la pantalla del sinodal no: espera a que se cierre.
+      if (ref.read(controladorSinodalProvider).abierto) return;
+      mostrarDialogoChoque(context, ctrl, choque);
+    });
+    ref.listen(controladorSinodalProvider.select((s) => s.abierto), (antes, abierto) {
+      final choque = ref.read(controladorDoyangProvider).choqueDeDatos;
+      if (antes == true && !abierto && choque != null) {
+        mostrarDialogoChoque(context, ctrl, choque);
+      }
     });
     // La tablet del sinodal tiene su propia pantalla, sin nada de la academia.
     if (ref.watch(controladorSinodalProvider.select((s) => s.abierto))) {

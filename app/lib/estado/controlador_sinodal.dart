@@ -37,6 +37,8 @@ final intervaloEnvioSinodalProvider = Provider<Duration?>(
 final controladorSinodalProvider =
     NotifierProvider<ControladorSinodal, EstadoSinodal>(ControladorSinodal.new);
 
+String faltanCambios(int n) => n == 1 ? 'Falta 1 cambio' : 'Faltan $n cambios';
+
 class EstadoSinodal {
   /// `true` mientras se muestra la pantalla de escanear o el examen.
   final bool abierto;
@@ -148,22 +150,41 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
       // En la tablet nadie puede reparar la copia, y trae nombres y
       // calificaciones de menores: no se queda. Se vuelve a escanear.
       _sinLeer = false;
-      await _borrarArchivos();
+      await _borrarDanado();
       return;
     } on Object {
       _sinLeer = true;
       return;
     }
+    if (json == null) {
+      // Pudo quedar una copia que la vez pasada no se dejó borrar.
+      try {
+        await _almacen.borrar();
+      } on Object {
+        // Se vuelve a intentar la próxima vez que se abra la app.
+      }
+      return;
+    }
     try {
-      if (json == null || !ref.mounted || state.examen != null) return;
+      if (!ref.mounted || state.examen != null) return;
       final examen = ExamenSinodal.fromJson(json);
       // Un examen guardado abre directo en la tablet, aunque se haya cerrado la app.
       state = state.copyWith(abierto: true, examen: examen);
       if (!await borrarSiYaTermino()) _arrancarReloj();
     } on Object {
       // Lo guardado no tiene forma de examen: se vuelve a escanear.
-      if (state.examen == null) await _borrarArchivos();
+      if (state.examen == null) await _borrarDanado();
     }
+  }
+
+  Future<void> _borrarDanado() async {
+    await _borrarArchivos();
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      abierto: true,
+      error: 'El examen guardado en esta tablet se dañó y se borró. Pide un QR '
+          'nuevo y revisa en recepción qué calificaciones llegaron.',
+    );
   }
 
   /// Pasado el día del examen, los datos de los alumnos no se quedan en la
@@ -183,7 +204,10 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
       if (!ref.mounted || !identical(state.examen?.sesion, examen.sesion)) return false;
       if (state.pendientes > 0 && !_accesoVencido && !pasaron(30)) return false;
     }
-    final perdidos = state.pendientes;
+    final rechazados = state.examen?.rechazados.length ?? 0;
+    // Lo que no entró no llega a la computadora: solo aquí se puede saber qué es.
+    if (rechazados > 0 && !pasaron(7)) return false;
+    final perdidos = state.pendientes + rechazados;
     await _olvidar(
       perdidos == 0
           ? 'El examen terminó y todo quedó enviado. Se borró de esta tablet.'
@@ -191,7 +215,7 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
       error: perdidos == 0
           ? null
           : 'El examen fue hace más de 7 días y se borró de esta tablet. '
-              '${perdidos == 1 ? '1 cambio no llegó' : '$perdidos cambios no llegaron'} '
+              '${perdidos == 1 ? '1 cambio no entró' : '$perdidos cambios no entraron'} '
               'a la computadora: avisa en recepción para capturarlos a mano.',
     );
     return true;
@@ -208,8 +232,12 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     if (await _borrarArchivos() || !ref.mounted) return;
     state = state.copyWith(
       abierto: true,
-      error: 'La tablet no pudo borrar el examen. Cierra la app, ábrela y toca '
-          'otra vez Terminar en esta tablet.',
+      error: <String>[
+        ?error,
+        'No se pudo borrar todo el examen de esta tablet. Cierra la app y vuelve '
+            'a abrirla; si el examen sigue ahí, toca el ícono de salir, arriba a '
+            'la derecha.',
+      ].join(' '),
     );
   }
 
@@ -232,13 +260,11 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     unawaited(
       _almacen.guardar(examen.toJson()).then((_) {
         _faltaGuardar = false;
+        if (ref.mounted && state.error == _noSeGuardo) state = state.copyWith();
       }, onError: (Object _) {
         _faltaGuardar = true;
         if (!ref.mounted) return;
-        state = state.copyWith(
-          error: 'La tablet no pudo guardar. Libera espacio y no cierres la app '
-              'hasta que diga "Todo enviado".',
-        );
+        state = state.copyWith(error: _noSeGuardo);
       }),
     );
   }
@@ -249,6 +275,9 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     state = state.copyWith(abierto: true);
     unawaited(_revisarGuardado());
   }
+
+  static const _noSeGuardo = 'La tablet no pudo guardar. Libera espacio y no '
+      'cierres la app hasta que diga "Todo enviado".';
 
   static const _noSeAbrio = 'No se pudo abrir el examen guardado en esta tablet. '
       'Cierra la app y vuelve a abrirla antes de escanear.';
@@ -371,8 +400,8 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     if (actual.pendientesDeEnviar == 0) return true;
     state = state.copyWith(
       cargando: false,
-      error: 'Esta tablet tiene ${actual.pendientesDeEnviar} cambio(s) sin mandar de '
-          '"${actual.convocatoria.titulo}". Mándalos o termina ese examen, y '
+      error: 'En esta tablet ${faltanCambios(actual.pendientesDeEnviar).toLowerCase()} '
+          'por mandar de "${actual.convocatoria.titulo}". Envía lo que falta o termina ese examen, y '
           'vuelve a escanear este mismo QR.',
     );
     return false;
@@ -447,6 +476,7 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
           examen.porEnviar.take(_cambiosPorEnvio).toList(),
         );
         if (!ref.mounted) return;
+        _accesoVencido = false;
         // Mientras se mandaba pudieron terminar el examen o volver a entrar:
         // se marca en el que esté abierto ahora, y si ya no hay, no revive.
         final ahora = state.examen;
@@ -509,7 +539,6 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     try {
       final vista = await _cliente.miVista(examen.sesion);
       if (!ref.mounted) return;
-      _faltaRefrescar = false;
       final actual = state.examen;
       // Si mientras tanto terminaron o entraron a otro examen, esta respuesta
       // ya no le toca a nadie.
@@ -527,12 +556,16 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
               )
             : null,
       );
+      _faltaRefrescar = false;
       _guardar();
     } on Object catch (e) {
       if (!ref.mounted) return;
       state = state.copyWith(enviando: false, conservarAvisos: silencioso);
       if (state.examen == null) return;
-      if (e is ErrorRedDoyang && e.estado == 401 && state.pendientes == 0) {
+      if (e is ErrorRedDoyang &&
+          e.estado == 401 &&
+          state.pendientes == 0 &&
+          state.examen!.rechazados.isEmpty) {
         await _olvidar('Tu acceso a este examen terminó. Para volver a entrar pide '
             'un QR nuevo en recepción.');
       } else if (!silencioso) {
@@ -554,7 +587,7 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
   Future<bool> terminar({bool perderPendientes = false}) async {
     if (state.pendientes > 0 && !perderPendientes) {
       state = state.copyWith(
-        error: 'Faltan ${state.pendientes} cambio(s) por mandar a la computadora.',
+        error: '${faltanCambios(state.pendientes)} por mandar a la computadora.',
       );
       return false;
     }

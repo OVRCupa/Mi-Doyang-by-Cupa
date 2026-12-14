@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'almacen_doyang.dart';
 
 Future<Directory> _directorioSoporteLocal() async {
@@ -103,11 +105,17 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
         final f = await _archivo();
         // Si uno está ocupado, se borran los demás y al final se avisa.
         FileSystemException? falla;
+        var copias = <File>[];
+        try {
+          copias = await _copias(f);
+        } on FileSystemException catch (e) {
+          falla = e;
+        }
         for (final archivo in <File>[
           f,
           File('${f.path}.bak'),
           File('${f.path}.tmp'),
-          ...await _copias(f),
+          ...copias,
         ]) {
           try {
             if (await archivo.exists()) await archivo.delete();
@@ -127,6 +135,12 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
   static const _copiasQueSeGuardan = 5;
 
   static Future<void> _copiar(File f) async {
+    final previas = await _copias(f);
+    // Repetir la misma copia sacaría a las anteriores.
+    if (previas.isNotEmpty &&
+        listEquals(await previas.last.readAsBytes(), await f.readAsBytes())) {
+      return;
+    }
     await f.copy('${f.path}.copia-${DateTime.now().millisecondsSinceEpoch}');
     final copias = await _copias(f);
     for (final vieja in copias.reversed.skip(_copiasQueSeGuardan)) {

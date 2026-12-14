@@ -155,7 +155,9 @@ Future<void> mostrarDialogoChoque(
           'computadora tiene ${alumnos(choque.alumnosAqui)}. No se pueden juntar: '
           'elige con cuáles seguir.\n\n'
           'Lo que no elijas se guarda en una copia en esta computadora. Esa copia '
-          'tiene datos de los alumnos: no la compartas.',
+          'tiene datos de los alumnos: no la compartas.\n\n'
+          'Si sigues con los de aquí, lo que las tablets ya hayan mandado y no se vea '
+          'en esta computadora no se agrega.',
           style: TipografiaDoyang.cuerpo(),
         ),
       ),

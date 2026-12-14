@@ -108,6 +108,14 @@ interface CambioDeTablet {
 
 const esFila = (v: unknown): v is Fila => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** ¿Los alumnos que cubre la firma siguen siendo los mismos? */
+function cubreALosMismos(alumnos: unknown, inscripciones: Fila[]): boolean {
+  if (!esFila(alumnos)) return true;
+  return Object.entries(alumnos).every(([id, alumnoId]) =>
+    inscripciones.some((i) => i.id === id && i.alumnoId === alumnoId),
+  );
+}
+
 /**
  * Suma a la vista lo que ya mandaron las tablets y la computadora todavía no
  * aplica. Así, una tablet que vuelve a entrar ve sus propias calificaciones.
@@ -120,6 +128,7 @@ export function ponerCambiosRecientes(vista: Fila, cambios: CambioDeTablet[]): F
   for (const c of cambios) {
     if (c.payload.convocatoriaId !== convocatoria.id) continue;
     if (c.tipoOperacion === 'FIRMAR_BLOQUE_EXAMEN') {
+      if (!cubreALosMismos(c.payload.alumnos, inscripciones)) continue;
       bloques = bloques.map((b) =>
         b.numero === c.payload.bloque && !b.firmadoEnIsoOpcional
           ? { ...b, firmadoPorOpcional: c.payload.firmadoPor, firmadoEnIsoOpcional: c.payload.firmadoEnIso }
@@ -230,11 +239,10 @@ export function validarEventosSinodal(
   if (!convocatoriaId) {
     throw new Error('PERMISO_DENEGADO: La sesión del sinodal no tiene examen asignado.');
   }
-  const inscripcionesDelExamen = new Map(
-    lista(snapshot?.inscripcionesExamen)
-      .filter((i) => i.convocatoriaId === convocatoriaId)
-      .map((i) => [texto(i.id), i.alumnoId]),
+  const inscripciones = lista(snapshot?.inscripcionesExamen).filter(
+    (i) => i.convocatoriaId === convocatoriaId,
   );
+  const inscripcionesDelExamen = new Map(inscripciones.map((i) => [texto(i.id), i.alumnoId]));
   for (const ev of eventos) {
     if (!OPERACIONES_PERMITIDAS_SINODAL.has(ev.tipoOperacion)) {
       throw new Error(
@@ -256,6 +264,12 @@ export function validarEventosSinodal(
       alumno !== inscripcionesDelExamen.get(ev.entidadId)
     ) {
       throw new Error('PERMISO_DENEGADO: Esa calificación era de otro alumno. Vuelve a entrar con un QR nuevo.');
+    }
+    if (
+      ev.tipoOperacion === 'FIRMAR_BLOQUE_EXAMEN' &&
+      !cubreALosMismos(ev.payload.alumnos, inscripciones)
+    ) {
+      throw new Error('PERMISO_DENEGADO: Esa firma era de un bloque con otros alumnos. Vuelve a entrar con un QR nuevo.');
     }
   }
 }

@@ -627,7 +627,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                                         ),
                                       ),
                                       Text(
-                                        '${EtiquetasDominioDoyang.metodoPago(t.metodoPago)} · ${t.emitidoEnIso.length >= 10 ? t.emitidoEnIso.substring(0, 10) : t.emitidoEnIso}',
+                                        '${EtiquetasDominioDoyang.metodoPago(t.metodoPago)} · ${fechaLegible(t.emitidoEnIso)}',
                                         overflow: TextOverflow.ellipsis,
                                         style: TipografiaDoyang.metadato(),
                                       ),
@@ -732,7 +732,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                             minimalista: true,
                           ),
                           Text(
-                            '${h.obtenidoEnIso} · ${h.sinodal}',
+                            '${fechaLegible(h.obtenidoEnIso)} · ${h.sinodal}',
                             style: TipografiaDoyang.metadato(),
                           ),
                         ],

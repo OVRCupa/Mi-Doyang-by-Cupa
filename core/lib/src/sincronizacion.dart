@@ -634,6 +634,12 @@ class ExamenSinodal {
         'bloque': bloque,
         'firmadoPor': sesion.nombre,
         'firmadoEnIso': ahoraIso,
+        // A quiénes cubre la firma: si en la computadora cambiaron los datos, no
+        // se firma ni sube de grado a otras personas.
+        'alumnos': <String, dynamic>{
+          for (final i in inscripciones)
+            if (i.bloqueOpcional == bloque) i.id: i.alumnoId,
+        },
       },
       ahoraIso: ahoraIso,
     );

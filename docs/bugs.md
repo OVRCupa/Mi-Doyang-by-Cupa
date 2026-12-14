@@ -524,3 +524,39 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-042 · [RESUELTO] · [Severidad: Media] · La tablet no repetía un guardado fallido ni avisaba de un examen que no abría
 - Qué pasaba: lo pendiente quedaba solo en memoria.
 - Prueba que lo demuestra: `app/test/sinodal_test.dart`
+
+---
+
+### BUG-043 · [RESUELTO] · [Severidad: Alta] · La firma de una tablet con otros datos firmaba el bloque y subía de grado a otro alumno
+- Qué pasaba: solo la calificación decía de quién era (faltó en BUG-040).
+- Prueba que lo demuestra: `core/test/sincronizacion_test.dart` y `backend/test/seguridad.test.ts` (S20)
+
+---
+
+### BUG-044 · [RESUELTO] · [Severidad: Alta] · Cambios de tablets perdidos si el servidor restaurado ya había rebasado la cuenta
+- Qué pasaba: BUG-041 solo comparaba el número; ahora se compara también el id del último cambio, y lo ya recibido no se repite.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`, `core/test/sincronizacion_test.dart` y S21
+
+---
+
+### BUG-045 · [RESUELTO] · [Severidad: Alta] · La tablet decía "todo quedó enviado" y borraba lo que el servidor rechazó
+- Qué pasaba: solo contaba lo pendiente; lo rechazado se conserva hasta leerlo o 7 días.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart`
+
+---
+
+### BUG-046 · [RESUELTO] · [Severidad: Media] · Un cobro hecho mientras llegaban los datos del servidor desaparecía sin aviso
+- Qué pasaba: se adoptaba lo del servidor sin revisar si algo había cambiado aquí.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-047 · [RESUELTO] · [Severidad: Baja] · Avisos que se quedaban o faltaban
+- Qué pasaba: "No se pudo guardar" seguía tras guardar bien, un examen dañado se borraba en silencio y se pedía repetir algo sin haber hecho nada.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart` y `app/test/sinodal_test.dart`
+
+---
+
+### BUG-048 · [RESUELTO] · [Severidad: Baja] · Una falla del servidor contaba como contraseña equivocada
+- Qué pasaba: diez errores 500 dejaban fuera a recepción 5 minutos.
+- Prueba que lo demuestra: S23

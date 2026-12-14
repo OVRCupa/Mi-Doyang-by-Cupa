@@ -101,7 +101,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     setState(() {
       _filaActual = fila;
       _aviso = '${_rango(f)} · '
-          'Fila ${fila + 1} de ${filas.length} · Sigues en ${_seccion.descripcion}';
+          '${_porFila == 1 ? 'Alumno' : 'Fila'} ${fila + 1} de ${filas.length} · Sigues en ${_seccion.descripcion}';
     });
     _ocultarAviso?.cancel();
     _ocultarAviso = Timer(const Duration(milliseconds: 1400), () {
@@ -180,7 +180,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
             children: <Widget>[...anteriores, ?actual],
           ),
           child: Text(
-            'Bloque ${widget.bloque} · Fila ${filaActual + 1} de ${filas.length} · ${_rango(fila)}',
+            'Bloque ${widget.bloque} · ${_porFila == 1 ? 'Alumno' : 'Fila'} ${filaActual + 1} de ${filas.length} · ${_rango(fila)}',
             key: ValueKey<int>(filaActual),
             style: TipografiaDoyang.subtituloSeccion(),
           ),
@@ -450,8 +450,9 @@ class _Paginador extends StatelessWidget {
   Widget build(BuildContext context) {
     final listas = completas.where((c) => c).length;
     return Semantics(
-      label: 'Fila ${actual + 1} de ${completas.length}. '
-          '$listas de ${completas.length} filas ya calificadas en esta sección.',
+      label: '${unoPorFila ? 'Alumno' : 'Fila'} ${actual + 1} de ${completas.length}. '
+          '$listas de ${completas.length} '
+          '${unoPorFila ? 'alumnos ya calificados' : 'filas ya calificadas'} en esta sección.',
       excludeSemantics: true,
       // Con muchas filas los cuadritos ocuparían varios renglones y le quitarían
       // lugar a la tarjeta.
@@ -595,7 +596,7 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
             Expanded(
               child: SingleChildScrollView(
                 // Lugar para el anillo de foco, que va por fuera del botón.
-                padding: const EdgeInsets.symmetric(horizontal: 3),
+                padding: const EdgeInsets.all(DimensionesDoyang.anilloFoco),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
@@ -739,7 +740,7 @@ class _BotonNotaState extends State<_BotonNota> {
                 : elegido
                     ? ColoresDoyang.tintaCinturonNegro
                     : ColoresDoyang.bordeFuerte,
-            width: _conFoco ? 3 : 1,
+            width: _conFoco ? DimensionesDoyang.anilloFoco : 1,
             // Por fuera del botón: sobre el elegido, que es oscuro, no se vería.
             strokeAlign: _conFoco
                 ? BorderSide.strokeAlignOutside

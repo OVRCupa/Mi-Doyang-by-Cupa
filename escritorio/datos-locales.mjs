@@ -50,9 +50,14 @@ export function crearAlmacen(carpeta) {
   const copiar = async (ruta) => {
     const texto = await leerOpcional(ruta);
     if (texto === null) return;
-    await fs.writeFile(`${ruta}.copia-${Date.now()}`, texto, 'utf8');
     const base = `${path.basename(ruta)}.copia-`;
-    const copias = (await fs.readdir(carpeta)).filter((f) => f.startsWith(base)).sort();
+    const listar = async () =>
+      (await fs.readdir(carpeta)).filter((f) => f.startsWith(base)).sort();
+    const ultima = (await listar()).at(-1);
+    // Repetir la misma copia sacaría a las anteriores.
+    if (ultima && (await leerOpcional(path.join(carpeta, ultima))) === texto) return;
+    await fs.writeFile(`${ruta}.copia-${Date.now()}`, texto, 'utf8');
+    const copias = await listar();
     for (const vieja of copias.slice(0, -COPIAS_QUE_SE_GUARDAN)) {
       await fs.rm(path.join(carpeta, vieja), { force: true });
     }
@@ -100,11 +105,13 @@ export function crearAlmacen(carpeta) {
       const ruta = rutaDe(nombre);
       return enOrden(async () => {
         const base = path.basename(ruta);
-        const copias = (await fs.readdir(carpeta).catch(() => [])).filter((f) =>
-          f.startsWith(`${base}.copia-`),
-        );
         // Si uno está ocupado, se borran los demás y al final se avisa.
         let falla = null;
+        const enCarpeta = await fs.readdir(carpeta).catch((e) => {
+          if (e?.code !== 'ENOENT') falla = e;
+          return [];
+        });
+        const copias = enCarpeta.filter((f) => f.startsWith(`${base}.copia-`));
         for (const f of [base, `${base}.bak`, `${base}.tmp`, ...copias]) {
           await fs.rm(path.join(carpeta, f), { force: true }).catch((e) => (falla = e));
         }

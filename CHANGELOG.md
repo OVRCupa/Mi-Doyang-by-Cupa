@@ -7,6 +7,8 @@
   - **Pregunta de datos distintos:** ahora sale en cualquier pantalla. Antes, si aparecía en Inicio, nadie la veía y la sincronización se quedaba detenida. Al contestar se usa lo último del servidor.
   - **Servidor restaurado de un respaldo:** lo nuevo de las tablets vuelve a llegar.
   - **Alumno correcto:** la tablet manda de quién es cada calificación; si los datos cambiaron, no cae en otra persona.
+  - **Firma del bloque:** también dice a quiénes cubre; si los datos cambiaron, ya no firma ni sube de grado a otros alumnos.
+  - **Datos del servidor:** si se registra algo mientras llegan, no se descarta: la app avisa y se vuelve a elegir. Mientras falte elegir, el botón de Recepción dice "Elegir datos".
   - **Tablet:** lo rechazado deja de verse como hecho; no se ofrece firmar un bloque sin presentes; avisa si su hora está adelantada; antes de borrar calificaciones sin enviar le pregunta al servidor, y las conserva 30 días como máximo.
   - **Seguridad:** un aparato que falla la contraseña ya no deja fuera a recepción; un QR nuevo, o cambiar la fecha, anula el que nadie usó; verificar un recibo exige el código impreso en él.
 - **Arreglos de la revisión de la tablet del sinodal (14 dic 2026):**
