@@ -94,6 +94,15 @@ class ConexionServidor extends Notifier<ConfigBackendDoyang> {
     return null;
   }
 
+  /// La conexión nueva no funcionó: se queda la que había.
+  void regresarA(ConfigBackendDoyang anterior) {
+    state = anterior;
+    ref.read(almacenConexionProvider).guardar(<String, dynamic>{
+      'apiUrl': anterior.apiUrl,
+      'correo': anterior.correo,
+    }).catchError((Object _) {});
+  }
+
   /// `http` solo dentro de la red de la academia; hacia internet, `https`.
   static String? normalizarDireccion(String texto) {
     var t = texto.trim().replaceAll(RegExp(r'/+$'), '');

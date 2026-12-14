@@ -64,7 +64,10 @@ class OrganizarExamen extends StatelessWidget {
             ),
             OutlinedButton(
               key: const Key('examen-minima'),
-              onPressed: convocatoria.cerrada ? null : () => _cambiarMinima(context),
+              onPressed: convocatoria.cerrada ||
+                      convocatoria.bloques.any((b) => b.firmado)
+                  ? null
+                  : () => _cambiarMinima(context),
               child: Text(
                 'Mínima para aprobar: '
                 '${convocatoria.calificacionMinima.toStringAsFixed(1)}',
@@ -728,7 +731,6 @@ class _DialogoMinimaState extends State<_DialogoMinima> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Promedio de 0 a 10',
-              helperText: 'No cambia los bloques ya firmados.',
               errorText: _error,
               errorMaxLines: 2,
             ),

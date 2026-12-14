@@ -154,7 +154,8 @@ Future<void> mostrarDialogoChoque(
           'El servidor de la academia tiene ${alumnos(choque.alumnosServidor)} y esta '
           'computadora tiene ${alumnos(choque.alumnosAqui)}. No se pueden juntar: '
           'elige con cuáles seguir.\n\n'
-          'Lo que no elijas se guarda en una copia en esta computadora.',
+          'Lo que no elijas se guarda en una copia en esta computadora. Esa copia '
+          'tiene datos de los alumnos: no la compartas.',
           style: TipografiaDoyang.cuerpo(),
         ),
       ),
@@ -284,7 +285,7 @@ class _DialogoQrSinodalState extends ConsumerState<DialogoQrSinodal> {
                         'que la tablet califique, permite las conexiones desde el Wi-Fi '
                         'de la academia. Si Windows pregunta, elige "Redes privadas" y '
                         'toca Permitir. Hazlo solo en el Wi-Fi de la academia, no en '
-                        'uno público.'
+                        'uno público: los datos viajan sin cifrar.'
                     : 'El servidor al que está conectada esta computadora no recibe '
                         'tablets. Conéctala con la dirección de red del servidor '
                         '(por ejemplo 192.168.1.20:8097).',
@@ -302,7 +303,8 @@ class _DialogoQrSinodalState extends ConsumerState<DialogoQrSinodal> {
               const SizedBox(height: DimensionesDoyang.espacioMd),
               Text(
                 'En la tablet: abre Mi Doyang, toca "Sinodal" y apunta la cámara '
-                'aquí. Sirve solo el ${widget.convocatoria.fechaIso}, para este examen '
+                'aquí. Sirve solo el '
+                '${fechaLegible(widget.convocatoria.fechaIso)}, para este examen '
                 'y para una tablet.',
                 style: TipografiaDoyang.cuerpo(),
               ),

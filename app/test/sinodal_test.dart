@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -94,14 +95,17 @@ class _ServidorFalso extends ClienteRedDoyang {
 void main() {
   late _ServidorFalso servidor;
   late ProviderContainer container;
+  late DateTime hora;
 
   setUp(() {
+    hora = DateTime.now();
     servidor = _ServidorFalso(_computadora());
     container = ProviderContainer(
       overrides: [
         almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
         clienteRedDoyangProvider.overrideWithValue(servidor),
         intervaloEnvioSinodalProvider.overrideWithValue(null),
+        horaDeLaTabletProvider.overrideWithValue(() => hora),
       ],
     );
   });
@@ -249,8 +253,8 @@ void main() {
     });
 
     test('pasado el día, los datos se borran solo si ya se mandó todo', () async {
-      servidor.expiraEnIso = '2020-01-01T00:00:00Z';
       await ctrl().entrarCon(enlace);
+      hora = DateTime.utc(2099, 1, 3);
       servidor.sinWifi = true;
       ctrl().firmarBloque(1);
       await Future<void>.delayed(Duration.zero);
@@ -259,6 +263,45 @@ void main() {
       await ctrl().enviarPendientes();
       expect(await ctrl().borrarSiYaTermino(), isTrue);
       expect(estado().examen, isNull);
+    });
+
+    test('a los 7 días se borra aunque algo no haya salido', () async {
+      await ctrl().entrarCon(enlace);
+      servidor.sinWifi = true;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(Duration.zero);
+      hora = DateTime.utc(2099, 1, 7);
+      expect(await ctrl().borrarSiYaTermino(), isFalse);
+      hora = DateTime.utc(2099, 1, 9);
+      expect(await ctrl().borrarSiYaTermino(), isTrue);
+      expect(estado().examen, isNull);
+      expect(estado().aviso, contains('no llegaron'));
+    });
+
+    test('con la hora adelantada avisa en vez de borrar el examen recién abierto', () async {
+      hora = DateTime.utc(2099, 1, 2);
+      expect(await ctrl().entrarCon(enlace), isFalse);
+      expect(estado().error, contains('hora de esta tablet'));
+      hora = DateTime.now();
+      expect(await ctrl().entrarCon(enlace), isTrue);
+    });
+
+    test('lo rechazado deja de verse como hecho', () async {
+      await ctrl().entrarCon(enlace);
+      final examen = estado().examen!;
+      final alumno = examen.inscripciones.first.id;
+      servidor.rechazar.addAll(<String>[alumno, '${examen.convocatoria.id}:1']);
+      ctrl().calificar(alumno, SeccionExamen.poomsae, 9);
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final despues = estado().examen!;
+      expect(despues.rechazados, hasLength(2));
+      expect(despues.convocatoria.bloque(1)!.firmado, isFalse);
+      expect(
+        despues.inscripciones.firstWhere((i) => i.id == alumno).evaluacionOpcional,
+        isNull,
+      );
+      expect(estado().aviso ?? '', isNot(contains('firmado')));
     });
 
     test('actualizar trae a quien llegó tarde sin perder lo pendiente', () async {
@@ -317,6 +360,55 @@ void main() {
         expect(find.text('Falta calificar'), findsWidgets);
       });
     }
+
+    testWidgets('con 40 alumnos en un celular la tarjeta conserva su lugar', (tester) async {
+      final m = servidor.motor;
+      final json = jsonDecode(jsonEncode(m.toJson())) as Map<String, dynamic>;
+      final modelo = (json['inscripcionesExamen'] as List).last as Map;
+      json['inscripcionesExamen'] = <dynamic>[
+        ...json['inscripcionesExamen'] as List,
+        for (var k = 4; k <= 40; k++)
+          <String, dynamic>{...modelo.cast<String, dynamic>(), 'id': 'mas-$k', 'numeroOpcional': 100 + k},
+      ];
+      servidor = _ServidorFalso(MotorDoyang.fromJson(json));
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+          clienteRedDoyangProvider.overrideWithValue(servidor),
+          intervaloEnvioSinodalProvider.overrideWithValue(null),
+        ],
+      );
+      await montar(tester, const Size(360, 640), letra: 1.3);
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('filas listas'), findsOneWidget);
+      expect(tester.getSize(find.byType(PageView)).height, greaterThan(150));
+    });
+
+    testWidgets('si todos faltaron lo dice y no ofrece firmar', (tester) async {
+      for (final i in servidor.motor.inscripcionesExamen.toList()) {
+        servidor.motor.marcarPresenciaExamen(inscripcionExamenId: i.id, presente: false);
+      }
+      await montar(tester, const Size(1280, 800));
+      expect(find.textContaining('marcados con falta'), findsOneWidget);
+      expect(find.byKey(const Key('sinodal-firmar')), findsNothing);
+    });
+
+    testWidgets('con el teclado se ve qué nota tiene el foco', (tester) async {
+      await montar(tester, const Size(1280, 800));
+      bool hayFoco() => tester.widgetList<Material>(find.byType(Material)).any((m) {
+            final f = m.shape;
+            return f is OutlinedBorder &&
+                f.side.width == 3 &&
+                f.side.color == ColoresDoyang.bordeActivo;
+          });
+      expect(hayFoco(), isFalse);
+      for (var i = 0; i < 25 && !hayFoco(); i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(hayFoco(), isTrue);
+    });
 
     testWidgets('se puede poner de 0 a 4 y comentar antes de calificar', (tester) async {
       await montar(tester, const Size(390, 900));

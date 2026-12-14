@@ -57,11 +57,12 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
 
   static Future<Map<String, dynamic>?> _leerDe(File f) async {
     try {
-      final d = jsonDecode(await f.readAsString());
+      if (!await f.exists()) return null;
+      // Si el sistema no deja leer (antivirus, permisos) el error sube: no es lo
+      // mismo que un archivo dañado.
+      final d = jsonDecode(utf8.decode(await f.readAsBytes()));
       return d is Map ? Map<String, dynamic>.from(d) : null;
     } on FormatException {
-      return null;
-    } on FileSystemException {
       return null;
     }
   }
@@ -74,7 +75,11 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
         if (!hayArchivo && !await respaldo.exists()) return null;
         final datos = await _leerDe(f) ?? await _leerDe(respaldo);
         if (datos != null) {
-          if (hayArchivo && await _leerDe(f) == null) await _copiar(f);
+          if (hayArchivo && await _leerDe(f) == null) {
+            await _copiar(f);
+            // Si se quedara, el siguiente guardado lo pondría sobre el respaldo bueno.
+            await f.delete();
+          }
           return datos;
         }
         if (hayArchivo) await _copiar(f);
@@ -100,6 +105,9 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
           final archivo = File(ruta);
           if (await archivo.exists()) await archivo.delete();
         }
+        for (final copia in await _copias(f)) {
+          await copia.delete();
+        }
       });
 
   @override
@@ -108,7 +116,23 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
         if (await f.exists()) await _copiar(f);
       });
 
-  static Future<void> _copiar(File f) => f.copy(
-        '${f.path}.copia-${DateTime.now().millisecondsSinceEpoch}',
-      );
+  static const _copiasQueSeGuardan = 5;
+
+  static Future<void> _copiar(File f) async {
+    await f.copy('${f.path}.copia-${DateTime.now().millisecondsSinceEpoch}');
+    final copias = await _copias(f);
+    for (final vieja in copias.reversed.skip(_copiasQueSeGuardan)) {
+      await vieja.delete();
+    }
+  }
+
+  /// De la más vieja a la más nueva.
+  static Future<List<File>> _copias(File f) async {
+    if (!await f.parent.exists()) return <File>[];
+    return (await f.parent.list().toList())
+        .whereType<File>()
+        .where((x) => x.path.startsWith('${f.path}.copia-'))
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+  }
 }

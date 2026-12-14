@@ -38,11 +38,16 @@ class ChoqueDeDatos {
   final int alumnosServidor;
   final int alumnosAqui;
 
+  /// Último cambio de tablets que tiene ese servidor. Si se conservan los datos
+  /// de aquí, los anteriores no aplican: eran de los otros datos.
+  final int ultimaSecuencia;
+
   const ChoqueDeDatos({
     required this.identidadServidor,
     required this.estadoServidor,
     required this.alumnosServidor,
     required this.alumnosAqui,
+    required this.ultimaSecuencia,
   });
 }
 
@@ -271,14 +276,17 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         'una copia y, si hay servidor, los datos se traen de ahí.';
     final Map<String, dynamic>? json;
     try {
-      json = await almacen.leer();
+      json = await leerConReintentos(almacen);
+      _sinLeer = false;
     } on ArchivoDanadoException {
       if (ref.mounted) state = state.copyWith(avisoError: aviso);
       return;
     } on Object catch (e) {
+      _sinLeer = true;
       if (ref.mounted) {
         state = state.copyWith(
-          avisoError: 'No se pudo abrir lo guardado: ${mensajeDeError(e)}',
+          avisoError: 'No se pudo abrir lo guardado (${mensajeDeError(e)}). No '
+              'registres nada todavía: cierra la app y vuelve a abrirla.',
         );
       }
       return;
@@ -294,6 +302,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       return;
     }
     _ponerMotor(motor);
+  }
+
+  /// Hay datos guardados que no se dejaron leer. Lo que está en pantalla son los
+  /// de ejemplo: no se guardan ni se suben.
+  bool _sinLeer = false;
+
+  /// `true` si ya se puede guardar. Si lo guardado por fin se deja leer, lo pone
+  /// en pantalla en lugar de los datos de ejemplo.
+  Future<bool> _listoParaGuardar() async {
+    if (!_sinLeer) return true;
+    await cargarDesdeAlmacen();
+    if (!_sinLeer && ref.mounted) {
+      state = state.copyWith(
+        limpiarAvisoExito: true,
+        avisoError: 'Ya se abrieron los datos guardados. Lo último que hiciste no '
+            'se guardó: vuelve a registrarlo.',
+      );
+    }
+    return false;
   }
 
   /// Cambia todo el estado por [motor] y deja seleccionada a su primera familia.
@@ -336,6 +363,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   Future<void> _guardarEnDisco() async {
+    if (!await _listoParaGuardar() || !ref.mounted) return;
     try {
       await ref.read(almacenDoyangProvider).guardar(state.motor.toJson());
     } on Object catch (e) {
@@ -772,9 +800,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         actorUsuarioId: 'dueno-1',
         rolActor: RolUsuario.dueno,
       );
+      final hecho =
+          'Ticket ${cancelado.folio} cancelado (${cancelado.folioReversoOpcional}).';
+      // El grado no se quita solo: cancelar un cobro suele ser para corregirlo.
+      final yaSubieron = state.motor.inscripcionesExamen
+          .where((i) =>
+              state.motor.yaSubioConExamen(i) && cancelado.lineas.any((l) => l.cargoId == i.cargoId))
+          .map((i) => state.motor.obtenerAlumnoPorId(i.alumnoId).nombreCompleto)
+          .toList();
       _persistir(
-        exito:
-            'Ticket ${cancelado.folio} cancelado (${cancelado.folioReversoOpcional}).',
+        exito: yaSubieron.isEmpty ? hecho : null,
+        error: yaSubieron.isEmpty
+            ? null
+            : '$hecho ${yaSubieron.join(', ')} ya subió de grado con este pago y '
+                'conserva su cinta: cobra de nuevo el examen.',
         ticketId: cancelado.id,
       );
       return true;
@@ -795,6 +834,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String correo,
     required String password,
   }) async {
+    final anterior = ref.read(conexionServidorProvider);
     final mal = ref.read(conexionServidorProvider.notifier).conectar(
           direccion: direccion,
           correo: correo,
@@ -803,7 +843,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (mal != null) return mal;
     _automaticaEnPausa = null;
     final falla = await _probarConexion();
-    if (falla == null) unawaited(sincronizarConServidorDoyang());
+    if (falla == null) {
+      unawaited(sincronizarConServidorDoyang());
+    } else {
+      ref.read(conexionServidorProvider.notifier).regresarA(anterior);
+    }
     return falla;
   }
 
@@ -849,7 +893,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   Future<void> _sincronizar(bool silencioso) async {
     await _cargado;
-    if (!ref.mounted) return;
+    if (!ref.mounted || !await _listoParaGuardar() || !ref.mounted) return;
     await ref.read(conexionServidorProvider.notifier).lista;
     if (!ref.mounted) return;
     final config = ref.read(conexionServidorProvider);
@@ -879,6 +923,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? falla;
     try {
       final token = await cliente.iniciarSesionComputadora(config);
+      _automaticaEnPausa = null;
       if (!await _mismoServidor(cliente, config, token)) return;
       final motor = state.motor;
       rechazos.addAll(await cliente.subirEstado(config, token, motor));
@@ -974,8 +1019,16 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
     final remoto = await cliente.traerEstado(config, token, motor.academia.id);
     if (!ref.mounted) return false;
-    if (remoto == null || _yaContiene(motor, remoto)) {
-      motor.ligarAServidor(identidad);
+    if (remoto == null) {
+      motor.ligarAServidor(identidad, desde: 0);
+      return true;
+    }
+    if (_yaContiene(motor, remoto)) {
+      // Se sigue desde donde iba la última vez que se subió a este servidor.
+      motor.ligarAServidor(
+        identidad,
+        desde: (remoto['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0,
+      );
       return true;
     }
     if (_sinEstrenar(motor)) {
@@ -986,8 +1039,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     }
+    // Se cuenta desde el principio: la secuencia que trae este motor es de otro
+    // servidor.
+    var ultima = await cliente.traerCambios(config, token, desde: 0);
+    while (ultima.hayMas) {
+      ultima = await cliente.traerCambios(
+        config,
+        token,
+        desde: ultima.ultimaSecuencia,
+      );
+    }
+    if (!ref.mounted) return false;
     state = state.copyWith(
       choqueDeDatos: ChoqueDeDatos(
+        ultimaSecuencia: ultima.ultimaSecuencia,
         identidadServidor: identidad,
         estadoServidor: remoto,
         alumnosServidor: MotorDoyang.fromJson(remoto).alumnosActivos.length,
@@ -1001,21 +1066,38 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   static bool _sinEstrenar(MotorDoyang motor) =>
       jsonEncode(motor.toJson()) == jsonEncode(MotorDoyang.demo().toJson());
 
-  /// Todo lo que tiene el servidor también está aquí, así que subir no borra
-  /// nada. Es el caso de quien ya lo usaba con una versión anterior.
+  /// Todo lo que tiene el servidor también está aquí, e igual, así que subir no
+  /// borra nada. No basta comparar ids: son consecutivos, y dos computadoras con
+  /// alumnos distintos usan los mismos.
   static bool _yaContiene(MotorDoyang motor, Map<String, dynamic> remoto) {
     // Los datos de ejemplo nunca ganan sobre lo que ya tenga el servidor.
     if (_sinEstrenar(motor)) return false;
+    // Estos cambian solos en cada computadora y no son datos de la academia.
+    const propios = <String>{
+      'colaOutbox',
+      'cambiosOmitidos',
+      'secuenciaInterna',
+      'ultimaSecuenciaCambiosRemotos',
+      'identidadServidorOpcional',
+    };
     final local = motor.toJson();
-    Set<String> ids(Map<String, dynamic> j, String campo) => <String>{
-          if (j[campo] case final List<dynamic> lista)
-            for (final x in lista.whereType<Map<dynamic, dynamic>>())
-              '${x['id']}',
-        };
-    return <String>{...local.keys, ...remoto.keys}
-        .difference(<String>{'colaOutbox', 'cambiosOmitidos'})
-        .every((c) => ids(local, c).containsAll(ids(remoto, c)));
+    return remoto.keys.where((c) => !propios.contains(c)).every((campo) {
+      final alla = remoto[campo];
+      final aqui = local[campo];
+      if (alla is! List) return _canonico(alla) == _canonico(aqui);
+      if (aqui is! List) return alla.isEmpty;
+      return aqui.map(_canonico).toSet().containsAll(alla.map(_canonico));
+    });
   }
+
+  /// El mismo texto para los mismos datos, sin importar el orden de las llaves
+  /// ni si un 7 viene como 7.0.
+  static String _canonico(Object? x) => switch (x) {
+        final Map<dynamic, dynamic> m => '{${(m.entries.where((e) => e.value != null).map((e) => '${jsonEncode('${e.key}')}:${_canonico(e.value)}').toList()..sort()).join(',')}}',
+        final List<dynamic> l => '[${l.map(_canonico).join(',')}]',
+        final num n => '${n.toDouble()}',
+        _ => jsonEncode(x),
+      };
 
   Future<void> _adoptar(Map<String, dynamic> remoto, String identidad) async {
     final motor = MotorDoyang.fromJson(remoto)
@@ -1040,7 +1122,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         final almacen = ref.read(almacenDoyangProvider);
         await almacen.guardar(choque.estadoServidor);
         await almacen.apartarCopia();
-        state.motor.ligarAServidor(choque.identidadServidor);
+        state.motor.ligarAServidor(
+          choque.identidadServidor,
+          desde: choque.ultimaSecuencia,
+        );
         await _guardarEnDisco();
       }
     } on Object catch (e) {
@@ -1075,6 +1160,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       throw const ErrorRedDoyang('Escribe el nombre del sinodal: con él firma.');
     }
     await _cargado;
+    if (!await _listoParaGuardar()) {
+      throw const ErrorRedDoyang(
+        'Todavía no se abren los datos guardados. Cierra la app y vuelve a abrirla.',
+      );
+    }
     await ref.read(conexionServidorProvider.notifier).lista;
     // No se cruza con la vuelta automática.
     await _sincronizacionEnCurso;
@@ -1247,6 +1337,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String fechaIso,
     required String sinodal,
   }) {
+    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+    if (fechaIso.trim().compareTo(hoy) < 0 && DateTime.tryParse(fechaIso.trim()) != null) {
+      return 'Esa fecha ya pasó.';
+    }
     try {
       state.motor.cambiarDatosExamen(
         convocatoriaId: convocatoriaId,

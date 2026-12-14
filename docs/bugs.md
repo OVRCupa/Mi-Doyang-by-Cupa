@@ -440,3 +440,57 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-028 · [RESUELTO] · [Severidad: Media] · "Subir cola" seguía encendido después de subir
 - Qué pasaba: la sincronización automática no refrescaba la pantalla.
 - Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-029 · [RESUELTO] · [Severidad: Crítica] · Una computadora podía pisar datos del servidor si los ids coincidían
+- Qué pasaba: el arreglo de BUG-020 quedó incompleto: solo comparaba ids, que son consecutivos y se repiten entre equipos.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart` ("mismos ids con contenido distinto…")
+
+---
+
+### BUG-030 · [RESUELTO] · [Severidad: Alta] · El servidor rechazaba las firmas de algunas tablets
+- Qué pasaba: su id podía traer 13 o más dígitos seguidos y se tomaba por número de tarjeta.
+- Prueba que lo demuestra: `backend/test/seguridad.test.ts` (S17)
+
+---
+
+### BUG-031 · [RESUELTO] · [Severidad: Alta] · Un examen sin costo nunca subía de grado
+- Qué pasaba: el cargo de $0 se quedaba pendiente de pago.
+- Prueba que lo demuestra: `core/test/sincronizacion_test.dart`
+
+---
+
+### BUG-032 · [RESUELTO] · [Severidad: Alta] · Una falla pasajera al leer pisaba el archivo bueno
+- Qué pasaba: la app seguía con los datos de ejemplo y los guardaba encima.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-033 · [RESUELTO] · [Severidad: Media] · Desde el Wi-Fi se podía dejar fuera a recepción
+- Qué pasaba: el bloqueo por contraseña equivocada era por correo, para todos.
+- Prueba que lo demuestra: `backend/test/seguridad.test.ts` (S13b)
+
+---
+
+### BUG-034 · [RESUELTO] · [Severidad: Media] · Un QR de sinodal sin usar seguía sirviendo
+- Qué pasaba: generar otro o cambiar la fecha no lo anulaba.
+- Prueba que lo demuestra: `backend/test/seguridad.test.ts` (S18 y S19)
+
+---
+
+### BUG-035 · [RESUELTO] · [Severidad: Media] · Se podían consultar recibos adivinando el folio
+- Qué pasaba: la verificación pública devolvía hasta el código del QR.
+- Prueba que lo demuestra: `backend/test/backend.test.ts`
+
+---
+
+### BUG-036 · [RESUELTO] · [Severidad: Media] · Lo que el servidor rechazaba se seguía viendo como firmado o calificado
+- Qué pasaba: la tablet no volvía a pedir el examen.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart`
+
+---
+
+### BUG-037 · [RESUELTO] · [Severidad: Media] · El respaldo bueno se perdía tras recuperar un archivo dañado
+- Qué pasaba: el dañado se quedaba en su lugar y pasaba a ser el respaldo.
+- Prueba que lo demuestra: `escritorio/prueba/escritorio.test.mjs` y `app/test/servidor_academia_test.dart`

@@ -84,6 +84,14 @@ export function decodificarSegmentoUrlSeguro(valor: string): string {
   }
 }
 
+/**
+ * Solo letras: un id con muchos dígitos seguidos parece número de tarjeta y el
+ * propio servidor rechazaría las firmas de esa tablet.
+ */
+export function idDeDispositivo(hex: string): string {
+  return `disp-${hex.replace(/\d/g, (d) => 'ghijklmnop'[Number(d)])}`;
+}
+
 async function leerJsonBody(
   req: IncomingMessage,
   limiteBytes = LIMITE_BODY_BYTES,
@@ -135,7 +143,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         ? [opciones.origenPermitidoCors]
         : opciones.origenPermitidoCors,
   );
-  // Frena a quien prueba contraseñas desde la red: por correo y por aparato.
+  // Frena por aparato a quien prueba contraseñas o códigos de recibo desde la red.
   const fallosLogin = new Map<string, { cuenta: number; hasta: number }>();
   const bloqueado = (llave: string) => {
     const f = fallosLogin.get(llave);
@@ -202,6 +210,11 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
 
       // 2. Inicio de sesión JWT (RBAC por academia)
       if (req.method === 'POST' && ruta === '/api/v1/auth/login') {
+        // Con otro tipo, una página ajena podría mandar intentos sin permiso (CORS).
+        if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+          responderJson(res, 415, { error: 'Se espera application/json.' }, origenPermitidoCors);
+          return;
+        }
         const body = await leerJsonBody(req);
         const correo = typeof body.correo === 'string' ? body.correo : '';
         const password = typeof body.password === 'string' ? body.password : '';
@@ -216,7 +229,9 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
 
         const llaves = [
-          `correo:${correo.trim().toLowerCase().slice(0, 200)}`,
+          // El correo se bloquea solo para ese aparato: si fuera para todos,
+          // cualquiera en el Wi-Fi podría dejar fuera a recepción.
+          `correo:${correo.trim().toLowerCase().slice(0, 200)}|${req.socket.remoteAddress ?? ''}`,
           `ip:${req.socket.remoteAddress ?? ''}`,
         ];
         if (llaves.some(bloqueado)) {
@@ -275,11 +290,24 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
       }
 
       // 3. Verificación pública de QR de Ticket emitido
-      const matchVerificar = /^\/api\/v1\/tickets\/verificar\/([^/]+)\/([^/]+)$/.exec(ruta);
+      const matchVerificar = /^\/api\/v1\/tickets\/verificar\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(ruta);
       if (req.method === 'GET' && matchVerificar) {
         const academiaId = decodificarSegmentoUrlSeguro(matchVerificar[1]);
         const folio = decodificarSegmentoUrlSeguro(matchVerificar[2]);
-        const resultado = await repo.verificarTicketPorFolio(academiaId, folio);
+        const codigo = decodificarSegmentoUrlSeguro(matchVerificar[3]);
+        const llave = `verificar:${req.socket.remoteAddress ?? ''}`;
+        if (bloqueado(llave)) {
+          responderJson(
+            res,
+            429,
+            { error: 'Demasiados intentos. Espera 5 minutos y vuelve a probar.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        // Sin el código impreso en el recibo no se dice ni si existe.
+        const resultado = await repo.verificarTicketPorFolio(academiaId, folio, codigo);
+        if (!resultado.encontrado) anotarFallo(llave);
         responderJson(
           res,
           resultado.encontrado ? 200 : 404,
@@ -309,8 +337,8 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         const claveCanje = typeof body.claveCanje === 'string' ? body.claveCanje : '';
         const dispositivoId =
           soloSinodal && claveCanje.length >= 32 && claveCanje.length <= 200
-            ? `disp-${createHash('sha256').update(`${codigo}|${claveCanje}`).digest('hex').slice(0, 32)}`
-            : `disp-${randomUUID()}`;
+            ? idDeDispositivo(createHash('sha256').update(`${codigo}|${claveCanje}`).digest('hex').slice(0, 32))
+            : idDeDispositivo(randomBytes(16).toString('hex'));
         const ahoraIso = new Date().toISOString();
         const titular = soloSinodal
           ? null
@@ -330,14 +358,22 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
               : 'Tablet del sinodal',
             ahoraIso,
           );
-          if (sinodal) {
+          // Si movieron el examen a otro día, el QR impreso para el anterior no vale.
+          const estado = sinodal ? await repo.obtenerSnapshotAcademia(sinodal.academiaId) : null;
+          const fechaActual = sinodal
+            ? buscarConvocatoria(estado, sinodal.convocatoriaId)?.fechaIso
+            : undefined;
+          const mismoDia =
+            sinodal !== null &&
+            sinodal !== undefined &&
+            ventanaDiaExamen(String(fechaActual ?? ''))?.expiraEnIso === sinodal.expiraEnIso;
+          if (sinodal && mismoDia) {
             const segundosRestantes = Math.max(
               60,
               Math.floor(
                 (Date.parse(sinodal.expiraEnIso) + GRACIA_ENVIO_SINODAL_MS - Date.now()) / 1000,
               ),
             );
-            const estado = await repo.obtenerSnapshotAcademia(sinodal.academiaId);
             const tokenSinodal = firmarJwtDoyang(
               {
                 sub: `sinodal:${dispositivoId}`,
@@ -383,7 +419,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             400,
             {
               error: soloSinodal
-                ? 'Este QR no es de sinodal, ya se usó o no es de hoy. Pide uno nuevo en recepción.'
+                ? 'Este QR no es de sinodal, ya se usó, no es de hoy o cambió la fecha del examen. Pide uno nuevo en recepción.'
                 : 'El código no existe, ya se usó o ya venció. Pide uno nuevo en la academia.',
             },
             origenPermitidoCors,

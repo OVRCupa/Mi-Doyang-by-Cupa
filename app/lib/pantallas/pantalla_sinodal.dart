@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
@@ -296,8 +297,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
         ],
       ),
       body: SafeArea(
-        child: _AlturaMinima(
-          child: Column(
+        child: _HojaConEncabezado(
+          encabezado: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
@@ -333,7 +334,7 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                   'Cuando los acomoden en la computadora aparecen aquí solos.',
                   style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
                 )
-              else ...<Widget>[
+              else
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -347,7 +348,12 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                       ),
                   ],
                 ),
-                const SizedBox(height: DimensionesDoyang.espacioSm),
+              const SizedBox(height: DimensionesDoyang.espacioSm),
+            ],
+          ),
+          hoja: bloques.isEmpty ? null : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
                 Expanded(
                   child: CalificarPorFila(
                     key: ValueKey<int>(bloqueElegido),
@@ -369,6 +375,10 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                   BotonFirmarBloque(
                     bloque: bloqueElegido,
                     faltantes: faltantes.length,
+                    presentes: examen.inscripciones
+                        .where((i) =>
+                            i.bloqueOpcional == bloqueElegido && !i.falto)
+                        .length,
                     alFirmar: () =>
                         _confirmarFirma(ctrl, examen, bloqueElegido),
                   )
@@ -377,7 +387,6 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                     'Bloque $bloqueElegido firmado por ${datosBloque.firmadoPorOpcional ?? ''}.',
                     style: TipografiaDoyang.celda(color: ColoresDoyang.jadeAprobado),
                   ),
-              ],
             ],
           ),
         ),
@@ -564,25 +573,44 @@ class _AvisoRechazados extends StatelessWidget {
 
 /// Llena la pantalla; si es muy baja (celular acostado) se desplaza
 /// en vez de encimar las cosas.
-class _AlturaMinima extends StatelessWidget {
-  final Widget child;
+class _HojaConEncabezado extends StatelessWidget {
+  /// Avisos y bloques: miden lo que necesiten.
+  final Widget encabezado;
 
-  const _AlturaMinima({required this.child});
+  /// Las tarjetas: ocupan lo que sobra, sin bajar de [_minimo].
+  final Widget? hoja;
+
+  const _HojaConEncabezado({required this.encabezado, this.hoja});
 
   /// En pantallas angostas los botones ocupan más renglones; con letra grande
-  /// todo crece. Con esto las tarjetas siempre conservan lugar para calificar.
-  static double _alto(BuildContext context, double ancho) =>
-      (ancho < 840 ? 680 : 600) * MediaQuery.textScalerOf(context).scale(16) / 16;
+  /// todo crece. Con esto las tarjetas siempre conservan lugar para calificar,
+  /// aunque arriba haya varios avisos.
+  static double _minimo(BuildContext context, double ancho) =>
+      (ancho < 840 ? 660 : 500) * MediaQuery.textScalerOf(context).scale(16) / 16;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, medidas) => SingleChildScrollView(
-          padding: const EdgeInsets.all(DimensionesDoyang.espacioLg),
-          child: SizedBox(
-            height: (medidas.maxHeight - 2 * DimensionesDoyang.espacioLg)
-                .clamp(_alto(context, medidas.maxWidth), double.infinity),
-            child: child,
-          ),
+  Widget build(BuildContext context) {
+    const margen = DimensionesDoyang.espacioLg;
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(margen, margen, margen, 0),
+          sliver: SliverToBoxAdapter(child: encabezado),
         ),
-      );
+        if (hoja != null)
+          SliverLayoutBuilder(
+            builder: (context, medidas) => SliverToBoxAdapter(
+              child: Container(
+                height: math.max(
+                  _minimo(context, medidas.crossAxisExtent),
+                  medidas.viewportMainAxisExtent - medidas.precedingScrollExtent,
+                ),
+                padding: const EdgeInsets.fromLTRB(margen, 0, margen, margen),
+                child: hoja,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }

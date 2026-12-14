@@ -189,6 +189,13 @@ Todas las tablas de la base de datos en Supabase tienen habilitado **Row Level S
 - **Prohibición de texto plano y fugas en logs:** queda prohibido guardar datos médicos sensibles o tokens en `SharedPreferences`, archivos temporales sin cifrar o imprimir payloads con nombres, teléfonos o alergias en `print()` / `debugPrint()`.
 - **Protección de imágenes de menores:** el bucket `credenciales-alumnos` en Supabase Storage es **privado** (`public: false`). Las imágenes solo se sirven mediante **URLs firmadas temporales** (*Signed URLs* con expiración máxima de 60 minutos) validadas por RLS.
 
+### 7.2 bis. Servidor de la academia y tablet del sinodal
+- **Dónde viven los datos:** en la computadora de recepción (`%APPDATA%\mi-doyang-by-cupa\datos`), sin cifrado propio: los protege la cuenta de Windows. Ahí quedan también el respaldo (`.bak`) y hasta 5 copias apartadas (`.copia-…`).
+- **Qué recibe la tablet:** solo su examen (nombre, grado, número y calificaciones del alumno). Sin datos de salud, teléfonos, correos ni pagos.
+- **Cuánto los conserva:** hasta terminar, o pasado el día del examen si ya mandó todo; como máximo 7 días más.
+- **Tránsito:** `http` sin cifrar dentro del Wi-Fi. **No usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS.**
+- **Cámara:** la tablet la usa solo para leer el QR; no guarda ni manda imágenes.
+
 ### 7.3. Bitácora de auditoría (`auditoria_accesos_sensibles`)
 El sistema mantiene una tabla de auditoría inmutable (`INSERT` permitido vía trigger o función `SECURITY DEFINER`, sin permisos de `UPDATE` ni `DELETE` para ningún rol de la academia) que registra automáticamente:
 - Creación, consulta, modificación o revocación de registros en `alumnos_datos_medicos` (`tipo_sangre`, `alergias_cuidados_tatami`).
@@ -235,6 +242,7 @@ En cumplimiento de la LFPDPPP 2025, si ocurre una vulneración de seguridad (pé
    - **Público objetivo en Google Play Console:** la app móvil está diseñada para ser utilizada por **padres, madres, tutores legales, instructores y administradores mayores de edad** (los menores no crean cuentas por sí mismos).
    - **Permisos de Android:**
      - `CAMERA` / Selector de fotos del sistema (*Android Photo Picker*): opcional y solicitado en contexto únicamente cuando el tutor o recepción decide tomar/subir la fotografía de la credencial del alumno.
+     - `CAMERA` también para que el sinodal lea el QR de entrada; no se guardan imágenes.
      - Sin permisos de ubicación (`ACCESS_FINE_LOCATION`), contactos ni micrófono.
 2. **Microsoft Store (App de escritorio para Windows):**
    - URL de Política de Privacidad configurada en Partner Center y accesible en la pantalla de inicio de sesión y menú `Ayuda y Legal` de la aplicación.

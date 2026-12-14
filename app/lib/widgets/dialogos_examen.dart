@@ -234,17 +234,26 @@ class _DialogoFirmaState extends State<_DialogoFirma> {
 class BotonFirmarBloque extends StatelessWidget {
   final int bloque;
   final int faltantes;
+
+  /// Presentes en el bloque. Sin nadie no hay nada que firmar.
+  final int presentes;
   final VoidCallback alFirmar;
 
   const BotonFirmarBloque({
     super.key,
     required this.bloque,
     required this.faltantes,
+    required this.presentes,
     required this.alFirmar,
   });
 
   @override
-  Widget build(BuildContext context) => faltantes == 0
+  Widget build(BuildContext context) => presentes == 0
+      ? Text(
+          'El bloque $bloque no tiene alumnos presentes que calificar.',
+          style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+        )
+      : faltantes == 0
       ? FilledButton.icon(
           key: const Key('sinodal-firmar'),
           style: EstilosBotonDoyang.confirmacionJade(),

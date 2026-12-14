@@ -25,6 +25,21 @@ abstract interface class AlmacenDoyang {
   Future<void> apartarCopia();
 }
 
+/// Lee con dos reintentos: puede ser algo pasajero, como el antivirus revisando
+/// el archivo. Un archivo dañado no se reintenta.
+Future<Map<String, dynamic>?> leerConReintentos(AlmacenDoyang almacen) async {
+  for (var intento = 0;; intento++) {
+    try {
+      return await almacen.leer();
+    } on ArchivoDanadoException {
+      rethrow;
+    } on Object {
+      if (intento == 2) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+}
+
 AlmacenDoyang crearAlmacenPorDefecto() => impl.crearAlmacenPlataforma();
 
 /// Almacén en memoria para pruebas unitarias, de widgets y vista web.

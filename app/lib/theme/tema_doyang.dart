@@ -404,6 +404,16 @@ abstract final class EstilosBotonDoyang {
             );
 }
 
+/// `2027-03-20` → `20 mar 2027`. Si no es una fecha, la deja igual.
+String fechaLegible(String iso) {
+  const meses = <String>[
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+  final f = DateTime.tryParse(iso);
+  return f == null ? iso : '${f.day} ${meses[f.month - 1]} ${f.year}';
+}
+
 /// Etiquetas legibles en español de México para enumeraciones del dominio,
 /// evitando exponer `.name.toUpperCase()` crudo en la interfaz.
 abstract final class EtiquetasDominioDoyang {

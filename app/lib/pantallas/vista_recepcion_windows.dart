@@ -1461,7 +1461,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           ),
           const SizedBox(height: 14),
           _TarjetaSeccion(
-            titulo: '${convocatoria.titulo} (${convocatoria.fechaIso})',
+            titulo: '${convocatoria.titulo} · ${fechaLegible(convocatoria.fechaIso)}',
             subtitulo: 'Sinodal: ${convocatoria.sinodal}',
             accionEncabezado: Wrap(
               spacing: 6,

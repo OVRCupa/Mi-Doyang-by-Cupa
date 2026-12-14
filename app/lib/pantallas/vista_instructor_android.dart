@@ -376,6 +376,9 @@ class _VistaInstructorAndroidState
                 return BotonFirmarBloque(
                   bloque: bloqueElegido,
                   faltantes: faltantes.length,
+                  presentes: inscripciones
+                      .where((i) => i.bloqueOpcional == bloqueElegido && !i.falto)
+                      .length,
                   alFirmar: () => _confirmarFirma(
                     estado,
                     ctrl,

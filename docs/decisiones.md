@@ -183,5 +183,7 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   1. El servidor dentro de la app solo escucha en esa computadora hasta que en recepción tocan "Permitir tablets en este Wi-Fi". La clave y la contraseña se crean en cada equipo.
   2. Cada servidor tiene una identidad. Si una computadora se conecta a uno que no conoce y los dos tienen datos, no se sube nada hasta que una persona elige con cuáles seguir; los otros quedan en una copia.
   3. La contraseña de un servidor externo no se guarda en el equipo. Es más incómodo, pero privacidad y seguridad ganan sobre comodidad.
-  4. La tablet recibe solo lo necesario para calificar su examen y lo borra al terminar, o pasado el día si ya mandó todo.
+  4. La tablet recibe solo lo necesario para calificar su examen y lo borra al terminar, o pasado el día si ya mandó todo. A los 7 días lo borra aunque algo no haya salido, porque el servidor ya no lo recibe.
+  5. Cancelar el cobro de un examen no quita la cinta: casi siempre se cancela para corregir el cobro. La app avisa y pide cobrarlo de nuevo.
+  6. La calificación mínima queda fija desde la primera firma, para que todos se midan igual.
 - **Consecuencias:** el tráfico va por `http` dentro del Wi-Fi: no usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS. Con dos computadoras de recepción en el mismo servidor gana la última en subir.

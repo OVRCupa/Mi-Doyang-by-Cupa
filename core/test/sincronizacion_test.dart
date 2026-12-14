@@ -443,6 +443,15 @@ void main() {
         calificacionMinima: 8,
       );
       expect(firmar(motor).noAprobados, <String>[id]);
+      // Ya con una firma, bajarla cambiaría el resultado de quien falte.
+      expect(
+        () => motor.organizarBloquesExamen(
+          convocatoriaId: _conv,
+          bloques: motor.convocatoriasExamen.first.bloques,
+          calificacionMinima: 7,
+        ),
+        throwsStateError,
+      );
       expect(
         () => motor.organizarBloquesExamen(convocatoriaId: _conv, bloques: const <BloqueExamen>[], calificacionMinima: 70),
         throwsArgumentError,
@@ -570,6 +579,31 @@ void main() {
       expect(motor.tomarPromocionesRecientes().single.id, insc['sofia']!.id);
     });
 
+    test('un examen sin costo no espera ningún pago: al firmar, sube', () {
+      final motor = MotorDoyang.demo();
+      final antes = motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId;
+      motor.guardarGradoCinta(
+        motor.obtenerSiguienteGrado(antes)!.copyWith(costoExamenCentavos: 0),
+      );
+      final i = motor.inscribirAlumnoExamen(
+        convocatoriaId: _conv,
+        alumnoId: 'alumno-mateo',
+        consentimientoTutorAceptado: true,
+        excepcionAutorizada: true,
+        motivoExcepcionOpcional: 'Beca',
+      );
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[i.id],
+      );
+      calificarEnPc(motor, i.id, 9);
+      firmar(motor);
+      expect(motor.pendientesDePagoExamen(_conv), isEmpty);
+      expect(motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId, i.gradoAspiradoId);
+      expect(motor.yaSubioConExamen(i), isTrue);
+    });
+
     test('quien se dio de baja antes de la firma no sube', () {
       final (:motor, :insc) = _computadoraLista();
       calificarEnPc(motor, insc['mateo']!.id, 9);
@@ -621,6 +655,11 @@ void main() {
       final reabierto = MotorDoyang.fromJson(jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>);
       expect(reabierto.identidadServidorOpcional, 'srv-2');
       expect(reabierto.sincronizadoAlgunaVez, isTrue);
+
+      // Datos de una versión anterior: traen secuencia, pero no de qué servidor.
+      final viejo = MotorDoyang.demo()..ultimaSecuenciaCambiosRemotos = 50;
+      viejo.ligarAServidor('srv-nuevo');
+      expect(viejo.ultimaSecuenciaCambiosRemotos, 0);
     });
 
     test('lo ya confirmado no infla cada subida y lo rechazado no atora la cola', () {

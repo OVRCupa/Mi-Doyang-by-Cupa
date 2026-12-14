@@ -21,8 +21,11 @@ test('guarda en disco, recupera el anterior si el archivo se daña y deja copia'
   fs.writeFileSync(path.join(dir, n), '{"v":');
   assert.equal(await a.leer(n), '{"v":1}');
   assert.equal(fs.readdirSync(dir).filter((f) => f.includes('.copia-')).length, 1);
+  // El dañado no debe quedar como respaldo del siguiente guardado.
+  await a.guardar(n, '{"v":3}');
+  assert.equal(fs.readFileSync(path.join(dir, `${n}.bak`), 'utf8'), '{"v":1}');
   await a.borrar(n);
-  assert.equal(await a.leer(n), null);
+  assert.deepEqual(fs.readdirSync(dir), [], 'Borrar también quita las copias con datos.');
 });
 
 test('la interfaz no puede tocar otros archivos', () => {

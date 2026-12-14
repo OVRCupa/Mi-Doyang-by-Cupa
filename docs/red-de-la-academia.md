@@ -62,14 +62,18 @@ seguir. No se juntan: los que no se elijan quedan en una copia.
    Al terminar el examen: **Terminar en esta tablet**. Si falta algo por mandar,
    avisa antes de borrar.
 
-El QR solo sirve el día del examen, para ese examen y para una tablet. Lo que se
+El QR solo sirve el día del examen, para ese examen y para una tablet. Si se genera
+otro, o se cambia la fecha, el que nadie usó deja de servir. Lo que se
 calificó ese día se puede mandar hasta 7 días después. Si el servidor no acepta un
-cambio, la tablet lo muestra en **Ver cuáles**.
+cambio, la tablet lo muestra en **Ver cuáles**. Pasados esos 7 días la tablet borra el
+examen, aunque algo no haya salido.
 
 ## Pendientes conocidos
 
 - Solo una computadora de recepción por academia: si dos suben al mismo servidor,
   gana la última. No usar dos a la vez.
+- Todavía no hay pantalla para retirar el acceso de una tablet perdida.
+- Una vez permitidas las tablets, no hay botón para volver a cerrar el servidor.
 - La app maneja un examen a la vez; todavía no hay pantalla para crear el siguiente.
 - `usesCleartextTraffic="true"` en Android: la tablet habla por `http` dentro
   del Wi-Fi. Regresarlo a `false` cuando el servidor tenga HTTPS.

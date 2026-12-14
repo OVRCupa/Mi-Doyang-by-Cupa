@@ -155,8 +155,11 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       return Padding(
         padding: const EdgeInsets.all(20),
         child: Text(
-          'Este bloque todavía no tiene alumnos con número. '
-          'Acomódalos en la computadora de recepción.',
+          widget.inscripciones.any((i) => i.bloqueOpcional == widget.bloque)
+              ? 'Todos los alumnos de este bloque están marcados con falta. Si '
+                  'alguno llegó, pide en recepción que lo corrijan.'
+              : 'Este bloque todavía no tiene alumnos con número. '
+                  'Acomódalos en la computadora de recepción.',
           style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
         ),
       );
@@ -442,7 +445,15 @@ class _Paginador extends StatelessWidget {
       label: 'Fila ${actual + 1} de ${completas.length}. '
           '$listas de ${completas.length} filas ya calificadas en esta sección.',
       excludeSemantics: true,
-      child: Wrap(
+      // Con muchas filas los cuadritos ocuparían varios renglones y le quitarían
+      // lugar a la tarjeta.
+      child: completas.length > 8
+          ? Text(
+              '$listas de ${completas.length} filas listas',
+              textAlign: TextAlign.end,
+              style: TipografiaDoyang.celda(peso: FontWeight.w700),
+            )
+          : Wrap(
         spacing: DimensionesDoyang.espacioXs,
         runSpacing: DimensionesDoyang.espacioXs,
         children: <Widget>[
@@ -671,7 +682,7 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
 
 /// Un número que se toca para calificar: 48 dp, y el elegido se llena de color
 /// con el número en blanco, para distinguirlo de lejos.
-class _BotonNota extends StatelessWidget {
+class _BotonNota extends StatefulWidget {
   final String texto;
   final String etiqueta;
   final bool elegido;
@@ -685,7 +696,15 @@ class _BotonNota extends StatelessWidget {
   });
 
   @override
+  State<_BotonNota> createState() => _BotonNotaState();
+}
+
+class _BotonNotaState extends State<_BotonNota> {
+  bool _conFoco = false;
+
+  @override
   Widget build(BuildContext context) {
+    final _BotonNota(:texto, :etiqueta, :elegido, :alTocar) = widget;
     const forma = RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(DimensionesDoyang.radioInterno)),
     );
@@ -704,13 +723,21 @@ class _BotonNota extends StatelessWidget {
                 : ColoresDoyang.papelDobok,
         shape: forma.copyWith(
           side: BorderSide(
-            color: elegido
-                ? ColoresDoyang.tintaCinturonNegro
-                : ColoresDoyang.bordeFuerte,
+            color: _conFoco
+                ? ColoresDoyang.bordeActivo
+                : elegido
+                    ? ColoresDoyang.tintaCinturonNegro
+                    : ColoresDoyang.bordeFuerte,
+            width: _conFoco ? 3 : 1,
+            // Por fuera del botón: sobre el elegido, que es oscuro, no se vería.
+            strokeAlign: _conFoco
+                ? BorderSide.strokeAlignOutside
+                : BorderSide.strokeAlignInside,
           ),
         ),
         child: InkWell(
           customBorder: forma,
+          onFocusChange: (f) => setState(() => _conFoco = f),
           onTap: alTocar,
           child: ConstrainedBox(
             constraints: const BoxConstraints(

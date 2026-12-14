@@ -158,12 +158,19 @@ test('2 · Sync Outbox es idempotente en cobros y gastos y permite verificación
 
     // Verificar QR público del ticket
     const verifRes = await fetch(
-      `${ctx.baseUrl}/api/v1/tickets/verificar/acad-leones-tkd/CAJA1-2026-00101`,
+      `${ctx.baseUrl}/api/v1/tickets/verificar/acad-leones-tkd/CAJA1-2026-00101/ABCD1234`,
     );
     assert.equal(verifRes.status, 200);
     const verif = (await verifRes.json()) as { encontrado: boolean; cancelado: boolean };
     assert.equal(verif.encontrado, true);
     assert.equal(verif.cancelado, false);
+    assert.equal('codigoVerificacionQr' in verif, false);
+    // El folio es consecutivo: sin el código del recibo no se confirma nada.
+    const verificar = (codigo: string) =>
+      fetch(`${ctx.baseUrl}/api/v1/tickets/verificar/acad-leones-tkd/CAJA1-2026-00101/${codigo}`);
+    assert.deepEqual(await (await verificar('00000000')).json(), { encontrado: false });
+    for (let i = 0; i < 40; i++) await verificar('00000000');
+    assert.equal((await verificar('ABCD1234')).status, 429);
   } finally {
     await ctx.cerrar();
   }
@@ -843,7 +850,7 @@ test('7 · BUG-016 · JSON inválido, cuerpo null, arreglo [null], evento nulo y
 
     // 7e. Porcentaje malformado %E0%A4%A en segmentos URL -> 400
     const resUrlMal1 = await fetch(
-      `${ctx.baseUrl}/api/v1/tickets/verificar/acad-leones-tkd/%E0%A4%A`,
+      `${ctx.baseUrl}/api/v1/tickets/verificar/acad-leones-tkd/%E0%A4%A/ABCD1234`,
     );
     assert.equal(resUrlMal1.status, 400);
 

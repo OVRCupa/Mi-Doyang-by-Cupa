@@ -1241,9 +1241,12 @@ class MotorDoyang {
 
   /// Queda ligado a la base de datos [identidad]. Si es otra (por ejemplo, el
   /// servidor se volvió a instalar), su numeración empieza de nuevo.
-  void ligarAServidor(String identidad) {
-    if (identidadServidorOpcional != null &&
-        identidadServidorOpcional != identidad) {
+  ///
+  /// [desde]: hasta qué cambio de tablets ya está reflejado en estos datos.
+  void ligarAServidor(String identidad, {int? desde}) {
+    if (desde != null) {
+      ultimaSecuenciaCambiosRemotos = desde;
+    } else if (identidadServidorOpcional != identidad) {
       ultimaSecuenciaCambiosRemotos = 0;
     }
     identidadServidorOpcional = identidad;
@@ -1533,7 +1536,10 @@ class MotorDoyang {
       saldoCentavos: siguienteGrado.costoExamenCentavos,
       fechaVencimientoIso: convocatoria.fechaIso,
       referenciaOrigenId: inscripcionId,
-      estado: EstadoCargo.pendiente,
+      // Un examen sin costo no tiene nada que cobrar: ya queda liquidado.
+      estado: siguienteGrado.costoExamenCentavos == 0
+          ? EstadoCargo.pagado
+          : EstadoCargo.pendiente,
     );
     cargos.add(cargo);
 
@@ -1593,7 +1599,7 @@ class MotorDoyang {
         'El bloque ${bloque.numero} ya está firmado: sus calificaciones no cambian.',
       );
     }
-    if (_yaSubioConExamen(inscripcion)) {
+    if (yaSubioConExamen(inscripcion)) {
       throw StateError('Este alumno ya subió de grado con este examen.');
     }
     evaluacion = evaluacion.copyWith(
@@ -1631,7 +1637,8 @@ class MotorDoyang {
     return actualizada;
   }
 
-  bool _yaSubioConExamen(InscripcionExamen insc) => historialGrados.any((h) =>
+  /// Ya tiene la cinta de este examen en su historial.
+  bool yaSubioConExamen(InscripcionExamen insc) => historialGrados.any((h) =>
       h.alumnoId == insc.alumnoId &&
       h.gradoId == insc.gradoAspiradoId &&
       h.convocatoriaIdOpcional == insc.convocatoriaId);
@@ -1644,7 +1651,7 @@ class MotorDoyang {
         alumno.first.activo &&
         !alumno.first.bloqueadoArco &&
         alumno.first.gradoActualId == insc.gradoActualId &&
-        !_yaSubioConExamen(insc);
+        !yaSubioConExamen(insc);
   }
 
   double _minimaDe(String convocatoriaId) =>
@@ -1754,6 +1761,13 @@ class MotorDoyang {
     if (calificacionMinima != null &&
         !(calificacionMinima >= 0 && calificacionMinima <= 10)) {
       throw ArgumentError('La calificación mínima debe estar entre 0 y 10.');
+    }
+    if (calificacionMinima != null &&
+        calificacionMinima != convocatoria.calificacionMinima &&
+        convocatoria.bloques.any((b) => b.firmado)) {
+      throw StateError(
+        'Ya hay un bloque firmado: la mínima para aprobar es la misma para todos.',
+      );
     }
     final numeros = bloques.map((b) => b.numero).toList();
     if (numeros.toSet().length != numeros.length) {
@@ -2279,6 +2293,7 @@ class MotorDoyang {
       'Bad state: ',
       'Invalid argument(s): ',
       'Unsupported operation: ',
+      'ViolacionPrivacidadException: ',
     ]) {
       if (texto.startsWith(prefijo)) return texto.substring(prefijo.length);
     }
@@ -2416,7 +2431,7 @@ class MotorDoyang {
     if (cargo.estado != EstadoCargo.pagado) {
       throw StateError('El derecho a examen todavía tiene saldo pendiente.');
     }
-    if (_yaSubioConExamen(insc)) {
+    if (yaSubioConExamen(insc)) {
       throw StateError('Este alumno ya subió de grado con este examen.');
     }
     if (!_promoverPorExamen(insc, fechaIso)) {

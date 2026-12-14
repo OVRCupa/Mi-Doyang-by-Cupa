@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -186,7 +186,11 @@ export interface RepositorioDoyang {
     desdeSecuencia: number,
     limite: number,
   ): Promise<CambioParaComputadora[]>;
-  verificarTicketPorFolio(academiaId: string, folio: string): Promise<VerificacionTicketPublica>;
+  verificarTicketPorFolio(
+    academiaId: string,
+    folio: string,
+    codigo: string,
+  ): Promise<VerificacionTicketPublica>;
   obtenerUsuario(usuarioId: string): Promise<UsuarioBasico | null>;
   /** Guarda un código de un solo uso (solo su hash) para vincular un celular. */
   guardarCodigoVinculacion(
@@ -294,6 +298,13 @@ function inspeccionarValorSinDatosTarjeta(actual: unknown, visitados: WeakSet<ob
       inspeccionarValorSinDatosTarjeta(subvalor, visitados);
     }
   }
+}
+
+/** El QR del recibo es `dojang://verify/<academia>/<folio>/<código>`. */
+function mismoCodigo(qr: string, dado: string): boolean {
+  const a = Buffer.from(qr.split('/').pop() ?? '');
+  const b = Buffer.from(dado);
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
 export function validarPayloadSinDatosTarjeta(valor: unknown): void {
@@ -1202,6 +1213,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
   async verificarTicketPorFolio(
     academiaId: string,
     folio: string,
+    codigo: string,
   ): Promise<VerificacionTicketPublica> {
     const fila = this.db
       .prepare(
@@ -1220,7 +1232,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         }
       | undefined;
 
-    if (!fila) {
+    if (!fila || !mismoCodigo(fila.codigo_verificacion_qr, codigo)) {
       return { encontrado: false };
     }
     return {
@@ -1231,7 +1243,6 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       metodoPago: fila.metodo_pago,
       emitidoEnIso: fila.emitido_en_iso,
       cancelado: fila.cancelado === 1,
-      codigoVerificacionQr: fila.codigo_verificacion_qr,
     };
   }
 
@@ -1441,6 +1452,13 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
   }
 
   async guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void> {
+    // Un QR nuevo deja sin efecto los anteriores que nadie usó.
+    this.db
+      .prepare(
+        `UPDATE accesos_sinodal SET revocado_en_iso = ?
+         WHERE academia_id = ? AND convocatoria_id = ? AND usado_en_iso IS NULL AND revocado_en_iso IS NULL`,
+      )
+      .run(new Date().toISOString(), acceso.academiaId, acceso.convocatoriaId);
     this.db
       .prepare(
         `INSERT INTO accesos_sinodal
@@ -1627,6 +1645,9 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
 
     try {
       await cliente.query('BEGIN');
+      // Un lote a la vez por academia: si dos se cruzan, la computadora podría
+      // saltarse la secuencia que se confirmó después.
+      await cliente.query('SELECT pg_advisory_xact_lock(hashtext($1))', [academiaId]);
       await cliente.query(
         `INSERT INTO academias (id, nombre) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
         [academiaId, academiaId],
@@ -1900,6 +1921,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   async verificarTicketPorFolio(
     academiaId: string,
     folio: string,
+    codigo: string,
   ): Promise<VerificacionTicketPublica> {
     const res = await this.pool.query<{
       folio: string;
@@ -1915,7 +1937,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       [academiaId, folio],
     );
     const fila = res.rows[0];
-    if (!fila) return { encontrado: false };
+    if (!fila || !mismoCodigo(fila.codigo_verificacion_qr, codigo)) return { encontrado: false };
     return {
       encontrado: true,
       folio: fila.folio,
@@ -1924,7 +1946,6 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       metodoPago: fila.metodo_pago,
       emitidoEnIso: fila.emitido_en_iso,
       cancelado: Boolean(fila.cancelado),
-      codigoVerificacionQr: fila.codigo_verificacion_qr,
     };
   }
 
@@ -2121,6 +2142,11 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void> {
+    await this.pool.query(
+      `UPDATE accesos_sinodal SET revocado_en = now()
+       WHERE academia_id = $1 AND convocatoria_id = $2 AND usado_en IS NULL AND revocado_en IS NULL`,
+      [acceso.academiaId, acceso.convocatoriaId],
+    );
     await this.pool.query(
       `INSERT INTO accesos_sinodal
         (hash_codigo, academia_id, convocatoria_id, nombre_sinodal, creado_por, valido_desde, expira_en)

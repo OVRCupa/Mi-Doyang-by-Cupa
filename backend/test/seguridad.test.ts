@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { request } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { crearServidorHttpDoyang } from '../src/app.ts';
+import { crearServidorHttpDoyang, idDeDispositivo } from '../src/app.ts';
 import { firmarJwtDoyang } from '../src/auth.ts';
 import { resolverConfiguracion } from '../src/configuracion.ts';
-import { PASSWORD_DEMO, RepositorioSqliteDoyang } from '../src/persistence.ts';
+import { PASSWORD_DEMO, RepositorioSqliteDoyang, validarPayloadSinDatosTarjeta } from '../src/persistence.ts';
 import { filtrarSnapshotPorRol } from '../src/vistas_por_rol.ts';
 
 const SECRETO = 'test-secret-mi-doyang-by-cupa-2026-seguro';
@@ -289,6 +290,59 @@ con('S13 · Frena a quien prueba contraseñas', async (c) => {
   const entrar = (password: string) => c.pedir('POST', '/auth/login', undefined, { correo: 'sabonim@leones.tkd', password });
   for (let i = 0; i < 10; i++) assert.equal((await entrar('mala')).status, 401);
   assert.equal((await entrar(PASSWORD_DEMO)).status, 429);
+});
+
+con('S13b · Fallar desde otro aparato no deja fuera a recepción', async (c) => {
+  // 127.0.0.2 es la misma computadora con otra dirección: hace de otro aparato.
+  const entrarDesde = (localAddress: string, password: string, tipo = 'application/json') =>
+    new Promise<number>((listo, falla) => {
+      const r = request(
+        `${c.base}/auth/login`,
+        { method: 'POST', localAddress, headers: { 'Content-Type': tipo } },
+        (res) => {
+          res.resume();
+          listo(res.statusCode ?? 0);
+        },
+      );
+      r.on('error', falla);
+      r.end(JSON.stringify({ correo: 'sabonim@leones.tkd', password }));
+    });
+  for (let i = 0; i < 12; i++) await entrarDesde('127.0.0.2', 'mala');
+  assert.equal(await entrarDesde('127.0.0.2', PASSWORD_DEMO), 429);
+  assert.equal(await entrarDesde('127.0.0.1', PASSWORD_DEMO), 200);
+  // Una página ajena no puede mandar JSON sin pedir permiso antes.
+  assert.equal(await entrarDesde('127.0.0.1', PASSWORD_DEMO, 'text/plain'), 415);
+});
+
+con('S19 · Si cambia la fecha del examen, el QR del día anterior ya no entra', async (c) => {
+  const { codigo } = await c.pedirQr();
+  const otroDia = [{ id: 'conv-1', titulo: 'Examen', fechaIso: '2099-06-01', cerrada: false }];
+  await c.subir(c.dueno, [], { snapshot: estado({ convocatoriasExamen: otroDia }) });
+  const r = await c.pedir('POST', '/dispositivos/vincular', undefined, { codigo, rolEsperado: 'sinodal' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json.token, undefined);
+});
+
+test('S17 · El id de una tablet nunca parece número de tarjeta', () => {
+  for (const hex of ['0927042185386c11aabbccddeeff0011', '4111111111111111aaaaaaaaaaaaaaaa', '0'.repeat(32)]) {
+    const id = idDeDispositivo(hex);
+    assert.doesNotMatch(id, /\d/);
+    validarPayloadSinDatosTarjeta({ firmadoEnDispositivo: id, usuarioOrigen: `sinodal:${id}` });
+  }
+  assert.notEqual(idDeDispositivo('01'.repeat(16)), idDeDispositivo('10'.repeat(16)));
+});
+
+con('S18 · Generar otro QR deja sin efecto el anterior que nadie usó', async (c) => {
+  const primero = (await c.pedirQr()).codigo;
+  const segundo = (await c.pedirQr()).codigo;
+  const entrar = (codigo: string) =>
+    c.pedir('POST', '/dispositivos/vincular', undefined, { codigo, rolEsperado: 'sinodal' });
+  assert.equal((await entrar(primero)).status, 400);
+  const tablet = await entrar(segundo);
+  assert.equal(tablet.status, 200);
+  // Quien ya entró sigue adentro aunque se genere otro para un segundo sinodal.
+  await c.pedirQr();
+  assert.equal((await c.pedir('GET', `/academias/${ACADEMIA}/mi-vista`, tablet.json.token)).status, 200);
 });
 
 con('S14 · Las cuentas de demostración se apagan y la cuenta propia sí entra', async (c) => {

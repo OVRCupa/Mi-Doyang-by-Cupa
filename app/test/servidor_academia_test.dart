@@ -72,6 +72,18 @@ class _Servidor extends ClienteRedDoyang {
   }
 }
 
+/// El sistema no deja abrir el archivo las primeras [fallas] veces.
+class _AlmacenOcupado extends AlmacenMemoriaDoyang {
+  int fallas;
+  _AlmacenOcupado(this.fallas);
+
+  @override
+  Future<Map<String, dynamic>?> leer() async {
+    if (fallas-- > 0) throw const FileSystemException('EBUSY');
+    return super.leer();
+  }
+}
+
 class _AlmacenDanado extends AlmacenMemoriaDoyang {
   @override
   Future<Map<String, dynamic>?> leer() async =>
@@ -153,6 +165,152 @@ void main() {
       expect(estado(c).choqueDeDatos, isNull);
       expect(estado(c).motor.gastos.last.concepto, 'Del servidor');
       expect(almacen.copias, hasLength(1), reason: 'Lo de aquí queda en una copia.');
+    });
+
+    test('mismos ids con contenido distinto no cuentan como los mismos datos', () async {
+      // Los ids son consecutivos: dos computadoras distintas usan los mismos.
+      for (final campo in <String>['gastos', 'academia']) {
+        servidor = _Servidor()..estado = _conGasto('Del servidor').aEstadoParaServidor();
+        final local = _json(_conGasto('De aquí'));
+        if (campo == 'academia') {
+          local['gastos'] = servidor.estado!['gastos'];
+          (local['academia'] as Map)['nombre'] = 'Otra academia';
+        }
+        expect(
+          (local['gastos'] as List).last['id'],
+          (servidor.estado!['gastos'] as List).last['id'],
+        );
+        final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = local);
+        await ctrl(c).sincronizarConServidorDoyang();
+        expect(estado(c).choqueDeDatos, isNotNull, reason: campo);
+        expect(servidor.subidas, 0, reason: campo);
+      }
+    });
+
+    test('si aquí está todo lo del servidor y algo más, sube sin preguntar', () async {
+      final motor = _conGasto('Igual');
+      servidor.estado = jsonDecode(jsonEncode(motor.aEstadoParaServidor())) as Map<String, dynamic>;
+      motor.registrarAsistencia(
+        alumnoId: 'alumno-mateo',
+        fechaDiaIso: '2026-12-10',
+        metodo: MetodoAsistencia.qr,
+      );
+      // La asistencia suma una clase al alumno; eso ya es un dato distinto.
+      servidor.estado!['alumnos'] = _json(motor)['alumnos'];
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(motor));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).choqueDeDatos, isNull);
+      expect(servidor.subidas, 1);
+    });
+
+    test('al quedarse con los de aquí no se aplican cambios viejos del servidor', () async {
+      servidor
+        ..estado = _conGasto('Del servidor').aEstadoParaServidor()
+        ..cambios = <CambioRemoto>[
+          CambioRemoto.fromJson(<String, dynamic>{
+            'secuencia': 7,
+            'id': 'asis-vieja',
+            'tipoOperacion': 'REGISTRAR_ASISTENCIA',
+            'entidadId': 'alumno-mateo',
+            'payload': <String, dynamic>{
+              'alumnoId': 'alumno-mateo',
+              'fechaDiaIso': '2026-12-11',
+              'metodo': 'qr',
+            },
+          }),
+        ];
+      final local = _conGasto('De aquí');
+      final antes = local.asistencias.length;
+      final almacen = AlmacenMemoriaDoyang()..datos = _json(local);
+      final c = abrir(almacen: almacen);
+      await ctrl(c).sincronizarConServidorDoyang();
+      await ctrl(c).resolverChoque(usarLosDelServidor: false);
+      expect(estado(c).motor.asistencias, hasLength(antes));
+      expect(estado(c).motor.ultimaSecuenciaCambiosRemotos, 7);
+      expect((servidor.estado!['gastos'] as List).last['concepto'], 'De aquí');
+      expect((almacen.copias.single['gastos'] as List).last['concepto'], 'Del servidor');
+    });
+
+    test('si el archivo está ocupado un momento, lo vuelve a intentar', () async {
+      final c = abrir(almacen: _AlmacenOcupado(2)..datos = _json(_conGasto('Guardado')));
+      await ctrl(c).cargado;
+      expect(estado(c).motor.gastos.last.concepto, 'Guardado');
+    });
+
+    test('si no se puede leer lo guardado, no lo pisa ni sube los de ejemplo', () async {
+      final almacen = _AlmacenOcupado(1 << 30)..datos = _json(_conGasto('Guardado'));
+      final c = abrir(almacen: almacen);
+      await ctrl(c).cargado;
+      expect(estado(c).avisoError, contains('vuelve a abrirla'));
+      void gasto() => ctrl(c).registrarNuevoGasto(
+            concepto: 'Encima',
+            categoria: CategoriaGasto.values.first,
+            montoCentavos: 100,
+          );
+      gasto();
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect((almacen.datos!['gastos'] as List).last['concepto'], 'Guardado');
+      expect(servidor.subidas, 0);
+
+      // En cuanto se deja leer, regresan los datos de verdad.
+      almacen.fallas = 0;
+      gasto();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(estado(c).motor.gastos.last.concepto, 'Guardado');
+      expect(estado(c).avisoError, contains('vuelve a registrarlo'));
+      expect((almacen.datos!['gastos'] as List).last['concepto'], 'Guardado');
+    });
+
+    test('cancelar el cobro de un examen avisa que la cinta se conserva', () async {
+      final c = abrir();
+      await ctrl(c).cargado;
+      final motor = estado(c).motor;
+      final conv = motor.convocatoriasExamen.first.id;
+      final i = motor.inscribirAlumnoExamen(
+        convocatoriaId: conv,
+        alumnoId: 'alumno-mateo',
+        consentimientoTutorAceptado: true,
+        excepcionAutorizada: true,
+        motivoExcepcionOpcional: 'x',
+      );
+      motor.asignarBloqueExamen(convocatoriaId: conv, bloque: 1, inscripcionIdsEnOrden: <String>[i.id]);
+      for (final s in SeccionExamen.values) {
+        motor.calificarSeccionExamen(
+          inscripcionExamenId: i.id,
+          seccion: s,
+          calificacion: 9,
+          evaluadoEnIso: '2026-12-14T18:00:00Z',
+        );
+      }
+      final cargo = motor.cargos.firstWhere((x) => x.id == i.cargoId);
+      final ticket = motor.registrarCobro(
+        tutorId: cargo.tutorId,
+        abonosPorCargoId: <String, int>{cargo.id: cargo.saldoCentavos},
+        metodoPago: MetodoPago.efectivo,
+      );
+      motor.firmarBloqueExamen(
+        convocatoriaId: conv,
+        bloque: 1,
+        firmadoPor: 'Park',
+        firmadoEnIso: '2026-12-14T18:00:00Z',
+      );
+      expect(ctrl(c).cancelarTicketConReverso(ticketId: ticket.id, motivo: 'error'), isTrue);
+      expect(estado(c).avisoError, contains('conserva su cinta'));
+    });
+
+    test('un examen no se puede mover a una fecha que ya pasó', () async {
+      final c = abrir();
+      await ctrl(c).cargado;
+      final conv = estado(c).motor.convocatoriasExamen.first;
+      expect(
+        ctrl(c).cambiarDatosExamen(
+          convocatoriaId: conv.id,
+          titulo: conv.titulo,
+          fechaIso: '2020-01-01',
+          sinodal: conv.sinodal,
+        ),
+        contains('ya pasó'),
+      );
     });
 
     test('al decidir después, la vuelta automática no insiste', () async {
@@ -239,6 +397,11 @@ void main() {
       await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
       expect(servidor.entradas, 1);
       expect(estado(c).avisoError, contains('contraseña'));
+      // Si una persona sincroniza y entra bien, la automática vuelve.
+      servidor.rechazarEntrada = null;
+      await ctrl(c).sincronizarConServidorDoyang();
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect(servidor.entradas, 3);
     });
 
     test('un archivo dañado se avisa y los datos vuelven del servidor', () async {
@@ -283,7 +446,12 @@ void main() {
           (c.read(almacenConexionProvider) as AlmacenMemoriaDoyang).datos;
       expect(jsonEncode(guardado), isNot(contains('secreta')));
       servidor.rechazarEntrada = const ErrorRedDoyang('No coincide.', estado: 401);
-      expect(await conectar('192.168.1.2:8097'), 'No coincide.');
+      expect(await conectar('192.168.1.9:8097'), 'No coincide.');
+      expect(
+        c.read(conexionServidorProvider).apiUrl,
+        'http://192.168.1.2:8097',
+        reason: 'Si no funcionó, se queda la conexión de antes.',
+      );
     });
   });
 
@@ -407,8 +575,34 @@ void main() {
       await File(ruta).writeAsString('{"v":');
       expect(await a().leer(), <String, dynamic>{'v': 1});
       expect(dir.listSync().where((f) => f.path.contains('.copia-')), hasLength(1));
+      // El dañado no debe quedar como respaldo del siguiente guardado.
+      await a().guardar(<String, dynamic>{'v': 3});
+      expect(await File('$ruta.bak').readAsString(), '{"v":1}');
+      await File(ruta).writeAsString('{"v":');
       await File('$ruta.bak').writeAsString('x');
       await expectLater(a().leer(), throwsA(isA<ArchivoDanadoException>()));
+      for (var i = 0; i < 8; i++) {
+        await a().apartarCopia();
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(dir.listSync().where((f) => f.path.contains('.copia-')), hasLength(5));
+      await a().borrar();
+      expect(dir.listSync(), isEmpty, reason: 'Borrar también quita las copias.');
     });
+
+    test('si el sistema no deja leer, no lo toma por dañado', () async {
+      final dir = await Directory.systemTemp.createTemp('mi-doyang-');
+      addTearDown(() => dir.delete(recursive: true));
+      final ruta = '${dir.path}${Platform.pathSeparator}mi_doyang_estado.json';
+      await File(ruta).writeAsString('{"v":1}');
+      final candado = await File(ruta).open(mode: FileMode.append);
+      await candado.lock(FileLock.exclusive);
+      final a = disco.AlmacenArchivoDoyang(directorio: () async => dir);
+      await expectLater(a.leer(), throwsA(isA<FileSystemException>()));
+      await candado.unlock();
+      await candado.close();
+      expect(await a.leer(), <String, dynamic>{'v': 1});
+      expect(dir.listSync(), hasLength(1));
+    }, skip: !Platform.isWindows);
   });
 }

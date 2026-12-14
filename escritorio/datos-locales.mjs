@@ -66,7 +66,11 @@ export function crearAlmacen(carpeta) {
         if (actual !== null && esJson(actual)) return actual;
         const anterior = await leerOpcional(`${ruta}.bak`);
         if (anterior !== null && esJson(anterior)) {
-          if (actual !== null) await copiar(ruta);
+          if (actual !== null) {
+            await copiar(ruta);
+            // Si se quedara, el siguiente guardado lo pondría sobre el respaldo bueno.
+            await fs.rm(ruta, { force: true });
+          }
           return anterior;
         }
         return actual;
@@ -95,7 +99,13 @@ export function crearAlmacen(carpeta) {
     borrar: (nombre) => {
       const ruta = rutaDe(nombre);
       return enOrden(async () => {
-        for (const r of [ruta, `${ruta}.bak`, `${ruta}.tmp`]) await fs.rm(r, { force: true });
+        const base = path.basename(ruta);
+        const copias = (await fs.readdir(carpeta).catch(() => [])).filter((f) =>
+          f.startsWith(`${base}.copia-`),
+        );
+        for (const f of [base, `${base}.bak`, `${base}.tmp`, ...copias]) {
+          await fs.rm(path.join(carpeta, f), { force: true });
+        }
       });
     },
     apartarCopia: (nombre) => {
