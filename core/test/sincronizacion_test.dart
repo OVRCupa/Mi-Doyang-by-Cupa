@@ -43,8 +43,6 @@ Map<String, dynamic> _vistaComoLaDaElServidor(MotorDoyang motor) {
               'id',
               'nombre',
               'apellidos',
-              'fechaNacimientoIso',
-              'sexoRama',
               'gradoActualId',
             ]))
         .toList(),
@@ -179,9 +177,9 @@ void main() {
       // Cada cambio lleva el id de la tablet para no chocar con los de la computadora
       expect(examen.porEnviar.map((e) => e.id).toSet().length, examen.porEnviar.length);
       expect(examen.porEnviar.every((e) => e.id.startsWith('sin-disp-tab-1-')), isTrue);
-      // Solo viaja la evaluación, no cobros ni datos del alumno
+      // Solo viaja lo que cambió, no cobros ni datos del alumno
       final payload = examen.porEnviar.first.payload;
-      expect(payload.keys.toSet(), <String>{'convocatoriaId', 'inscripcionId', 'evaluacionOpcional'});
+      expect(payload.keys.toSet(), <String>{'convocatoriaId', 'inscripcionId', 'cambio'});
 
       // Firmado en la tablet: ya no se cambia
       expect(
@@ -304,6 +302,341 @@ void main() {
       final sesion = _sesionSinodal(motor);
       expect(sesion.vencida(DateTime.utc(2026, 12, 13, 6)), isFalse);
       expect(sesion.vencida(DateTime.utc(2026, 12, 13, 7)), isTrue);
+    });
+  });
+
+  group('Arreglos de la revisión del 14 de diciembre', () {
+    ExamenSinodal abrir(MotorDoyang motor, String tablet, {ExamenSinodal? anterior}) {
+      final base = _sesionSinodal(motor).toJson()..['dispositivoId'] = tablet;
+      return ExamenSinodal.desdeVista(
+        sesion: SesionDispositivo.fromJson(base),
+        snapshot: _vistaComoLaDaElServidor(motor),
+        anterior: anterior,
+      );
+    }
+
+    InscripcionExamen de(MotorDoyang motor, String id) =>
+        motor.inscripcionesExamen.firstWhere((i) => i.id == id);
+
+    void calificarEnPc(MotorDoyang motor, String id, double valor) {
+      for (final s in SeccionExamen.values) {
+        motor.calificarSeccionExamen(
+          inscripcionExamenId: id,
+          seccion: s,
+          calificacion: valor,
+          evaluadoEnIso: _hora,
+        );
+      }
+    }
+
+    ResultadoFirmaBloque firmar(MotorDoyang motor, {String en = _hora}) =>
+        motor.firmarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 1,
+          firmadoPor: 'Mtro. Park',
+          firmadoEnIso: en,
+        );
+
+    void pagar(MotorDoyang motor, InscripcionExamen insc) {
+      final cargo = motor.cargos.firstWhere((c) => c.id == insc.cargoId);
+      motor.registrarCobro(
+        tutorId: cargo.tutorId,
+        abonosPorCargoId: <String, int>{cargo.id: cargo.saldoCentavos},
+        metodoPago: MetodoPago.efectivo,
+      );
+    }
+
+    test('dos tablets y la computadora no se borran lo calificado', () {
+      final (:motor, :insc) = _computadoraLista();
+      final id = insc['mateo']!.id;
+      final a = abrir(motor, 'A');
+      final b = abrir(motor, 'B');
+      motor.comentarExamen(
+        inscripcionExamenId: id,
+        observaciones: 'Nota de recepción',
+        evaluadoEnIso: _hora,
+      );
+      a.calificar(inscripcionId: id, seccion: SeccionExamen.soguiKisul, calificacion: 9, ahoraIso: _hora);
+      b.calificar(inscripcionId: id, seccion: SeccionExamen.poomsae, calificacion: 8, ahoraIso: _hora);
+      b.comentar(inscripcionId: id, seccion: SeccionExamen.kyokPa, observaciones: 'Le falta cadera', ahoraIso: _hora);
+      motor.aplicarCambiosRemotos(
+        _comoLosEntregaElServidor(<EventoOutbox>[...a.porEnviar, ...b.porEnviar]),
+      );
+      final ev = de(motor, id).evaluacionOpcional!;
+      expect(ev.calificaciones, <SeccionExamen, double>{
+        SeccionExamen.soguiKisul: 9,
+        SeccionExamen.poomsae: 8,
+      });
+      expect(ev.notasPorSeccion[SeccionExamen.kyokPa], 'Le falta cadera');
+      expect(ev.observaciones, 'Nota de recepción');
+    });
+
+    test('al volver a entrar, lo pendiente se conserva encima de lo que llegó', () {
+      final (:motor, :insc) = _computadoraLista();
+      final id = insc['mateo']!.id;
+      final a = abrir(motor, 'A');
+      a.calificar(inscripcionId: id, seccion: SeccionExamen.poomsae, calificacion: 8, ahoraIso: _hora);
+      a.firmarBloque(bloque: 1, ahoraIso: _hora);
+      motor.calificarSeccionExamen(
+        inscripcionExamenId: id,
+        seccion: SeccionExamen.balKisul,
+        calificacion: 7,
+        evaluadoEnIso: _hora,
+      );
+      final nueva = abrir(motor, 'B', anterior: a);
+      expect(nueva.porEnviar.map((e) => e.id), a.porEnviar.map((e) => e.id));
+      final ev = nueva.inscripciones.firstWhere((i) => i.id == id).evaluacionOpcional!;
+      expect(ev.calificaciones.length, 2);
+      expect(nueva.convocatoria.bloque(1)!.firmado, isTrue);
+    });
+
+    test('un cambio rechazado se aparta con su motivo y sobrevive a cerrar la app', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      a.calificar(inscripcionId: insc['mateo']!.id, seccion: SeccionExamen.poomsae, calificacion: 8, ahoraIso: _hora);
+      a.apartarRechazado(a.porEnviar.single.id, 'Ese alumno no está inscrito.');
+      final b = ExamenSinodal.fromJson(jsonDecode(jsonEncode(a.toJson())) as Map<String, dynamic>);
+      expect(b.pendientesDeEnviar, 0);
+      expect(b.rechazados.single.motivo, 'Ese alumno no está inscrito.');
+      b.marcarAvisosLeidos();
+      expect(b.rechazados, isEmpty);
+    });
+
+    test('lo que la computadora no aplica queda guardado para avisar a la tablet', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      a.calificar(inscripcionId: insc['mateo']!.id, seccion: SeccionExamen.poomsae, calificacion: 8, ahoraIso: _hora);
+      motor.marcarPresenciaExamen(inscripcionExamenId: insc['mateo']!.id, presente: false);
+      motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      final reabierto = MotorDoyang.fromJson(jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>);
+      final vista = _vistaComoLaDaElServidor(reabierto)
+        ..['avisos'] = reabierto.cambiosOmitidos.map((c) => c.toJson()).toList();
+      a.marcarEnviados(a.porEnviar.map((e) => e.id).toSet());
+      final nueva = ExamenSinodal.desdeVista(sesion: a.sesion, snapshot: vista, anterior: a);
+      expect(nueva.rechazados.single.motivo, contains('ausente'));
+      nueva.marcarAvisosLeidos();
+      expect(
+        ExamenSinodal.desdeVista(sesion: a.sesion, snapshot: vista, anterior: nueva).rechazados,
+        isEmpty,
+        reason: 'Un aviso ya leído no vuelve a salir.',
+      );
+    });
+
+    test('un comentario con número de tarjeta se rechaza antes de guardarse', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      expect(
+        () => a.comentar(inscripcionId: insc['mateo']!.id, observaciones: '4111 1111 1111 1111', ahoraIso: _hora),
+        throwsA(isA<ViolacionPrivacidadException>()),
+      );
+      expect(a.pendientesDeEnviar, 0);
+    });
+
+    test('la mínima que vale es la de la convocatoria, aunque cambie después', () {
+      final (:motor, :insc) = _computadoraLista();
+      final id = insc['mateo']!.id;
+      motor.comentarExamen(inscripcionExamenId: id, observaciones: 'ok', evaluadoEnIso: _hora);
+      calificarEnPc(motor, id, 7.5);
+      motor.organizarBloquesExamen(
+        convocatoriaId: _conv,
+        bloques: motor.convocatoriasExamen.first.bloques,
+        calificacionMinima: 8,
+      );
+      expect(firmar(motor).noAprobados, <String>[id]);
+      expect(
+        () => motor.organizarBloquesExamen(convocatoriaId: _conv, bloques: const <BloqueExamen>[], calificacionMinima: 70),
+        throwsArgumentError,
+      );
+    });
+
+    test('quitar a un alumno del bloque le quita también el número', () {
+      final (:motor, :insc) = _computadoraLista();
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[insc['mateo']!.id, insc['diego']!.id],
+      );
+      expect(de(motor, insc['sofia']!.id).bloqueOpcional, isNull);
+      expect(de(motor, insc['sofia']!.id).numeroOpcional, isNull);
+      expect(() => motor.fijarNumerosExamen(_conv), throwsStateError);
+    });
+
+    test('con pegatinas impresas solo se suman alumnos nuevos al final', () {
+      final (:motor, :insc) = _computadoraLista();
+      final orden = <String>[insc['mateo']!.id, insc['diego']!.id];
+      motor.asignarBloqueExamen(convocatoriaId: _conv, bloque: 1, inscripcionIdsEnOrden: orden);
+      final idx = motor.convocatoriasExamen.indexWhere((c) => c.id == _conv);
+      motor.convocatoriasExamen[idx] = motor.convocatoriasExamen[idx].copyWith(numerosFijos: true);
+      expect(
+        () => motor.asignarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 1,
+          inscripcionIdsEnOrden: orden.reversed.toList(),
+        ),
+        throwsStateError,
+      );
+      motor.asignarBloqueExamen(
+        convocatoriaId: _conv,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[...orden, insc['sofia']!.id],
+      );
+      expect(de(motor, insc['mateo']!.id).numeroOpcional, 101);
+      expect(de(motor, insc['sofia']!.id).numeroOpcional, 103);
+    });
+
+    test('nadie sale de un bloque firmado ni cambia ahí su asistencia', () {
+      final (:motor, :insc) = _computadoraLista();
+      firmar(motor);
+      motor.organizarBloquesExamen(
+        convocatoriaId: _conv,
+        bloques: <BloqueExamen>[
+          motor.convocatoriasExamen.first.bloque(1)!.copyWith(horaInicio: '01:00'),
+          BloqueExamen(numero: 2, horaInicio: '12:00', horaFin: '13:00'),
+        ],
+      );
+      expect(motor.convocatoriasExamen.first.bloque(1)!.firmadoPorOpcional, 'Mtro. Park');
+      expect(
+        () => motor.asignarBloqueExamen(
+          convocatoriaId: _conv,
+          bloque: 2,
+          inscripcionIdsEnOrden: <String>[insc['mateo']!.id],
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => motor.marcarPresenciaExamen(inscripcionExamenId: insc['mateo']!.id, presente: false),
+        throwsStateError,
+      );
+    });
+
+    test('nadie sube dos veces con el mismo examen', () {
+      final (:motor, :insc) = _computadoraLista();
+      final id = insc['mateo']!.id;
+      final aprobada = EvaluacionExamen(dictamenManualOpcional: true, evaluadoEnIso: _hora);
+      motor.registrarEvaluacionExamen(inscripcionExamenId: id, evaluacion: aprobada);
+      expect(
+        () => motor.registrarEvaluacionExamen(inscripcionExamenId: id, evaluacion: aprobada),
+        throwsStateError,
+      );
+      expect(firmar(motor).sinCambioDeGrado, <String>[id]);
+      expect(
+        motor.historialGrados.where((h) => h.alumnoId == 'alumno-mateo' && h.convocatoriaIdOpcional == _conv),
+        hasLength(1),
+      );
+    });
+
+    test('un bloque firmado no acepta evaluar desde recepción', () {
+      final (:motor, :insc) = _computadoraLista();
+      firmar(motor);
+      expect(
+        () => motor.registrarEvaluacionExamen(
+          inscripcionExamenId: insc['mateo']!.id,
+          evaluacion: EvaluacionExamen(dictamenManualOpcional: true, evaluadoEnIso: _hora),
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('las calificaciones que llegan después de la firma completan a quien no tenía resultado', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      final b = abrir(motor, 'B');
+      _calificarTodo(a, insc['mateo']!.id, 9);
+      b.firmarBloque(bloque: 1, ahoraIso: _hora);
+      final r = motor.aplicarCambiosRemotos(
+        _comoLosEntregaElServidor(<EventoOutbox>[...b.porEnviar, ...a.porEnviar]),
+      );
+      expect(r.omitidos, isEmpty);
+      expect(motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId, 'grado-5-kup');
+      expect(motor.tomarPromocionesRecientes().single.id, insc['mateo']!.id);
+      expect(motor.tomarPromocionesRecientes(), isEmpty);
+    });
+
+    test('quien debía su examen sube solo al pagarlo, y el aviso lo menciona', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      _calificarTodo(a, insc['sofia']!.id, 9);
+      a.calificar(inscripcionId: insc['mateo']!.id, seccion: SeccionExamen.poomsae, calificacion: 9, ahoraIso: _hora);
+      expect(a.faltantesDelBloque(1).map((f) => f.inscripcion.id), <String>[insc['mateo']!.id, insc['diego']!.id]);
+      expect(a.faltantesDelBloque(1).first.seccionesFaltantes, hasLength(4));
+      a.firmarBloque(bloque: 1, ahoraIso: _hora);
+      final r = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r.necesitaAtencion, isTrue);
+      expect(r.resumen, contains('espera el pago'));
+      expect(r.resumen, contains('2 quedaron sin calificar completo'));
+      expect(motor.pendientesDePagoExamen(_conv).map((i) => i.id), <String>[insc['sofia']!.id]);
+      pagar(motor, insc['sofia']!);
+      expect(motor.pendientesDePagoExamen(_conv), isEmpty);
+      expect(motor.tomarPromocionesRecientes().single.id, insc['sofia']!.id);
+    });
+
+    test('quien se dio de baja antes de la firma no sube', () {
+      final (:motor, :insc) = _computadoraLista();
+      calificarEnPc(motor, insc['mateo']!.id, 9);
+      final i = motor.alumnos.indexWhere((x) => x.id == 'alumno-mateo');
+      motor.alumnos[i] = motor.alumnos[i].copyWith(activo: false, bloqueadoArco: true);
+      expect(firmar(motor).promovidos, isEmpty);
+      expect(motor.alumnos[i].gradoActualId, 'grado-6-kup');
+    });
+
+    test('un examen cerrado ya no acepta calificaciones ni firmas', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      a.calificar(inscripcionId: insc['mateo']!.id, seccion: SeccionExamen.poomsae, calificacion: 9, ahoraIso: _hora);
+      motor.convocatoriasExamen[0] = motor.convocatoriasExamen[0].copyWith(cerrada: true);
+      final r = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r.omitidos.single.motivo, contains('cerrado'));
+      expect(() => firmar(motor), throwsStateError);
+    });
+
+    test('el grado lleva la fecha local del examen, no la de UTC', () {
+      final (:motor, :insc) = _computadoraLista();
+      calificarEnPc(motor, insc['mateo']!.id, 9);
+      final tarde = DateTime(2026, 12, 12, 18, 30);
+      firmar(motor, en: tarde.toUtc().toIso8601String());
+      expect(motor.historialGrados.last.obtenidoEnIso, '2026-12-12');
+    });
+
+    test('un QR mal formado no truena', () {
+      for (final texto in <String>[
+        'midoyang://entrar?servidor=%FF&codigo=$_codigo',
+        'midoyang://entrar?servidor=%ZZ&codigo=$_codigo',
+        'midoyang://entrar?servidor=http%3A%2F%2Fa%3A99999&codigo=$_codigo',
+      ]) {
+        expect(EnlaceEntrada.leer(texto), isNull, reason: texto);
+      }
+      expect(EnlaceEntrada.servidorSoloLocal('http://0.0.0.0:8097'), isTrue);
+      expect(EnlaceEntrada.servidorSoloLocal('http://127.0.0.2:8097'), isTrue);
+    });
+
+    test('ligar a otro servidor empieza su numeración desde cero', () {
+      final motor = MotorDoyang.demo();
+      expect(motor.sincronizadoAlgunaVez, isFalse);
+      motor.ligarAServidor('srv-1');
+      motor.ultimaSecuenciaCambiosRemotos = 50;
+      motor.ligarAServidor('srv-1');
+      expect(motor.ultimaSecuenciaCambiosRemotos, 50);
+      motor.ligarAServidor('srv-2');
+      expect(motor.ultimaSecuenciaCambiosRemotos, 0);
+      final reabierto = MotorDoyang.fromJson(jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>);
+      expect(reabierto.identidadServidorOpcional, 'srv-2');
+      expect(reabierto.sincronizadoAlgunaVez, isTrue);
+    });
+
+    test('lo ya confirmado no infla cada subida y lo rechazado no atora la cola', () {
+      final (:motor, :insc) = _computadoraLista();
+      calificarEnPc(motor, insc['mateo']!.id, 9);
+      final pendientes = motor.colaOutbox.map((e) => e.id).toList();
+      expect(motor.aEstadoParaServidor()['colaOutbox'], isEmpty);
+      motor.renombrarEventoOutbox(pendientes.first);
+      expect(motor.colaOutbox.first.id, startsWith('${pendientes.first}-'));
+      motor.apartarEventoRechazado(pendientes[1], 'No se puede');
+      expect(motor.colaOutbox[1].sincronizado, isTrue);
+      expect(motor.bitacoraAuditoria.last.accion, 'ENVIO_RECHAZADO');
+      motor.marcarOutboxSincronizado();
+      motor.limpiarOutboxConfirmado(conservar: 3);
+      expect(motor.colaOutbox, hasLength(3));
+      expect(motor.colaOutbox.last.id, pendientes.last);
     });
   });
 }

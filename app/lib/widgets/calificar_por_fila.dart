@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
+import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 
 /// Datos de un alumno que la tarjeta necesita mostrar.
@@ -12,8 +13,9 @@ typedef DatosAlumnoExamen = ({String nombre, GradoCinta grado});
 
 /// Calificación por fila para la Galaxy Tab del sinodal.
 ///
-/// - Muestra 5 alumnos a la vez y una sección de la hoja.
-/// - Deslizar con el dedo hacia un lado pasa a los siguientes 5 (o regresa).
+/// - Muestra 5 alumnos a la vez (3 o 1 si la pantalla es angosta) y una sección
+///   de la hoja.
+/// - Deslizar con el dedo hacia un lado pasa a los siguientes (o regresa).
 /// - El S Pen solo escribe: nunca mueve la fila.
 /// - Si se suelta antes de un cuarto de pantalla, la fila regresa a su lugar.
 /// - En la última fila se ofrece pasar a la siguiente sección desde la fila 1.
@@ -62,8 +64,26 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     super.dispose();
   }
 
-  List<List<InscripcionExamen>> get _filas =>
-      filasDeBloqueExamen(widget.inscripciones, widget.bloque);
+  int _porFila = alumnosPorFilaExamen;
+
+  /// En una tarjeta más angosta los botones de 48 dp quedarían uno por renglón.
+  static int _alumnosQueCaben(double ancho) => ancho >= 840
+      ? alumnosPorFilaExamen
+      : ancho >= 520
+          ? 3
+          : 1;
+
+  /// Al girar la tablet se queda en la fila del mismo alumno.
+  void _ajustarPorFila(int nuevo) {
+    if (nuevo == _porFila) return;
+    final primero = _filaActual * _porFila;
+    _porFila = nuevo;
+    _filaActual = primero ~/ nuevo;
+    final destino = _filaActual;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _paginas.hasClients) _paginas.jumpToPage(destino);
+    });
+  }
 
   bool get _sinAnimaciones => MediaQuery.of(context).disableAnimations;
 
@@ -80,7 +100,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     final f = filas[fila];
     setState(() {
       _filaActual = fila;
-      _aviso = '${f.first.numeroOpcional} a ${f.last.numeroOpcional} · '
+      _aviso = '${_rango(f)} · '
           'Fila ${fila + 1} de ${filas.length} · Sigues en ${_seccion.descripcion}';
     });
     _ocultarAviso?.cancel();
@@ -88,6 +108,10 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       if (mounted) setState(() => _aviso = null);
     });
   }
+
+  static String _rango(List<InscripcionExamen> fila) => fila.length == 1
+      ? '${fila.first.numeroOpcional}'
+      : '${fila.first.numeroOpcional} a ${fila.last.numeroOpcional}';
 
   SeccionExamen? get _siguienteSeccion {
     final i = SeccionExamen.values.indexOf(_seccion);
@@ -103,8 +127,27 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final filas = _filas;
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, medidas) {
+          _ajustarPorFila(_alumnosQueCaben(medidas.maxWidth));
+          return _construir(
+            context,
+            angosto: medidas.maxWidth < 520,
+            unRenglon: medidas.maxWidth < 840,
+          );
+        },
+      );
+
+  Widget _construir(
+    BuildContext context, {
+    required bool angosto,
+    required bool unRenglon,
+  }) {
+    final filas = filasDeBloqueExamen(
+      widget.inscripciones,
+      widget.bloque,
+      porFila: _porFila,
+    );
     final bloque = widget.convocatoria.bloque(widget.bloque);
     final firmado = bloque?.firmado ?? false;
 
@@ -129,15 +172,22 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
         // Encabezado: bloque, fila y rango de números
         AnimatedSwitcher(
           duration: _sinAnimaciones ? Duration.zero : _duracion,
+          layoutBuilder: (actual, anteriores) => Stack(
+            alignment: Alignment.centerLeft,
+            children: <Widget>[...anteriores, ?actual],
+          ),
           child: Text(
-            'Bloque ${widget.bloque} · Fila ${filaActual + 1} de ${filas.length} · '
-            '${fila.first.numeroOpcional} a ${fila.last.numeroOpcional}',
+            'Bloque ${widget.bloque} · Fila ${filaActual + 1} de ${filas.length} · ${_rango(fila)}',
             key: ValueKey<int>(filaActual),
             style: TipografiaDoyang.subtituloSeccion(),
           ),
         ),
         const SizedBox(height: 8),
-        _SelectorSeccion(seccion: _seccion, alElegir: _cambiarSeccion),
+        _SelectorSeccion(
+          seccion: _seccion,
+          alElegir: _cambiarSeccion,
+          enUnRenglon: unRenglon,
+        ),
         const SizedBox(height: 8),
         Row(
           children: <Widget>[
@@ -145,15 +195,22 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
               child: Text(
                 firmado
                     ? 'Bloque firmado: las calificaciones ya no cambian.'
-                    : 'Desliza con el dedo para pasar a los siguientes 5. El S Pen solo escribe.',
+                    : filas.length == 1
+                    ? 'Toca un número para calificar.'
+                    : angosto
+                        ? 'Desliza para pasar al siguiente.'
+                        : 'Desliza con el dedo para pasar a los siguientes. El S Pen solo escribe.',
                 style: TipografiaDoyang.metadato(),
               ),
             ),
-            _Paginador(
-              actual: filaActual,
-              completas: <bool>[
-                for (final f in filas) filaCalificadaEnSeccion(f, _seccion),
-              ],
+            const SizedBox(width: DimensionesDoyang.espacioSm),
+            Flexible(
+              child: _Paginador(
+                actual: filaActual,
+                completas: <bool>[
+                  for (final f in filas) filaCalificadaEnSeccion(f, _seccion),
+                ],
+              ),
             ),
           ],
         ),
@@ -191,7 +248,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
-                          for (var i = 0; i < alumnosPorFilaExamen; i++)
+                          for (var i = 0; i < _porFila; i++)
                             Expanded(
                               child: i < alumnosFila.length
                                   ? Transform.translate(
@@ -202,6 +259,9 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(horizontal: 5),
                                         child: _TarjetaCalificacion(
+                                          key: ValueKey<String>(
+                                            '${alumnosFila[i].id}-${_seccion.clave}',
+                                          ),
                                           insc: alumnosFila[i],
                                           datos: widget.datosDe(alumnosFila[i]),
                                           seccion: _seccion,
@@ -236,29 +296,37 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
           ),
         const SizedBox(height: 10),
         // Botones para quien prefiera no deslizar
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: DimensionesDoyang.espacioSm,
+          runSpacing: DimensionesDoyang.espacioSm,
           children: <Widget>[
             OutlinedButton.icon(
               onPressed: filaActual == 0 ? null : () => _irAFila(filaActual - 1),
               icon: const Icon(Icons.chevron_left_rounded),
-              label: const Text('Fila anterior'),
+              label: Text(angosto ? 'Anterior' : 'Fila anterior'),
             ),
-            const Spacer(),
             if (!ultimaFila)
               FilledButton.icon(
+                key: const Key('examen-siguiente'),
                 onPressed: () => _irAFila(filaActual + 1),
                 icon: const Icon(Icons.chevron_right_rounded),
                 label: Text(
-                  'Fila ${filaActual + 2} · '
-                  '${filas[filaActual + 1].first.numeroOpcional} a '
-                  '${filas[filaActual + 1].last.numeroOpcional}',
+                  angosto
+                      ? 'Sigue ${_rango(filas[filaActual + 1])}'
+                      : 'Fila ${filaActual + 2} · ${_rango(filas[filaActual + 1])}',
                 ),
               )
             else if (siguiente != null)
               FilledButton.icon(
+                key: const Key('examen-siguiente'),
                 onPressed: () => _cambiarSeccion(siguiente),
                 icon: const Icon(Icons.chevron_right_rounded),
-                label: Text('${siguiente.descripcion} · desde la fila 1'),
+                label: Text(
+                  angosto
+                      ? siguiente.descripcion
+                      : '${siguiente.descripcion} · desde la fila 1',
+                ),
               ),
           ],
         ),
@@ -329,22 +397,34 @@ class _FisicaUnCuarto extends PageScrollPhysics {
 class _SelectorSeccion extends StatelessWidget {
   final SeccionExamen seccion;
   final ValueChanged<SeccionExamen> alElegir;
+  final bool enUnRenglon;
 
-  const _SelectorSeccion({required this.seccion, required this.alElegir});
+  const _SelectorSeccion({
+    required this.seccion,
+    required this.alElegir,
+    required this.enUnRenglon,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: <Widget>[
-        for (final s in SeccionExamen.values)
-          ChoiceChip(
-            label: Text('${s.nombre} · ${s.descripcion}'),
-            selected: s == seccion,
-            onSelected: (_) => alElegir(s),
+    final opciones = <Widget>[
+      for (final s in SeccionExamen.values)
+        ChoiceChip(
+          label: Text(
+            enUnRenglon ? s.descripcion : '${s.nombre} · ${s.descripcion}',
           ),
-      ],
+          selected: s == seccion,
+          onSelected: (_) => alElegir(s),
+        ),
+    ];
+    if (!enUnRenglon) {
+      return Wrap(spacing: 6, runSpacing: 6, children: opciones);
+    }
+    // En un celular, cinco opciones en varios renglones no dejan lugar a las
+    // tarjetas: van en uno solo que se desliza.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(spacing: 6, children: opciones),
     );
   }
 }
@@ -357,31 +437,50 @@ class _Paginador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        for (var i = 0; i < completas.length; i++)
-          Container(
-            margin: const EdgeInsets.only(left: 4),
-            width: i == actual ? 22 : 12,
-            height: 8,
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.all(Radius.circular(4)),
-              color: i == actual
-                  ? ColoresDoyang.azulChung
-                  : completas[i]
-                      ? ColoresDoyang.jadeAprobado
-                      : ColoresDoyang.ambarTatami,
+    final listas = completas.where((c) => c).length;
+    return Semantics(
+      label: 'Fila ${actual + 1} de ${completas.length}. '
+          '$listas de ${completas.length} filas ya calificadas en esta sección.',
+      excludeSemantics: true,
+      child: Wrap(
+        spacing: DimensionesDoyang.espacioXs,
+        runSpacing: DimensionesDoyang.espacioXs,
+        children: <Widget>[
+          for (var i = 0; i < completas.length; i++)
+            Container(
+              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              alignment: Alignment.center,
+              width: 24,
+              decoration: BoxDecoration(
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(DimensionesDoyang.espacioXs),
+                ),
+                color: completas[i]
+                    ? ColoresDoyang.fondoJadeSuave
+                    : ColoresDoyang.superficieTatami,
+                border: Border.all(
+                  color: i == actual
+                      ? ColoresDoyang.tintaCinturonNegro
+                      : ColoresDoyang.bordeFuerte,
+                  width: i == actual ? 2 : 1,
+                ),
+              ),
+              // Completa = palomita; si no, el número de fila. No depende del color.
+              child: completas[i]
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: ColoresDoyang.jadeAprobado,
+                    )
+                  : Text('${i + 1}', style: TipografiaDoyang.metadato()),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _TarjetaCalificacion extends StatelessWidget {
-  static const _valores = <double>[5, 6, 7, 8, 9, 10];
-
+class _TarjetaCalificacion extends StatefulWidget {
   final InscripcionExamen insc;
   final DatosAlumnoExamen datos;
   final SeccionExamen seccion;
@@ -390,6 +489,7 @@ class _TarjetaCalificacion extends StatelessWidget {
   final VoidCallback? alComentar;
 
   const _TarjetaCalificacion({
+    super.key,
     required this.insc,
     required this.datos,
     required this.seccion,
@@ -399,99 +499,241 @@ class _TarjetaCalificacion extends StatelessWidget {
   });
 
   @override
+  State<_TarjetaCalificacion> createState() => _TarjetaCalificacionState();
+}
+
+class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
+  /// Del 0 al 4 casi no se usan: se muestran solo cuando se piden.
+  bool _verBajas = false;
+
+  @override
   Widget build(BuildContext context) {
+    final insc = widget.insc;
+    final seccion = widget.seccion;
     final ev = insc.evaluacionOpcional;
     final valor = ev?.calificaciones[seccion];
-    final nota = ev?.notasPorSeccion[seccion];
-    final double actual = valor ?? -1;
-    final falta = actual < 0;
-    final double entero = falta ? -1 : actual.floorToDouble();
-    final medio = !falta && actual != entero;
+    final nota = ev?.notasPorSeccion[seccion] ?? '';
+    final general = ev?.observaciones ?? '';
+    final entero = valor?.floor();
+    final medio = valor != null && valor != valor.floorToDouble();
+    final verBajas = _verBajas || (valor != null && valor < 5);
+    final nombre = widget.datos.nombre;
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: ColoresDoyang.superficieTatami,
-        borderRadius: const BorderRadius.all(Radius.circular(DimensionesDoyang.radioBoton)),
-        border: Border.all(
-          color: falta ? ColoresDoyang.ambarTatami : ColoresDoyang.bordePiedra,
-          width: falta ? 2 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  '${insc.numeroOpcional ?? ''}',
-                  style: TipografiaDoyang.marcadorPrincipal(),
-                ),
-              ),
-              if (alComentar != null && !bloqueado)
-                IconButton(
-                  onPressed: alComentar,
-                  tooltip: 'Comentario',
-                  icon: const Icon(Icons.edit_note_rounded),
-                ),
-            ],
+    Widget boton(String texto, String accion, bool elegido, VoidCallback? alTocar) =>
+        _BotonNota(
+          texto: texto,
+          etiqueta: '$accion a $nombre en ${seccion.descripcion}',
+          elegido: elegido,
+          alTocar: widget.bloqueado ? null : alTocar,
+        );
+
+    return Semantics(
+      container: true,
+      label: '${insc.numeroOpcional ?? ''}, $nombre, ${widget.datos.grado.nombre}. '
+          '${valor == null ? 'Falta calificar' : 'Calificación ${_texto(valor)}'} '
+          'en ${seccion.descripcion}.',
+      child: Container(
+        padding: const EdgeInsets.all(DimensionesDoyang.espacioSm),
+        decoration: BoxDecoration(
+          color: ColoresDoyang.superficieTatami,
+          borderRadius:
+              const BorderRadius.all(Radius.circular(DimensionesDoyang.radioBoton)),
+          border: Border.all(
+            color: valor == null
+                ? ColoresDoyang.ambarTatami
+                : ColoresDoyang.bordePiedra,
+            width: valor == null ? 2 : 1,
           ),
-          // Si no cabe (letra grande o nota larga) se desplaza solo esta parte;
-          // el número y el estado de la calificación siempre quedan a la vista.
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(
-                    datos.nombre,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TipografiaDoyang.celda(peso: FontWeight.w700),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        '${insc.numeroOpcional ?? ''}',
+                        style: TipografiaDoyang.marcadorPrincipal(),
+                      ),
+                    ),
                   ),
-                  Text(datos.grado.nombre, style: TipografiaDoyang.metadato()),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: <Widget>[
-                      for (final v in _valores)
-                        ChoiceChip(
-                          label: Text(v.toStringAsFixed(0)),
-                          selected: entero == v,
-                          onSelected: bloqueado ? null : (_) => alCalificar(v),
+                ),
+                if (widget.alComentar != null && !widget.bloqueado)
+                  IconButton(
+                    onPressed: widget.alComentar,
+                    tooltip: 'Comentario para $nombre',
+                    icon: const Icon(Icons.edit_note_rounded),
+                  ),
+              ],
+            ),
+            // Si no cabe (letra grande o nota larga) se desplaza solo esta parte;
+            // el número y el estado de la calificación siempre quedan a la vista.
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    ExcludeSemantics(
+                      child: Text(
+                        nombre,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(height: DimensionesDoyang.espacioXs),
+                    ExcludeSemantics(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: BeltWidget(
+                          grado: widget.datos.grado,
+                          minimalista: true,
                         ),
-                      ChoiceChip(
-                        label: const Text('+½'),
-                        tooltip: 'Sumar medio punto',
-                        selected: medio,
-                        onSelected: bloqueado || falta || entero >= 10
-                            ? null
-                            : (_) => alCalificar(medio ? entero : entero + 0.5),
+                      ),
+                    ),
+                    const SizedBox(height: DimensionesDoyang.espacioSm),
+                    Wrap(
+                      spacing: DimensionesDoyang.espacioXs,
+                      runSpacing: DimensionesDoyang.espacioXs,
+                      children: <Widget>[
+                        if (!verBajas)
+                          boton(
+                            '0–4',
+                            'Ver calificaciones de 0 a 4 para calificar',
+                            false,
+                            () => setState(() => _verBajas = true),
+                          ),
+                        for (var v = verBajas ? 0 : 5; v <= 10; v++)
+                          boton(
+                            '$v',
+                            'Poner $v',
+                            entero == v,
+                            () => widget.alCalificar(v.toDouble()),
+                          ),
+                        boton(
+                          '+½',
+                          medio ? 'Quitar medio punto' : 'Sumar medio punto',
+                          medio,
+                          valor == null || valor >= 10
+                              ? null
+                              : () => widget.alCalificar(
+                                    medio
+                                        ? valor.floorToDouble()
+                                        : valor + 0.5,
+                                  ),
+                        ),
+                      ],
+                    ),
+                    if (nota.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: DimensionesDoyang.espacioXs),
+                      Text(
+                        nota,
+                        style: TipografiaDoyang.celda(
+                          color: ColoresDoyang.tintaGrafito,
+                        ),
                       ),
                     ],
-                  ),
-                  if (nota != null && nota.isNotEmpty)
-                    Text(
-                      nota,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TipografiaDoyang.metadato(),
-                    ),
-                ],
+                    if (general.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: DimensionesDoyang.espacioXs),
+                      Text(
+                        'General: $general',
+                        style: TipografiaDoyang.metadato(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: DimensionesDoyang.espacioXs),
+            ExcludeSemantics(
+              child: Text(
+                valor == null ? 'Falta calificar' : 'Calificado: ${_texto(valor)}',
+                style: TipografiaDoyang.celda(
+                  color: valor == null
+                      ? ColoresDoyang.ambarTatami
+                      : ColoresDoyang.jadeAprobado,
+                  peso: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _texto(double v) => v.toStringAsFixed(1);
+}
+
+/// Un número que se toca para calificar: 48 dp, y el elegido se llena de color
+/// con el número en blanco, para distinguirlo de lejos.
+class _BotonNota extends StatelessWidget {
+  final String texto;
+  final String etiqueta;
+  final bool elegido;
+  final VoidCallback? alTocar;
+
+  const _BotonNota({
+    required this.texto,
+    required this.etiqueta,
+    required this.elegido,
+    required this.alTocar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const forma = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(DimensionesDoyang.radioInterno)),
+    );
+    return Semantics(
+      button: true,
+      selected: elegido,
+      enabled: alTocar != null,
+      label: etiqueta,
+      excludeSemantics: true,
+      onTap: alTocar,
+      child: Material(
+        color: elegido
+            ? ColoresDoyang.tintaCinturonNegro
+            : alTocar == null
+                ? ColoresDoyang.superficieAlterna
+                : ColoresDoyang.papelDobok,
+        shape: forma.copyWith(
+          side: BorderSide(
+            color: elegido
+                ? ColoresDoyang.tintaCinturonNegro
+                : ColoresDoyang.bordeFuerte,
+          ),
+        ),
+        child: InkWell(
+          customBorder: forma,
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: DimensionesDoyang.objetivoTactilMinimo,
+              minHeight: DimensionesDoyang.objetivoTactilMinimo,
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                texto,
+                style: TipografiaDoyang.cuerpo(
+                  color: elegido
+                      ? ColoresDoyang.superficieTatami
+                      : alTocar == null
+                          ? ColoresDoyang.tintaGrafito
+                          : ColoresDoyang.tintaPrincipal,
+                  peso: FontWeight.w700,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            falta ? 'Falta calificar' : 'Calificado: ${actual.toStringAsFixed(1)}',
-            style: TipografiaDoyang.metadato(
-              color: falta ? ColoresDoyang.ambarTatami : ColoresDoyang.jadeAprobado,
-              peso: FontWeight.w700,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

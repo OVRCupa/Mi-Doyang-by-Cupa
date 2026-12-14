@@ -386,3 +386,57 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
   ```text
   Verificado sin desbordes ni infracciones de tokens fuera de app/lib/theme/ en 360x640 @ 130% y 1024x720 @ 130%.
   ```
+
+---
+
+### BUG-020 · [RESUELTO] · [Severidad: Crítica] · Una computadora nueva borraba los datos del servidor
+- Qué pasaba: subía los datos de ejemplo encima de los reales.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart` (grupo "Sincronizar sin perder datos")
+
+---
+
+### BUG-021 · [RESUELTO] · [Severidad: Crítica] · La app instalada no guardaba en disco
+- Qué pasaba: al cerrarla se perdía todo.
+- Prueba que lo demuestra: `escritorio/prueba/escritorio.test.mjs` y comprobado cerrando y abriendo la app
+
+---
+
+### BUG-022 · [RESUELTO] · [Severidad: Crítica] · Clave y contraseñas públicas en el servidor
+- Qué pasaba: cualquiera en el Wi-Fi podía entrar con las cuentas de demostración.
+- Prueba que lo demuestra: `backend/test/seguridad.test.ts`
+
+---
+
+### BUG-023 · [RESUELTO] · [Severidad: Alta] · Un cambio rechazado atoraba todos los demás
+- Qué pasaba: la tablet y la computadora repetían el mismo lote sin avanzar.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart` y `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-024 · [RESUELTO] · [Severidad: Alta] · QR quemado si se cortaba la respuesta
+- Qué pasaba: la tablet ya no podía entrar y había que generar otro.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart`
+
+---
+
+### BUG-025 · [RESUELTO] · [Severidad: Alta] · Quien pagaba su examen después de la firma no subía de grado
+- Qué pasaba: el ascenso solo se revisaba al firmar.
+- Prueba que lo demuestra: `core/test/sincronizacion_test.dart`
+
+---
+
+### BUG-026 · [RESUELTO] · [Severidad: Alta] · No había pantalla para bloques, números ni fecha del examen
+- Qué pasaba: sin eso el sinodal no tenía a quién calificar ni salía el QR.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart` ("recepción arma el bloque…")
+
+---
+
+### BUG-027 · [RESUELTO] · [Severidad: Alta] · La hoja del sinodal no cabía en el celular
+- Qué pasaba: botones menores a 48 dp y desbordes con letra grande.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart` ("no se desborda en…")
+
+---
+
+### BUG-028 · [RESUELTO] · [Severidad: Media] · "Subir cola" seguía encendido después de subir
+- Qué pasaba: la sincronización automática no refrescaba la pantalla.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`

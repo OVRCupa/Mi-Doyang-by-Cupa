@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -8,29 +9,42 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import '../servicios/cliente_red_doyang.dart';
 import '../servicios/servicio_tickets_y_sync.dart';
 import 'almacen_doyang.dart';
+import 'conexion_servidor.dart';
+
+export 'conexion_servidor.dart';
 
 final almacenDoyangProvider = Provider<AlmacenDoyang>(
   (ref) => AlmacenArchivoDoyang(),
-);
-
-final configBackendDoyangProvider = Provider<ConfigBackendDoyang>(
-  (ref) => ConfigBackendDoyang.desdeEntorno(),
 );
 
 final clienteRedDoyangProvider = Provider<ClienteRedDoyang>(
   (ref) => const ClienteRedDoyang(),
 );
 
-/// La computadora de recepción (Windows) sincroniza sola cada 30 segundos
-/// cuando se compiló con la dirección del servidor (`--dart-define
-/// MI_DOYANG_API_URL=...`). Así le llegan las calificaciones del sinodal sin
-/// apretar nada. Celulares y tablets nunca suben el estado de la academia.
+/// La computadora de recepción sincroniza sola cada 30 segundos: así le llegan
+/// las calificaciones del sinodal sin apretar nada. Celulares y tablets nunca
+/// suben el estado de la academia. Las pruebas lo apagan.
 final sincronizacionAutomaticaProvider = Provider<bool>(
-  (ref) =>
-      const bool.hasEnvironment('MI_DOYANG_API_URL') &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.windows,
+  (ref) => kIsWeb
+      ? ref.watch(puenteLocalProvider) != null
+      : defaultTargetPlatform == TargetPlatform.windows,
 );
+
+/// Esta computadora y el servidor tienen datos distintos y hay que decidir con
+/// cuáles quedarse. Mientras tanto no se sube nada.
+class ChoqueDeDatos {
+  final String identidadServidor;
+  final Map<String, dynamic> estadoServidor;
+  final int alumnosServidor;
+  final int alumnosAqui;
+
+  const ChoqueDeDatos({
+    required this.identidadServidor,
+    required this.estadoServidor,
+    required this.alumnosServidor,
+    required this.alumnosAqui,
+  });
+}
 
 /// En la app real siempre arranca en la Pantalla de Inicio amigable.
 /// Las pruebas que evalúan directamente una vista pueden sobreescribirlo a `false`.
@@ -68,6 +82,7 @@ class EstadoAppDoyang {
   final String? avisoExito;
   final String? avisoError;
   final String? textoExportadoReciente;
+  final ChoqueDeDatos? choqueDeDatos;
   final int revision;
 
   const EstadoAppDoyang({
@@ -88,6 +103,7 @@ class EstadoAppDoyang {
     this.avisoExito,
     this.avisoError,
     this.textoExportadoReciente,
+    this.choqueDeDatos,
     this.revision = 0,
   });
 
@@ -175,6 +191,8 @@ class EstadoAppDoyang {
     bool limpiarAvisoError = false,
     String? textoExportadoReciente,
     bool limpiarTextoExportado = false,
+    ChoqueDeDatos? choqueDeDatos,
+    bool limpiarChoque = false,
   }) {
     return EstadoAppDoyang(
       motor: motor ?? this.motor,
@@ -201,17 +219,29 @@ class EstadoAppDoyang {
       textoExportadoReciente: limpiarTextoExportado
           ? null
           : (textoExportadoReciente ?? this.textoExportadoReciente),
+      choqueDeDatos:
+          limpiarChoque ? null : (choqueDeDatos ?? this.choqueDeDatos),
       revision: revision + 1,
     );
   }
 }
 
 class ControladorDoyang extends Notifier<EstadoAppDoyang> {
+  late Future<void> _cargado;
+  Future<void>? _sincronizacionEnCurso;
+
+  /// Conexión con la que la vuelta automática no insiste: el servidor rechazó
+  /// la contraseña (insistir bloquea la cuenta) o falta decidir un choque.
+  ConfigBackendDoyang? _automaticaEnPausa;
+
+  /// Termina cuando ya se abrió lo guardado en esta computadora.
+  Future<void> get cargado => _cargado;
+
   @override
   EstadoAppDoyang build() {
     final motor = MotorDoyang.demo();
     final iniciarEnInicio = ref.watch(iniciarEnPantallaInicioProvider);
-    unawaited(cargarDesdeAlmacen());
+    _cargado = Future<void>.microtask(cargarDesdeAlmacen);
     if (ref.watch(sincronizacionAutomaticaProvider)) {
       final reloj = Timer.periodic(
         const Duration(seconds: 30),
@@ -237,34 +267,51 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   Future<void> cargarDesdeAlmacen() async {
     final almacen = ref.read(almacenDoyangProvider);
-    final json = await almacen.leer();
-    if (json == null) return;
+    const aviso = 'El archivo de datos de esta computadora estaba dañado. Se guardó '
+        'una copia y, si hay servidor, los datos se traen de ahí.';
+    final Map<String, dynamic>? json;
     try {
-      final motorRestaurado = MotorDoyang.fromJson(json);
-      final tutoresActivos =
-          motorRestaurado.tutores.where((t) => !t.bloqueadoArco).toList();
-      final primerTutor = tutoresActivos.isNotEmpty
-          ? tutoresActivos.first.id
-          : (motorRestaurado.tutores.isNotEmpty
-              ? motorRestaurado.tutores.first.id
-              : 'tutor-laura');
-      final hijosPrimerTutor = motorRestaurado.hijosDeTutor(
-        primerTutor,
-        incluirBloqueados: false,
-      );
-      final primerHijo = hijosPrimerTutor.isNotEmpty
-          ? hijosPrimerTutor.first.id
-          : (motorRestaurado.alumnosActivos.isNotEmpty
-              ? motorRestaurado.alumnosActivos.first.id
-              : 'alumno-mateo');
-      state = state.copyWith(
-        motor: motorRestaurado,
-        tutorSeleccionadoId: primerTutor,
-        hijoSeleccionadoId: primerHijo,
-      );
-    } on Object {
-      // Si el archivo previo está corrupto, se mantiene el estado semilla limpio.
+      json = await almacen.leer();
+    } on ArchivoDanadoException {
+      if (ref.mounted) state = state.copyWith(avisoError: aviso);
+      return;
+    } on Object catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(
+          avisoError: 'No se pudo abrir lo guardado: ${mensajeDeError(e)}',
+        );
+      }
+      return;
     }
+    if (json == null || !ref.mounted) return;
+    final MotorDoyang motor;
+    try {
+      motor = MotorDoyang.fromJson(json);
+    } on Object {
+      // Se entiende como JSON pero no como academia: se aparta, no se pisa.
+      await almacen.apartarCopia();
+      if (ref.mounted) state = state.copyWith(avisoError: aviso);
+      return;
+    }
+    _ponerMotor(motor);
+  }
+
+  /// Cambia todo el estado por [motor] y deja seleccionada a su primera familia.
+  void _ponerMotor(MotorDoyang motor) {
+    final tutores = motor.tutores.where((t) => !t.bloqueadoArco).toList();
+    final tutorId = tutores.isNotEmpty
+        ? tutores.first.id
+        : (motor.tutores.isNotEmpty ? motor.tutores.first.id : 'tutor-laura');
+    final hijos = motor.hijosDeTutor(tutorId, incluirBloqueados: false);
+    state = state.copyWith(
+      motor: motor,
+      tutorSeleccionadoId: tutorId,
+      hijoSeleccionadoId: hijos.isNotEmpty
+          ? hijos.first.id
+          : (motor.alumnosActivos.isNotEmpty
+              ? motor.alumnosActivos.first.id
+              : 'alumno-mateo'),
+    );
   }
 
   void _persistir({
@@ -285,12 +332,19 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       limpiarAvisoError: error == null,
       textoExportadoReciente: textoExportado,
     );
-    unawaited(
-      ref
-          .read(almacenDoyangProvider)
-          .guardar(state.motor.toJson())
-          .catchError((Object _) {}),
-    );
+    unawaited(_guardarEnDisco());
+  }
+
+  Future<void> _guardarEnDisco() async {
+    try {
+      await ref.read(almacenDoyangProvider).guardar(state.motor.toJson());
+    } on Object catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        avisoError: 'No se pudo guardar en esta computadora '
+            '(${mensajeDeError(e)}). No la apagues y revisa el espacio en disco.',
+      );
+    }
   }
 
   void limpiarAvisos() {
@@ -405,7 +459,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       _persistir(exito: 'Color institucional actualizado.');
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
     }
   }
 
@@ -479,7 +533,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(exito: 'Configuración del dojang actualizada con éxito.');
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -490,7 +544,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(exito: 'Grado ${grado.codigo} (${grado.nombre}) guardado.');
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -606,7 +660,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -629,7 +683,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -648,7 +702,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             : 'Se generaron ${generados.length} cargo(s) de mensualidad con descuento familiar.',
       );
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
     }
   }
 
@@ -673,14 +727,16 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         metodoPago: metodoPago,
         referenciaPagoOpcional: referenciaPagoOpcional,
       );
+      final subio = _fraseDePromociones();
       _persistir(
         exito:
-            'Ticket ${ticket.folio} emitido por ${formatearMxn(ticket.totalPagadoCentavos)}.',
+            'Ticket ${ticket.folio} emitido por ${formatearMxn(ticket.totalPagadoCentavos)}.'
+            '${subio == null ? '' : ' $subio'}',
         ticketId: ticket.id,
       );
       return ticket;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return null;
     }
   }
@@ -723,7 +779,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -732,42 +788,101 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     unawaited(sincronizarConServidorDoyang());
   }
 
+  /// Guarda con qué servidor hablar y prueba de una vez. Regresa qué está mal,
+  /// o `null` si quedó conectada.
+  Future<String?> conectarConServidor({
+    required String direccion,
+    required String correo,
+    required String password,
+  }) async {
+    final mal = ref.read(conexionServidorProvider.notifier).conectar(
+          direccion: direccion,
+          correo: correo,
+          password: password,
+        );
+    if (mal != null) return mal;
+    _automaticaEnPausa = null;
+    final falla = await _probarConexion();
+    if (falla == null) unawaited(sincronizarConServidorDoyang());
+    return falla;
+  }
+
+  Future<String?> _probarConexion() async {
+    try {
+      await ref
+          .read(clienteRedDoyangProvider)
+          .iniciarSesionComputadora(ref.read(conexionServidorProvider));
+      return null;
+    } on Object catch (e) {
+      return mensajeDeError(e);
+    }
+  }
+
   /// BUG-008: Candado anti-reentrada `sincronizando` y separación real entre éxito y rechazo HTTP.
   ///
   /// Ida y vuelta con el servidor de la academia:
-  /// 1. sube lo que hizo esta computadora y su estado completo;
-  /// 2. trae lo que mandaron tablets y celulares (calificaciones y firmas del
+  /// 1. revisa que sea el mismo servidor de siempre (o uno sin datos);
+  /// 2. sube lo que hizo esta computadora y su estado completo;
+  /// 3. trae lo que mandaron tablets y celulares (calificaciones y firmas del
   ///    sinodal, asistencias) y lo aplica;
-  /// 3. si llegó algo, vuelve a subir el estado para que todos lo vean.
+  /// 4. si llegó algo, vuelve a subir el estado para que todos lo vean.
   ///
   /// [silencioso]: la vuelta automática de cada 30 segundos solo avisa cuando
   /// llega algo o cuando el servidor rechaza algo, no cada vez.
   Future<void> sincronizarConServidorDoyang({bool silencioso = false}) async {
     if (state.sincronizando) return;
-    final config = ref.read(configBackendDoyangProvider);
-    final motor = state.motor;
-    final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).length;
+    if (!silencioso) state = state.copyWith(sincronizando: true);
+    if (_sincronizacionEnCurso != null) {
+      await _sincronizacionEnCurso;
+      if (!ref.mounted) return;
+      if (silencioso) return;
+    }
+    final tarea = _sincronizar(silencioso);
+    _sincronizacionEnCurso = tarea;
+    try {
+      await tarea;
+    } finally {
+      if (identical(_sincronizacionEnCurso, tarea)) _sincronizacionEnCurso = null;
+      if (ref.mounted && !silencioso) state = state.copyWith(sincronizando: false);
+    }
+  }
+
+  Future<void> _sincronizar(bool silencioso) async {
+    await _cargado;
+    if (!ref.mounted) return;
+    await ref.read(conexionServidorProvider.notifier).lista;
+    if (!ref.mounted) return;
+    final config = ref.read(conexionServidorProvider);
     if (!config.estaConfigurado) {
       if (!silencioso) {
         _persistir(
-          exito: 'Modo local offline: $pendientes operación(es) resguardadas en disco.',
+          error: 'Esta computadora no está conectada a un servidor. Todo se guarda '
+              'aquí; para usar tablets toca "Conectar servidor".',
         );
       }
       return;
     }
-    state = state.copyWith(sincronizando: true);
+    if (silencioso &&
+        (identical(config, _automaticaEnPausa) || state.choqueDeDatos != null)) {
+      return;
+    }
     final cliente = ref.read(clienteRedDoyangProvider);
+    final pendientes =
+        state.motor.colaOutbox.where((e) => !e.sincronizado).length;
+    var resultado = const ResultadoCambiosRemotos(
+      aplicados: 0,
+      omitidos: <CambioOmitido>[],
+      firmas: <ResultadoFirmaBloque>[],
+      ultimaSecuencia: 0,
+    );
+    final rechazos = <RechazoEnvio>[];
+    String? falla;
     try {
       final token = await cliente.iniciarSesionComputadora(config);
-      await cliente.subirEstado(config, token, motor);
-
-      var aplicados = 0;
-      var promovidos = 0;
-      final omitidos = <CambioOmitido>[];
-      var hayMas = true;
-      var vueltas = 0;
-      while (hayMas && vueltas < 20) {
-        vueltas++;
+      if (!await _mismoServidor(cliente, config, token)) return;
+      final motor = state.motor;
+      rechazos.addAll(await cliente.subirEstado(config, token, motor));
+      for (var vuelta = 0; vuelta < 100; vuelta++) {
         final paquete = await cliente.traerCambios(
           config,
           token,
@@ -775,53 +890,179 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         );
         if (paquete.cambios.isEmpty) break;
         final r = motor.aplicarCambiosRemotos(paquete.cambios);
-        aplicados += r.aplicados;
-        promovidos += r.promovidos;
-        omitidos.addAll(r.omitidos);
-        hayMas = paquete.hayMas;
-      }
-      if (aplicados > 0 || omitidos.isNotEmpty) {
-        await cliente.subirEstado(config, token, motor);
-      }
-      state = state.copyWith(sincronizando: false);
-
-      final resumen = ResultadoCambiosRemotos(
-        aplicados: aplicados,
-        omitidos: omitidos,
-        firmas: const <ResultadoFirmaBloque>[],
-        ultimaSecuencia: motor.ultimaSecuenciaCambiosRemotos,
-      ).resumen;
-      final frasePromovidos = promovidos == 0
-          ? ''
-          : promovidos == 1
-              ? ' 1 alumno subió de grado.'
-              : ' $promovidos alumnos subieron de grado.';
-      if (resumen != null) {
-        if (omitidos.isNotEmpty) {
-          _persistir(error: '$resumen$frasePromovidos');
-        } else {
-          _persistir(exito: '$resumen$frasePromovidos');
-        }
-      } else if (!silencioso) {
-        _persistir(
-          exito: pendientes == 0
-              ? 'Todo está al día con el servidor de la academia.'
-              : 'Sincronizado con el servidor: $pendientes operación(es) enviadas.',
+        resultado = ResultadoCambiosRemotos(
+          aplicados: resultado.aplicados + r.aplicados,
+          omitidos: <CambioOmitido>[...resultado.omitidos, ...r.omitidos],
+          firmas: <ResultadoFirmaBloque>[...resultado.firmas, ...r.firmas],
+          ultimaSecuencia: r.ultimaSecuencia,
         );
+        if (!paquete.hayMas) break;
+      }
+      if (resultado.resumen != null) {
+        rechazos.addAll(await cliente.subirEstado(config, token, motor));
       }
     } on ErrorRedDoyang catch (e) {
-      state = state.copyWith(sincronizando: false);
-      if (silencioso && e.sinConexion) return;
-      _persistir(
-        error: e.sinConexion
-            ? 'Servidor fuera de línea: $pendientes operación(es) seguras en disco local.'
-            : '${e.mensaje} La cola local sigue protegida.',
-      );
+      // Lo que ya se aplicó se avisa abajo aunque lo último haya fallado.
+      if (e.estado == 401) _automaticaEnPausa = config;
+      if (!(silencioso && e.sinConexion)) {
+        falla = e.sinConexion ? 'Sin conexión con el servidor.' : e.mensaje;
+      }
     } on Object catch (e) {
-      state = state.copyWith(sincronizando: false);
-      if (silencioso) return;
-      _persistir(error: 'Error al sincronizar la cola: $e');
+      falla = 'No se pudo sincronizar: ${mensajeDeError(e)}';
     }
+    if (!ref.mounted) return;
+
+    final partes = <String>[
+      ?resultado.resumen,
+      ?_fraseDePromociones(),
+      if (rechazos.isNotEmpty)
+        rechazos.length == 1
+            ? 'El servidor no aceptó 1 operación: ${rechazos.first.motivo}.'
+            : 'El servidor no aceptó ${rechazos.length} operaciones '
+                '(la primera: ${rechazos.first.motivo}).',
+      if (falla != null) '$falla Todo sigue guardado en esta computadora.',
+    ];
+    final atencion =
+        falla != null || rechazos.isNotEmpty || resultado.necesitaAtencion;
+    if (partes.isNotEmpty) {
+      final texto = partes.join(' ');
+      _persistir(exito: atencion ? null : texto, error: atencion ? texto : null);
+    } else if (!silencioso) {
+      _persistir(
+        exito: pendientes == 0
+            ? 'Todo está al día con el servidor de la academia.'
+            : 'Sincronizado con el servidor: $pendientes operación(es) enviadas.',
+      );
+    } else {
+      // Sin nada que avisar no se tocan los mensajes que haya en pantalla.
+      await _guardarEnDisco();
+      // Para que la pantalla deje de decir que falta subir lo que ya subió.
+      if (ref.mounted && pendientes > 0) state = state.copyWith();
+    }
+  }
+
+  /// Quién subió solo al pagar o al completarse su calificación.
+  String? _fraseDePromociones() {
+    final subieron = state.motor.tomarPromocionesRecientes();
+    if (subieron.isEmpty) return null;
+    final nombres = subieron
+        .map((i) => state.motor.obtenerAlumnoPorId(i.alumnoId).nombreCompleto)
+        .join(', ');
+    return subieron.length == 1
+        ? '$nombres subió de grado.'
+        : 'Subieron de grado: $nombres.';
+  }
+
+  /// Evita el peor error posible: que una computadora recién instalada (o con
+  /// otros datos) borre lo que ya tiene el servidor de la academia.
+  ///
+  /// `false` = no seguir: hay que decidir en pantalla con qué datos quedarse.
+  Future<bool> _mismoServidor(
+    ClienteRedDoyang cliente,
+    ConfigBackendDoyang config,
+    String token,
+  ) async {
+    final motor = state.motor;
+    final paquete = await cliente.traerCambios(
+      config,
+      token,
+      desde: motor.ultimaSecuenciaCambiosRemotos,
+    );
+    final identidad = paquete.identidadServidor;
+    if (identidad.isNotEmpty && identidad == motor.identidadServidorOpcional) {
+      return true;
+    }
+    final remoto = await cliente.traerEstado(config, token, motor.academia.id);
+    if (!ref.mounted) return false;
+    if (remoto == null || _yaContiene(motor, remoto)) {
+      motor.ligarAServidor(identidad);
+      return true;
+    }
+    if (_sinEstrenar(motor)) {
+      await _adoptar(remoto, identidad);
+      if (!ref.mounted) return false;
+      _persistir(
+        exito: 'Se trajeron los datos de la academia desde el servidor.',
+      );
+      return true;
+    }
+    state = state.copyWith(
+      choqueDeDatos: ChoqueDeDatos(
+        identidadServidor: identidad,
+        estadoServidor: remoto,
+        alumnosServidor: MotorDoyang.fromJson(remoto).alumnosActivos.length,
+        alumnosAqui: motor.alumnosActivos.length,
+      ),
+    );
+    return false;
+  }
+
+  /// Nadie ha registrado nada: son los datos de ejemplo tal como vienen.
+  static bool _sinEstrenar(MotorDoyang motor) =>
+      jsonEncode(motor.toJson()) == jsonEncode(MotorDoyang.demo().toJson());
+
+  /// Todo lo que tiene el servidor también está aquí, así que subir no borra
+  /// nada. Es el caso de quien ya lo usaba con una versión anterior.
+  static bool _yaContiene(MotorDoyang motor, Map<String, dynamic> remoto) {
+    // Los datos de ejemplo nunca ganan sobre lo que ya tenga el servidor.
+    if (_sinEstrenar(motor)) return false;
+    final local = motor.toJson();
+    Set<String> ids(Map<String, dynamic> j, String campo) => <String>{
+          if (j[campo] case final List<dynamic> lista)
+            for (final x in lista.whereType<Map<dynamic, dynamic>>())
+              '${x['id']}',
+        };
+    return <String>{...local.keys, ...remoto.keys}
+        .difference(<String>{'colaOutbox', 'cambiosOmitidos'})
+        .every((c) => ids(local, c).containsAll(ids(remoto, c)));
+  }
+
+  Future<void> _adoptar(Map<String, dynamic> remoto, String identidad) async {
+    final motor = MotorDoyang.fromJson(remoto)
+      ..marcarOutboxSincronizado()
+      ..ligarAServidor(identidad);
+    await ref.read(almacenDoyangProvider).apartarCopia();
+    if (!ref.mounted) return;
+    _ponerMotor(motor);
+    await _guardarEnDisco();
+  }
+
+  /// Respuesta de recepción al choque de datos. Lo que se descarta queda en una
+  /// copia en esta computadora.
+  Future<void> resolverChoque({required bool usarLosDelServidor}) async {
+    final choque = state.choqueDeDatos;
+    if (choque == null) return;
+    try {
+      if (usarLosDelServidor) {
+        await _adoptar(choque.estadoServidor, choque.identidadServidor);
+      } else {
+        // Se guarda lo del servidor un momento para apartarlo como copia.
+        final almacen = ref.read(almacenDoyangProvider);
+        await almacen.guardar(choque.estadoServidor);
+        await almacen.apartarCopia();
+        state.motor.ligarAServidor(choque.identidadServidor);
+        await _guardarEnDisco();
+      }
+    } on Object catch (e) {
+      await _guardarEnDisco();
+      if (ref.mounted) _persistir(error: 'No se pudo: ${mensajeDeError(e)}');
+      return;
+    }
+    if (!ref.mounted) return;
+    _automaticaEnPausa = null;
+    state = state.copyWith(limpiarChoque: true);
+    await sincronizarConServidorDoyang();
+  }
+
+  /// Cierra la pregunta sin decidir: no se sube nada hasta que alguien toque
+  /// Sincronizar.
+  void posponerChoque() {
+    _automaticaEnPausa = ref.read(conexionServidorProvider);
+    state = state.copyWith(limpiarChoque: true);
+    _persistir(
+      error: 'Esta computadora y el servidor tienen datos distintos. No se envía '
+          'nada hasta que elijas con cuáles seguir: toca Sincronizar.',
+    );
   }
 
   /// QR para la tablet del sinodal. Primero sube el estado, para que el
@@ -830,24 +1071,44 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String convocatoriaId,
     required String nombreSinodal,
   }) async {
-    final config = ref.read(configBackendDoyangProvider);
+    if (nombreSinodal.trim().isEmpty) {
+      throw const ErrorRedDoyang('Escribe el nombre del sinodal: con él firma.');
+    }
+    await _cargado;
+    await ref.read(conexionServidorProvider.notifier).lista;
+    // No se cruza con la vuelta automática.
+    await _sincronizacionEnCurso;
+    final config = ref.read(conexionServidorProvider);
     if (!config.estaConfigurado) {
       throw const ErrorRedDoyang(
-        'Esta computadora no tiene la dirección del servidor de la academia.',
+        'Primero conecta esta computadora con el servidor de la academia: '
+        'botón "Conectar servidor".',
       );
     }
     final cliente = ref.read(clienteRedDoyangProvider);
     final token = await cliente.iniciarSesionComputadora(config);
+    if (!await _mismoServidor(cliente, config, token)) {
+      throw const ErrorRedDoyang(
+        'Esta computadora y el servidor tienen datos distintos. Elige primero con '
+        'cuáles seguir.',
+      );
+    }
     await cliente.subirEstado(config, token, state.motor);
+    state = state.copyWith();
     final qr = await cliente.pedirQrSinodal(
       config,
       token,
       convocatoriaId: convocatoriaId,
-      nombreSinodal: nombreSinodal,
+      nombreSinodal: nombreSinodal.trim(),
     );
-    _persistir();
+    await _guardarEnDisco();
     return qr;
   }
+
+  /// Abre el servidor de esta computadora a las tablets del Wi-Fi.
+  Future<List<String>> permitirTablets() async =>
+      await ref.read(puenteLocalProvider)?.permitirTablets() ??
+      const <String>[];
 
   bool registrarNuevoGasto({
     required String concepto,
@@ -872,7 +1133,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -897,7 +1158,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -925,7 +1186,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return insc;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return null;
     }
   }
@@ -954,6 +1215,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         observaciones: observaciones,
         evaluadoEnIso: _ahoraIso(),
       );
+      final gradoAntes =
+          state.motor.obtenerAlumnoPorId(insc0.alumnoId).gradoActualId;
       final insc = state.motor.registrarEvaluacionExamen(
         inscripcionExamenId: inscripcionExamenId,
         evaluacion: evaluacion,
@@ -962,18 +1225,41 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       final alumno = state.motor.obtenerAlumnoPorId(insc.alumnoId);
       final gradoNuevo = state.motor.obtenerGradoPorId(alumno.gradoActualId);
       _persistir(
-        exito: evaluacion.aprobado
+        exito: alumno.gradoActualId != gradoAntes
             ? '¡Examen aprobado! ${alumno.nombreCompleto} ascendió a ${gradoNuevo.codigo} (${gradoNuevo.nombre}).'
-            : 'Evaluación de examen registrada para ${alumno.nombreCompleto}.',
+            : evaluacion.aprobado
+                ? '${alumno.nombreCompleto} aprobó. Sube de grado cuando pague su examen y se firme su bloque.'
+                : 'Evaluación de examen registrada para ${alumno.nombreCompleto}.',
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
 
   // ── Día del examen ────────────────────────────────────────────────────────
+
+  /// Regresa qué hay que corregir, o `null` si se guardó.
+  String? cambiarDatosExamen({
+    required String convocatoriaId,
+    required String titulo,
+    required String fechaIso,
+    required String sinodal,
+  }) {
+    try {
+      state.motor.cambiarDatosExamen(
+        convocatoriaId: convocatoriaId,
+        titulo: titulo,
+        fechaIso: fechaIso,
+        sinodal: sinodal,
+      );
+      _persistir(exito: 'Datos del examen guardados.');
+      return null;
+    } on Object catch (e) {
+      return mensajeDeError(e);
+    }
+  }
 
   bool organizarBloquesExamen({
     required String convocatoriaId,
@@ -989,7 +1275,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(exito: 'Bloques del examen guardados.');
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1008,7 +1294,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(exito: 'Bloque $bloque numerado.');
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1019,7 +1305,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(exito: 'Números fijos. Ya puedes imprimir las pegatinas.');
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1033,7 +1319,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir();
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1056,7 +1342,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir();
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1064,19 +1350,21 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   bool comentarExamen({
     required String inscripcionExamenId,
     String? observaciones,
+    SeccionExamen? seccion,
     String? trazosSPenJson,
   }) {
     try {
       state.motor.comentarExamen(
         inscripcionExamenId: inscripcionExamenId,
         observaciones: observaciones,
+        seccion: seccion,
         trazosSPenJson: trazosSPenJson,
         evaluadoEnIso: _ahoraIso(),
       );
       _persistir();
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1091,7 +1379,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir();
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1110,11 +1398,12 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       _persistir(
         exito: 'Bloque $bloque firmado: ${r.promovidos.length} suben de grado'
-            '${r.pendientesDePago.isEmpty ? '' : ', ${r.pendientesDePago.length} esperan su pago'}.',
+            '${r.pendientesDePago.isEmpty ? '' : ', ${r.pendientesDePago.length} esperan su pago'}'
+            '${r.sinCalificar.isEmpty ? '' : ', ${r.sinCalificar.length} quedaron sin calificar completo'}.',
       );
       return r;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return null;
     }
   }
@@ -1138,7 +1427,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return pedido;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return null;
     }
   }
@@ -1152,7 +1441,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return false;
     }
   }
@@ -1182,7 +1471,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return insc;
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
       return null;
     }
   }
@@ -1202,7 +1491,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         exito: 'Resultado de torneo (${medalla.name.toUpperCase()}) guardado.',
       );
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
     }
   }
 
@@ -1298,7 +1587,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             'Baja y bloqueo ARCO ejecutado: datos sensibles purgados y folios contables disociados.',
       );
     } on Object catch (e) {
-      _persistir(error: e.toString());
+      _persistir(error: mensajeDeError(e));
     }
   }
 }

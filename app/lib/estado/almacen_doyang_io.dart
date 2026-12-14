@@ -4,12 +4,21 @@ import 'dart:io';
 import 'almacen_doyang.dart';
 
 Future<Directory> _directorioSoporteLocal() async {
-  final rutaBase = Platform.environment['LOCALAPPDATA'] ??
-      Platform.environment['APPDATA'] ??
-      Directory.systemTemp.path;
-  final dir = Directory(
-    '$rutaBase${Platform.pathSeparator}MiDoyangByCupa',
-  );
+  final sep = Platform.pathSeparator;
+  final String rutaBase;
+  if (Platform.isAndroid) {
+    // systemTemp es la carpeta de caché de la app y Android la puede vaciar
+    // cuando falta espacio. A un lado está `files`, que sí se conserva.
+    rutaBase = '${Directory.systemTemp.parent.path}${sep}files';
+  } else if (Platform.isIOS) {
+    rutaBase =
+        '${Directory.systemTemp.parent.path}${sep}Library${sep}Application Support';
+  } else {
+    rutaBase = Platform.environment['LOCALAPPDATA'] ??
+        Platform.environment['APPDATA'] ??
+        Directory.systemTemp.path;
+  }
+  final dir = Directory('$rutaBase${sep}MiDoyangByCupa');
   if (!await dir.exists()) {
     await dir.create(recursive: true);
   }
@@ -20,6 +29,9 @@ AlmacenDoyang crearAlmacenPlataforma() => AlmacenArchivoDoyang();
 
 /// Persistencia atómica en archivo JSON dentro del directorio privado de
 /// soporte de la aplicación (Windows / Android).
+///
+/// Siempre queda el guardado anterior en `.bak`: si el equipo se apaga a medio
+/// guardar, se abre ese.
 class AlmacenArchivoDoyang implements AlmacenDoyang {
   AlmacenArchivoDoyang({
     Future<Directory> Function()? directorio,
@@ -37,21 +49,16 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
         '${(await _directorio()).path}${Platform.pathSeparator}$nombreArchivo',
       );
 
-  Future<void> _encolar(Future<void> Function() tarea) {
+  Future<T> _encolar<T>(Future<T> Function() tarea) {
     final siguiente = _cola.then((_) => tarea());
     _cola = siguiente.then((_) {}, onError: (Object _) {});
     return siguiente;
   }
 
-  @override
-  Future<Map<String, dynamic>?> leer() async {
+  static Future<Map<String, dynamic>?> _leerDe(File f) async {
     try {
-      final f = await _archivo();
-      if (!await f.exists()) return null;
-      final decodificado = jsonDecode(await f.readAsString());
-      return decodificado is Map
-          ? Map<String, dynamic>.from(decodificado)
-          : null;
+      final d = jsonDecode(await f.readAsString());
+      return d is Map ? Map<String, dynamic>.from(d) : null;
     } on FormatException {
       return null;
     } on FileSystemException {
@@ -60,12 +67,28 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
   }
 
   @override
+  Future<Map<String, dynamic>?> leer() => _encolar(() async {
+        final f = await _archivo();
+        final respaldo = File('${f.path}.bak');
+        final hayArchivo = await f.exists();
+        if (!hayArchivo && !await respaldo.exists()) return null;
+        final datos = await _leerDe(f) ?? await _leerDe(respaldo);
+        if (datos != null) {
+          if (hayArchivo && await _leerDe(f) == null) await _copiar(f);
+          return datos;
+        }
+        if (hayArchivo) await _copiar(f);
+        throw const ArchivoDanadoException();
+      });
+
+  @override
   Future<void> guardar(Map<String, dynamic> datos) {
     final texto = jsonEncode(datos);
     return _encolar(() async {
       final f = await _archivo();
       final tmp = File('${f.path}.tmp');
       await tmp.writeAsString(texto, flush: true);
+      if (await f.exists()) await f.rename('${f.path}.bak');
       await tmp.rename(f.path);
     });
   }
@@ -73,8 +96,19 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
   @override
   Future<void> borrar() => _encolar(() async {
         final f = await _archivo();
-        if (await f.exists()) {
-          await f.delete();
+        for (final ruta in <String>[f.path, '${f.path}.bak', '${f.path}.tmp']) {
+          final archivo = File(ruta);
+          if (await archivo.exists()) await archivo.delete();
         }
       });
+
+  @override
+  Future<void> apartarCopia() => _encolar(() async {
+        final f = await _archivo();
+        if (await f.exists()) await _copiar(f);
+      });
+
+  static Future<void> _copiar(File f) => f.copy(
+        '${f.path}.copia-${DateTime.now().millisecondsSinceEpoch}',
+      );
 }

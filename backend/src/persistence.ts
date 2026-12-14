@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -49,6 +50,30 @@ export interface ResultadoLoteOutbox {
   procesadosNuevos: number;
   duplicadosIgnorados: number;
   totalRecibidos: number;
+  /** Solo con `permitirParcial`: lo que no se guardó y por qué. */
+  rechazados: EventoRechazado[];
+}
+
+export type CodigoRechazo =
+  | 'PERMISO_DENEGADO'
+  | 'AISLAMIENTO_TENANT'
+  | 'VIOLACION_PCI'
+  | 'DATOS_INVALIDOS'
+  | 'CONFLICTO_ID';
+
+export interface EventoRechazado {
+  id: string;
+  codigo: CodigoRechazo;
+  motivo: string;
+}
+
+/** Datos para dar de alta o actualizar a la persona dueña de una academia. */
+export interface NuevoDueno {
+  academiaId: string;
+  nombreAcademia: string;
+  correo: string;
+  nombre: string;
+  password: string;
 }
 
 export interface UsuarioBasico {
@@ -92,6 +117,12 @@ export interface NuevoAccesoSinodal {
   expiraEnIso: string;
 }
 
+/**
+ * Al terminar el día del examen la tablet ya no puede ver a los alumnos, pero
+ * todavía puede mandar lo que calificó sin señal durante estos días.
+ */
+export const GRACIA_ENVIO_SINODAL_MS = 7 * 24 * 60 * 60 * 1000;
+
 export interface AccesoSinodalConsumido {
   academiaId: string;
   convocatoriaId: string;
@@ -115,6 +146,11 @@ export interface CambioParaComputadora {
 /** Roles cuyos cambios la computadora tiene que traer y aplicar. */
 const ROLES_QUE_MANDAN_CAMBIOS = new Set<string>(['instructor', 'sinodal', 'tutor']);
 
+export interface OpcionesLoteOutbox {
+  /** Guarda lo válido y devuelve lo demás en `rechazados`, sin tirar el lote. */
+  permitirParcial?: boolean;
+}
+
 export interface RepositorioDoyang {
   readonly motor: 'sqlite' | 'postgres';
   inicializar(): Promise<void>;
@@ -126,7 +162,19 @@ export interface RepositorioDoyang {
     rol: RolUsuarioDoyang,
     eventos: EventoOutboxSync[],
     snapshotOpcional?: Record<string, unknown>,
+    opciones?: OpcionesLoteOutbox,
   ): Promise<ResultadoLoteOutbox>;
+  /**
+   * Identidad de esta base de datos. Si la base se vuelve a crear cambia, y la
+   * computadora sabe que tiene que pedir los cambios desde el principio.
+   */
+  obtenerIdentidad(): Promise<string>;
+  /** Crea a la persona dueña o le cambia nombre y contraseña si ya existe. */
+  guardarDueno(dueno: NuevoDueno): Promise<void>;
+  /** Apaga las cuentas que todavía abren con la contraseña de demostración. */
+  desactivarCuentasDemo(): Promise<number>;
+  /** ¿Hay al menos una persona dueña activa que pueda entrar? */
+  hayDuenoActivo(): Promise<boolean>;
   obtenerResumenAcademia(academiaId: string): Promise<ResumenSqlAcademia | null>;
   obtenerSnapshotAcademia(academiaId: string): Promise<Record<string, unknown> | null>;
   /**
@@ -159,12 +207,18 @@ export interface RepositorioDoyang {
   ): Promise<TitularVinculacion | null>;
   listarDispositivos(academiaId: string): Promise<DispositivoVinculado[]>;
   revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean>;
-  dispositivoActivo(dispositivoId: string): Promise<boolean>;
+  /**
+   * ¿La sesión de ese aparato sigue sirviendo? Con `soloEnvio`, la tablet del
+   * sinodal tiene unos días más después del examen para mandar lo pendiente.
+   */
+  dispositivoActivo(dispositivoId: string, opciones?: { soloEnvio?: boolean }): Promise<boolean>;
   /** Guarda el QR del sinodal (solo su hash). */
   guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void>;
   /**
    * Usa el QR del sinodal una sola vez, dentro del día del examen, y deja la
    * tablet vinculada hasta que termine ese día. Devuelve null si no sirve.
+   * La misma tablet (mismo `dispositivoId`) puede repetir el canje: si se cortó
+   * la señal antes de recibir la respuesta, el QR no queda quemado.
    */
   consumirAccesoSinodal(
     hashCodigo: string,
@@ -244,6 +298,34 @@ function inspeccionarValorSinDatosTarjeta(actual: unknown, visitados: WeakSet<ob
 
 export function validarPayloadSinDatosTarjeta(valor: unknown): void {
   inspeccionarValorSinDatosTarjeta(valor, new WeakSet<object>());
+}
+
+const TEXTO_OCULTO = '[dato de tarjeta oculto]';
+
+/**
+ * Copia del estado con cualquier número de tarjeta o CVV tapado. Un texto libre
+ * con esos datos no se guarda nunca, pero tampoco debe frenar todo lo demás.
+ */
+export function ocultarDatosTarjeta(valor: unknown): { limpio: unknown; ocultados: number } {
+  let ocultados = 0;
+  const limpiar = (actual: unknown): unknown => {
+    if (typeof actual === 'string') {
+      if (!PATRON_PAN_TARJETA.test(actual) && !PATRON_CVV.test(actual)) return actual;
+      ocultados++;
+      return TEXTO_OCULTO;
+    }
+    if (Array.isArray(actual)) return actual.map(limpiar);
+    if (typeof actual === 'object' && actual !== null) {
+      return Object.fromEntries(
+        Object.entries(actual as Record<string, unknown>).map(([clave, v]) => [
+          clave,
+          CLAVES_EXCLUIDAS_INSPECCION_PCI.has(clave) ? v : limpiar(v),
+        ]),
+      );
+    }
+    return actual;
+  };
+  return { limpio: limpiar(valor), ocultados };
 }
 
 const OPERACIONES_SOLO_DUENO = new Set<string>([
@@ -333,6 +415,97 @@ export function validarPermisoRolOperacion(rol: RolUsuarioDoyang, tipoOperacion:
   }
 }
 
+export const PASSWORD_DEMO = 'DemoPassword2026!';
+
+/**
+ * Llave interna de un evento. Los ids los pone cada aparato, así que se separan
+ * por academia y, si vienen de un celular o tablet, también por su sesión: nadie
+ * puede ocupar el id que va a usar otro.
+ */
+function llaveEvento(academiaId: string, usuarioId: string, rol: RolUsuarioDoyang, id: string): string {
+  return ROLES_QUE_MANDAN_CAMBIOS.has(rol)
+    ? `${academiaId}/${usuarioId}/${id}`
+    : `${academiaId}/${id}`;
+}
+
+function conLlavesOrdenadas(valor: unknown): unknown {
+  if (Array.isArray(valor)) return valor.map(conLlavesOrdenadas);
+  if (typeof valor === 'object' && valor !== null) {
+    const fila = valor as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(fila)
+        .sort()
+        .map((k) => [k, conLlavesOrdenadas(fila[k])]),
+    );
+  }
+  return valor;
+}
+
+function mismoEvento(
+  previo: { tipo_operacion: string; entidad_id: string; payload: unknown },
+  ev: EventoOutboxSync,
+): boolean {
+  return (
+    previo.tipo_operacion === ev.tipoOperacion &&
+    previo.entidad_id === ev.entidadId &&
+    JSON.stringify(conLlavesOrdenadas(previo.payload)) ===
+      JSON.stringify(conLlavesOrdenadas(JSON.parse(JSON.stringify(ev.payload))))
+  );
+}
+
+function errorConflicto(ev: EventoOutboxSync): Error {
+  return new Error(
+    `CONFLICTO_ID: El movimiento '${ev.id}' ya existe en el servidor con otro contenido. No se guardó para no perder ninguno de los dos.`,
+  );
+}
+
+const CODIGOS_RECHAZO: readonly CodigoRechazo[] = [
+  'PERMISO_DENEGADO',
+  'AISLAMIENTO_TENANT',
+  'VIOLACION_PCI',
+  'DATOS_INVALIDOS',
+  'CONFLICTO_ID',
+];
+
+/** Convierte un error de validación en un rechazo; null si es una falla real. */
+export function comoRechazo(id: string, err: unknown): EventoRechazado | null {
+  const texto = err instanceof Error ? err.message : String(err);
+  const codigo = CODIGOS_RECHAZO.find((c) => texto.startsWith(`${c}:`));
+  return codigo ? { id, codigo, motivo: texto.slice(codigo.length + 1).trim() } : null;
+}
+
+function validarEvento(academiaId: string, rol: RolUsuarioDoyang, ev: EventoOutboxSync): void {
+  if (ev.academiaId !== academiaId) {
+    throw new Error(
+      `AISLAMIENTO_TENANT: El evento '${ev.id}' pertenece a '${ev.academiaId}' y no a '${academiaId}'.`,
+    );
+  }
+  validarPermisoRolOperacion(rol, ev.tipoOperacion);
+  validarPayloadSinDatosTarjeta(ev.payload);
+}
+
+/** Separa los eventos válidos de los rechazados (o lanza si no se permite parcial). */
+function validarLote(
+  academiaId: string,
+  rol: RolUsuarioDoyang,
+  eventos: EventoOutboxSync[],
+  permitirParcial: boolean,
+): { validos: EventoOutboxSync[]; rechazados: EventoRechazado[] } {
+  const validos: EventoOutboxSync[] = [];
+  const rechazados: EventoRechazado[] = [];
+  for (const ev of eventos) {
+    try {
+      validarEvento(academiaId, rol, ev);
+      validos.push(ev);
+    } catch (err) {
+      const rechazo = permitirParcial ? comoRechazo(ev.id, err) : null;
+      if (!rechazo) throw err;
+      rechazados.push(rechazo);
+    }
+  }
+  return { validos, rechazados };
+}
+
 function extraerEnteroPositivoFinito(valor: unknown, nombreCampo: string): number {
   const num = Number(valor);
   if (!Number.isFinite(num) || Math.trunc(num) <= 0) {
@@ -341,6 +514,17 @@ function extraerEnteroPositivoFinito(valor: unknown, nombreCampo: string): numbe
     );
   }
   return Math.trunc(num);
+}
+
+function validarImportes(ev: EventoOutboxSync): void {
+  if (ev.tipoOperacion === 'EMITIR_TICKET_PAGO') {
+    extraerEnteroPositivoFinito(ev.payload.totalPagadoCentavos, 'totalPagadoCentavos');
+    if (!String(ev.payload.folio ?? '').trim()) {
+      throw new Error('DATOS_INVALIDOS: El folio del ticket es obligatorio.');
+    }
+  } else if (ev.tipoOperacion === 'REGISTRAR_GASTO') {
+    extraerEnteroPositivoFinito(ev.payload.montoCentavos, 'montoCentavos');
+  }
 }
 
 function normalizarMetodoPagoSql(valor: unknown): 'efectivo' | 'transferencia' | 'terminal' {
@@ -498,7 +682,70 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         detalle TEXT NOT NULL,
         creado_en_iso TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS ajustes_servidor (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+      );
     `);
+    this.db
+      .prepare(`INSERT OR IGNORE INTO ajustes_servidor (clave, valor) VALUES ('identidad', ?)`)
+      .run(randomUUID());
+  }
+
+  async obtenerIdentidad(): Promise<string> {
+    const fila = this.db
+      .prepare(`SELECT valor FROM ajustes_servidor WHERE clave = 'identidad'`)
+      .get() as { valor: string };
+    return fila.valor;
+  }
+
+  async guardarDueno(dueno: NuevoDueno): Promise<void> {
+    const ahora = new Date().toISOString();
+    const correo = dueno.correo.trim().toLowerCase();
+    const previo = this.db
+      .prepare(`SELECT id, academia_id FROM usuarios_academia WHERE correo = ?`)
+      .get(correo) as { id: string; academia_id: string } | undefined;
+    if (previo && previo.academia_id !== dueno.academiaId) {
+      throw new Error('DATOS_INVALIDOS: Ese correo ya pertenece a otra academia.');
+    }
+    this.db
+      .prepare(`INSERT OR IGNORE INTO academias (id, nombre, actualizado_en_iso) VALUES (?, ?, ?)`)
+      .run(dueno.academiaId, dueno.nombreAcademia, ahora);
+    const hash = hashPasswordScrypt(dueno.password);
+    if (previo) {
+      this.db
+        .prepare(
+          `UPDATE usuarios_academia SET nombre = ?, rol = 'dueno', password_hash = ?, activo = 1 WHERE id = ?`,
+        )
+        .run(dueno.nombre, hash, previo.id);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO usuarios_academia (id, academia_id, correo, nombre, rol, password_hash, activo)
+         VALUES (?, ?, ?, ?, 'dueno', ?, 1)`,
+      )
+      .run(`dueno-${randomUUID()}`, dueno.academiaId, correo, dueno.nombre, hash);
+  }
+
+  async desactivarCuentasDemo(): Promise<number> {
+    const filas = this.db
+      .prepare(`SELECT id, password_hash FROM usuarios_academia WHERE activo = 1`)
+      .all() as Array<{ id: string; password_hash: string }>;
+    let apagadas = 0;
+    for (const f of filas) {
+      if (!verificarPasswordScrypt(PASSWORD_DEMO, f.password_hash)) continue;
+      this.db.prepare(`UPDATE usuarios_academia SET activo = 0 WHERE id = ?`).run(f.id);
+      apagadas++;
+    }
+    return apagadas;
+  }
+
+  async hayDuenoActivo(): Promise<boolean> {
+    return Boolean(
+      this.db.prepare(`SELECT 1 FROM usuarios_academia WHERE rol = 'dueno' AND activo = 1 LIMIT 1`).get(),
+    );
   }
 
   async sembrarDemoDesarrollo(): Promise<void> {
@@ -546,7 +793,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         correo: 'sabonim@leones.tkd',
         nombre: 'Sabonim Carlos (Dueño)',
         rol: 'dueno',
-        password: 'DemoPassword2026!',
+        password: PASSWORD_DEMO,
       },
       {
         id: 'recepcion-1',
@@ -554,7 +801,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         correo: 'recepcion@leones.tkd',
         nombre: 'Recepción Mostrador',
         rol: 'recepcion',
-        password: 'DemoPassword2026!',
+        password: PASSWORD_DEMO,
       },
       {
         id: 'tutor-laura',
@@ -563,7 +810,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         nombre: 'Laura López',
         rol: 'tutor',
         tutorId: 'tutor-laura',
-        password: 'DemoPassword2026!',
+        password: PASSWORD_DEMO,
       },
       {
         id: 'instructor-kim',
@@ -571,7 +818,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         correo: 'kim@leones.tkd',
         nombre: 'Instructor Kim',
         rol: 'instructor',
-        password: 'DemoPassword2026!',
+        password: PASSWORD_DEMO,
       },
       {
         id: 'dueno-otra-2',
@@ -579,7 +826,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         correo: 'director@tigres.tkd',
         nombre: 'Director Tigres',
         rol: 'dueno',
-        password: 'DemoPassword2026!',
+        password: PASSWORD_DEMO,
       },
     ];
 
@@ -642,18 +889,16 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     rol: RolUsuarioDoyang,
     eventos: EventoOutboxSync[],
     snapshotOpcional?: Record<string, unknown>,
+    opciones: OpcionesLoteOutbox = {},
   ): Promise<ResultadoLoteOutbox> {
-    for (const ev of eventos) {
-      if (ev.academiaId !== academiaId) {
-        throw new Error(
-          `AISLAMIENTO_TENANT: El evento '${ev.id}' pertenece a '${ev.academiaId}' y no a '${academiaId}'.`,
-        );
-      }
-      validarPermisoRolOperacion(rol, ev.tipoOperacion);
-      validarPayloadSinDatosTarjeta(ev.payload);
-    }
+    const permitirParcial = opciones.permitirParcial === true;
+    const { validos, rechazados } = validarLote(academiaId, rol, eventos, permitirParcial);
     if (snapshotOpcional) {
-      validarPayloadSinDatosTarjeta(snapshotOpcional);
+      if (permitirParcial) {
+        snapshotOpcional = ocultarDatosTarjeta(snapshotOpcional).limpio as Record<string, unknown>;
+      } else {
+        validarPayloadSinDatosTarjeta(snapshotOpcional);
+      }
     }
 
     const ahora = new Date().toISOString();
@@ -669,8 +914,10 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         )
         .run(academiaId, academiaId, ahora);
 
+      // Antes de separar las llaves se guardaba el id tal cual: se sigue reconociendo.
       const stmtExiste = this.db.prepare(
-        `SELECT 1 FROM eventos_outbox_procesados WHERE evento_id = ?`,
+        `SELECT tipo_operacion, entidad_id, payload_json FROM eventos_outbox_procesados
+         WHERE academia_id = ? AND (evento_id = ? OR evento_id = ?)`,
       );
       const stmtInsertOutbox = this.db.prepare(
         `INSERT INTO eventos_outbox_procesados
@@ -684,17 +931,39 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
 
-      for (const ev of eventos) {
-        const ya = stmtExiste.get(ev.id);
+      for (const ev of validos) {
+        const llave = llaveEvento(academiaId, usuarioId, rol, ev.id);
+        const ya = stmtExiste.get(
+          academiaId,
+          llave,
+          ROLES_QUE_MANDAN_CAMBIOS.has(rol) ? llave : ev.id,
+        ) as { tipo_operacion: string; entidad_id: string; payload_json: string } | undefined;
         if (ya) {
-          duplicadosIgnorados++;
+          if (mismoEvento({ ...ya, payload: JSON.parse(ya.payload_json) }, ev)) {
+            duplicadosIgnorados++;
+            continue;
+          }
+          const conflicto = errorConflicto(ev);
+          if (!permitirParcial) throw conflicto;
+          rechazados.push(comoRechazo(ev.id, conflicto) as EventoRechazado);
           continue;
         }
 
-        this.aplicarEfectoRelacionalSqlite(academiaId, ev, ahora);
+        this.db.exec('SAVEPOINT evento');
+        try {
+          this.aplicarEfectoRelacionalSqlite(academiaId, ev, ahora);
+          this.db.exec('RELEASE evento');
+        } catch (err) {
+          this.db.exec('ROLLBACK TO evento');
+          this.db.exec('RELEASE evento');
+          const rechazo = permitirParcial ? comoRechazo(ev.id, err) : null;
+          if (!rechazo) throw err;
+          rechazados.push(rechazo);
+          continue;
+        }
 
         stmtInsertOutbox.run(
-          ev.id,
+          llave,
           academiaId,
           ev.tipoOperacion,
           ev.entidadId,
@@ -755,6 +1024,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       procesadosNuevos,
       duplicadosIgnorados,
       totalRecibidos: eventos.length,
+      rechazados,
     };
   }
 
@@ -1036,8 +1306,14 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         nombre_titular: string;
       };
       if (c.rol === 'instructor') {
-        const usuario = c.usuario_id ? await this.obtenerUsuario(c.usuario_id) : null;
-        if (!usuario || !usuario.activo || usuario.rol !== 'instructor' || usuario.academiaId !== c.academia_id) {
+        // Sin `await` dentro de la transacción: otra petición se metería a la mitad.
+        const usuario = this.db
+          .prepare(
+            `SELECT 1 FROM usuarios_academia
+             WHERE id = ? AND academia_id = ? AND rol = 'instructor' AND activo = 1`,
+          )
+          .get(c.usuario_id, c.academia_id);
+        if (!usuario) {
           this.db.exec('ROLLBACK');
           return null;
         }
@@ -1142,7 +1418,11 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     return Number(sin.changes) === 1;
   }
 
-  async dispositivoActivo(dispositivoId: string): Promise<boolean> {
+  async dispositivoActivo(
+    dispositivoId: string,
+    opciones: { soloEnvio?: boolean } = {},
+  ): Promise<boolean> {
+    const limite = new Date(Date.now() - (opciones.soloEnvio ? GRACIA_ENVIO_SINODAL_MS : 0)).toISOString();
     const fila = this.db
       .prepare(
         `SELECT 1 AS ok FROM dispositivos_vinculados d
@@ -1156,7 +1436,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         `SELECT 1 AS ok FROM accesos_sinodal
          WHERE dispositivo_id = ? AND revocado_en_iso IS NULL AND expira_en_iso > ?`,
       )
-      .get(dispositivoId, new Date().toISOString());
+      .get(dispositivoId, limite);
     return Boolean(sinodal);
   }
 
@@ -1188,10 +1468,11 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       .prepare(
         `UPDATE accesos_sinodal
          SET usado_en_iso = ?, dispositivo_id = ?, nombre_dispositivo = ?
-         WHERE hash_codigo = ? AND usado_en_iso IS NULL AND revocado_en_iso IS NULL
+         WHERE hash_codigo = ? AND revocado_en_iso IS NULL
+           AND (usado_en_iso IS NULL OR dispositivo_id = ?)
            AND valido_desde_iso <= ? AND expira_en_iso > ?`,
       )
-      .run(ahoraIso, dispositivoId, nombreDispositivo, hashCodigo, ahoraIso, ahoraIso);
+      .run(ahoraIso, dispositivoId, nombreDispositivo, hashCodigo, dispositivoId, ahoraIso, ahoraIso);
     if (Number(res.changes) !== 1) return null;
     const f = this.db
       .prepare(
@@ -1239,8 +1520,54 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async inicializar(): Promise<void> {
-    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql, sql/002_dispositivos_vinculados.sql, sql/003_accesos_sinodal.sql y sql/004_cambios_para_computadora.sql
+    // Las migraciones de producción se ejecutan en orden: sql/001 … sql/005.
     await this.pool.query('SELECT 1');
+  }
+
+  async obtenerIdentidad(): Promise<string> {
+    const res = await this.pool.query<{ valor: string }>(
+      `SELECT valor FROM ajustes_servidor WHERE clave = 'identidad'`,
+    );
+    const valor = res.rows[0]?.valor;
+    if (!valor) throw new Error('Falta correr sql/005_identidad_servidor.sql.');
+    return valor;
+  }
+
+  async guardarDueno(dueno: NuevoDueno): Promise<void> {
+    const correo = dueno.correo.trim().toLowerCase();
+    await this.pool.query(
+      `INSERT INTO academias (id, nombre) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+      [dueno.academiaId, dueno.nombreAcademia],
+    );
+    const res = await this.pool.query(
+      `INSERT INTO usuarios_academia (id, academia_id, correo, nombre, rol, password_hash, activo)
+       VALUES ($1, $2, $3, $4, 'dueno', $5, TRUE)
+       ON CONFLICT (correo) DO UPDATE
+       SET nombre = EXCLUDED.nombre, rol = 'dueno', password_hash = EXCLUDED.password_hash, activo = TRUE
+       WHERE usuarios_academia.academia_id = EXCLUDED.academia_id`,
+      [`dueno-${randomUUID()}`, dueno.academiaId, correo, dueno.nombre, hashPasswordScrypt(dueno.password)],
+    );
+    if ((res.rowCount ?? 0) !== 1) {
+      throw new Error('DATOS_INVALIDOS: Ese correo ya pertenece a otra academia.');
+    }
+  }
+
+  async desactivarCuentasDemo(): Promise<number> {
+    const res = await this.pool.query<{ id: string; password_hash: string }>(
+      `SELECT id, password_hash FROM usuarios_academia WHERE activo = TRUE`,
+    );
+    const demo = res.rows.filter((f) => verificarPasswordScrypt(PASSWORD_DEMO, f.password_hash));
+    for (const f of demo) {
+      await this.pool.query(`UPDATE usuarios_academia SET activo = FALSE WHERE id = $1`, [f.id]);
+    }
+    return demo.length;
+  }
+
+  async hayDuenoActivo(): Promise<boolean> {
+    const res = await this.pool.query(
+      `SELECT 1 FROM usuarios_academia WHERE rol = 'dueno' AND activo = TRUE LIMIT 1`,
+    );
+    return res.rows.length > 0;
   }
 
   async sembrarDemoDesarrollo(): Promise<void> {
@@ -1282,16 +1609,16 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     rol: RolUsuarioDoyang,
     eventos: EventoOutboxSync[],
     snapshotOpcional?: Record<string, unknown>,
+    opciones: OpcionesLoteOutbox = {},
   ): Promise<ResultadoLoteOutbox> {
-    for (const ev of eventos) {
-      if (ev.academiaId !== academiaId) {
-        throw new Error(`AISLAMIENTO_TENANT: Academia inválida en evento ${ev.id}`);
-      }
-      validarPermisoRolOperacion(rol, ev.tipoOperacion);
-      validarPayloadSinDatosTarjeta(ev.payload);
-    }
+    const permitirParcial = opciones.permitirParcial === true;
+    const { validos, rechazados } = validarLote(academiaId, rol, eventos, permitirParcial);
     if (snapshotOpcional) {
-      validarPayloadSinDatosTarjeta(snapshotOpcional);
+      if (permitirParcial) {
+        snapshotOpcional = ocultarDatosTarjeta(snapshotOpcional).limpio as Record<string, unknown>;
+      } else {
+        validarPayloadSinDatosTarjeta(snapshotOpcional);
+      }
     }
 
     const cliente = await this.pool.connect();
@@ -1305,14 +1632,44 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
         [academiaId, academiaId],
       );
 
-      for (const ev of eventos) {
+      for (const ev of validos) {
+        const llave = llaveEvento(academiaId, usuarioId, rol, ev.id);
+        const previo = await cliente.query<{
+          tipo_operacion: string;
+          entidad_id: string;
+          payload_json: unknown;
+        }>(
+          `SELECT tipo_operacion, entidad_id, payload_json FROM eventos_outbox_procesados
+           WHERE academia_id = $1 AND (evento_id = $2 OR evento_id = $3)`,
+          [academiaId, llave, ROLES_QUE_MANDAN_CAMBIOS.has(rol) ? llave : ev.id],
+        );
+        const ya = previo.rows[0];
+        if (ya) {
+          if (mismoEvento({ ...ya, payload: ya.payload_json }, ev)) {
+            duplicadosIgnorados++;
+            continue;
+          }
+          const conflicto = errorConflicto(ev);
+          if (!permitirParcial) throw conflicto;
+          rechazados.push(comoRechazo(ev.id, conflicto) as EventoRechazado);
+          continue;
+        }
+        // Se validan antes de escribir: en PostgreSQL un error anula toda la transacción.
+        try {
+          validarImportes(ev);
+        } catch (err) {
+          const rechazo = permitirParcial ? comoRechazo(ev.id, err) : null;
+          if (!rechazo) throw err;
+          rechazados.push(rechazo);
+          continue;
+        }
         const ins = await cliente.query(
           `INSERT INTO eventos_outbox_procesados
             (evento_id, academia_id, tipo_operacion, entidad_id, creado_en_iso, payload_json)
            VALUES ($1, $2, $3, $4, $5, $6::jsonb)
            ON CONFLICT (evento_id) DO NOTHING`,
           [
-            ev.id,
+            llave,
             academiaId,
             ev.tipoOperacion,
             ev.entidadId,
@@ -1448,7 +1805,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       }
 
       await cliente.query('COMMIT');
-      return { procesadosNuevos, duplicadosIgnorados, totalRecibidos: eventos.length };
+      return { procesadosNuevos, duplicadosIgnorados, totalRecibidos: eventos.length, rechazados };
     } catch (err) {
       await cliente.query('ROLLBACK');
       throw err;
@@ -1743,7 +2100,11 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     return (sin.rowCount ?? 0) === 1;
   }
 
-  async dispositivoActivo(dispositivoId: string): Promise<boolean> {
+  async dispositivoActivo(
+    dispositivoId: string,
+    opciones: { soloEnvio?: boolean } = {},
+  ): Promise<boolean> {
+    const limite = new Date(Date.now() - (opciones.soloEnvio ? GRACIA_ENVIO_SINODAL_MS : 0)).toISOString();
     const res = await this.pool.query(
       `SELECT 1 FROM dispositivos_vinculados d
        LEFT JOIN usuarios_academia u ON u.id = d.usuario_id
@@ -1753,8 +2114,8 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     if (res.rows.length > 0) return true;
     const sinodal = await this.pool.query(
       `SELECT 1 FROM accesos_sinodal
-       WHERE dispositivo_id = $1 AND revocado_en IS NULL AND expira_en > NOW()`,
-      [dispositivoId],
+       WHERE dispositivo_id = $1 AND revocado_en IS NULL AND expira_en > $2`,
+      [dispositivoId, limite],
     );
     return sinodal.rows.length > 0;
   }
@@ -1790,7 +2151,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     }>(
       `UPDATE accesos_sinodal
        SET usado_en = $1, dispositivo_id = $2, nombre_dispositivo = $3
-       WHERE hash_codigo = $4 AND usado_en IS NULL AND revocado_en IS NULL
+       WHERE hash_codigo = $4 AND revocado_en IS NULL AND (usado_en IS NULL OR dispositivo_id = $2)
          AND valido_desde <= $1 AND expira_en > $1
        RETURNING academia_id, convocatoria_id, nombre_sinodal, expira_en`,
       [ahoraIso, dispositivoId, nombreDispositivo, hashCodigo],

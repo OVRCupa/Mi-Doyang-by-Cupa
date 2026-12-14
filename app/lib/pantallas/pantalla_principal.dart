@@ -42,6 +42,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
     final primario = ColoresDoyang.primarioAcademiaAccesible(
       estado.motor.academia.colorPrimarioHex,
     );
+    final conectada = ref.watch(conexionServidorProvider).estaConfigurado;
     final pendientesOutbox =
         estado.motor.colaOutbox.where((e) => !e.sincronizado).length;
 
@@ -205,7 +206,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                                     width: 7,
                                     height: 7,
                                     decoration: BoxDecoration(
-                                      color: pendientesOutbox == 0
+                                      color: conectada && pendientesOutbox == 0
                                           ? ColoresDoyang.fondoJadeSuave
                                           : ColoresDoyang.fondoAmbarSuave,
                                       shape: BoxShape.circle,
@@ -216,7 +217,9 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                                     child: Text(
                                       estado.sincronizando
                                           ? 'Sincronizando...'
-                                          : pendientesOutbox == 0
+                                          : !conectada
+                                              ? 'Sin servidor'
+                                              : pendientesOutbox == 0
                                               ? 'Sincronizado'
                                               : 'Cola ($pendientesOutbox)',
                                       maxLines: 1,

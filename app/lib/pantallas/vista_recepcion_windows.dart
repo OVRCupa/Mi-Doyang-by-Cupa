@@ -3,11 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
-import '../servicios/cliente_red_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
-import '../widgets/codigo_qr.dart';
+import '../widgets/dialogos_servidor.dart';
+import '../widgets/organizar_examen.dart';
 import 'pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
 
 /// Vista 1 · Escritorio Windows — Recepción, Caja Offline-First y Administración
@@ -211,6 +211,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       if (prev?.solicitudFocoBusqueda != next.solicitudFocoBusqueda) {
         _busquedaFocusNode.requestFocus();
       }
+      final choque = next.choqueDeDatos;
+      if (choque != null && prev?.choqueDeDatos == null) {
+        mostrarDialogoChoque(
+          context,
+          ref.read(controladorDoyangProvider.notifier),
+          choque,
+        );
+      }
     });
 
     final estado = ref.watch(controladorDoyangProvider);
@@ -256,7 +264,10 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   .where((e) => !e.sincronizado)
                   .length,
               alSeleccionar: ctrl.cambiarSeccionRecepcion,
-              alSincronizar: ctrl.sincronizarColaOutbox,
+              conectada: ref.watch(conexionServidorProvider).estaConfigurado,
+              alSincronizar: ref.read(conexionServidorProvider).estaConfigurado
+                  ? ctrl.sincronizarColaOutbox
+                  : () => mostrarDialogoConexion(context),
             ),
             Expanded(
               child: Padding(
@@ -1440,6 +1451,16 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _TarjetaSeccion(
+            titulo: 'Día del examen: bloques, números y asistencia',
+            subtitulo: 'Lo que acomodes aquí es lo que ve la tablet del sinodal',
+            hijo: OrganizarExamen(
+              estado: estado,
+              ctrl: ctrl,
+              convocatoria: convocatoria,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _TarjetaSeccion(
             titulo: '${convocatoria.titulo} (${convocatoria.fechaIso})',
             subtitulo: 'Sinodal: ${convocatoria.sinodal}',
             accionEncabezado: Wrap(
@@ -1460,7 +1481,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   ),
                 OutlinedButton.icon(
                   key: const Key('examen-qr-sinodal'),
-                  onPressed: () => _mostrarQrSinodal(ctrl, convocatoria),
+                  onPressed: () => mostrarQrSinodal(context, convocatoria),
                   icon: const Icon(Icons.qr_code_2_rounded),
                   label: const Text('QR del sinodal'),
                 ),
@@ -1493,114 +1514,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   ],
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Muestra el QR con el que la tablet del sinodal entra a este examen.
-  Future<void> _mostrarQrSinodal(
-    ControladorDoyang ctrl,
-    ConvocatoriaExamen convocatoria,
-  ) async {
-    final nombre = TextEditingController(text: convocatoria.sinodal);
-    final confirmado = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('QR del sinodal'),
-        content: TextField(
-          key: const Key('qr-sinodal-nombre'),
-          controller: nombre,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nombre del sinodal'),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            key: const Key('qr-sinodal-generar'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Generar QR'),
-          ),
-        ],
-      ),
-    );
-    final nombreSinodal = nombre.text.trim();
-    nombre.dispose();
-    if (confirmado != true || !mounted) return;
-
-    QrSinodal? qr;
-    String? error;
-    try {
-      qr = await ctrl.generarQrSinodal(
-        convocatoriaId: convocatoria.id,
-        nombreSinodal: nombreSinodal.isEmpty ? convocatoria.sinodal : nombreSinodal,
-      );
-    } on ErrorRedDoyang catch (e) {
-      error = e.mensaje;
-    } on Object catch (e) {
-      error = 'No se pudo generar el QR: $e';
-    }
-    if (!mounted) return;
-    final listo = qr;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(listo == null ? 'No se pudo generar el QR' : 'Escanéalo con la tablet'),
-        content: SizedBox(
-          width: 420,
-          child: listo == null
-              ? Text(error ?? '', style: TipografiaDoyang.cuerpo())
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Center(
-                      child: CodigoQrDoyang(
-                        key: const Key('qr-sinodal-codigo'),
-                        datos: listo.enlace.aTexto(),
-                        etiquetaAccesible: 'QR del sinodal para ${convocatoria.titulo}',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'En la tablet: abre Mi Doyang, toca "Sinodal" y apunta la cámara '
-                      'aquí. Solo sirve hoy, para este examen, y una sola vez.',
-                      style: TipografiaDoyang.cuerpo(),
-                    ),
-                    if (listo.enlace.soloFuncionaEnEstaComputadora) ...<Widget>[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: const BoxDecoration(
-                          color: ColoresDoyang.fondoAmbarSuave,
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(DimensionesDoyang.radioContenedor),
-                          ),
-                        ),
-                        child: Text(
-                          'Este QR apunta a 127.0.0.1 y la tablet no puede llegar ahí. '
-                          'Abre el servidor con "npm run academia" y abre Mi Doyang con la '
-                          'dirección que muestra (por ejemplo http://192.168.1.20:8097).',
-                          style: TipografiaDoyang.celda(color: ColoresDoyang.ambarTatami),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      listo.enlace.aTexto(),
-                      style: TipografiaDoyang.metadato(),
-                    ),
-                  ],
-                ),
-        ),
-        actions: <Widget>[
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Listo'),
           ),
         ],
       ),
@@ -2929,6 +2842,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
   final bool sincronizando;
   final int pendientesOutbox;
   final ValueChanged<int> alSeleccionar;
+  final bool conectada;
   final VoidCallback alSincronizar;
 
   const _BarraNavegacionLateral({
@@ -2937,6 +2851,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
     required this.sincronizando,
     required this.pendientesOutbox,
     required this.alSeleccionar,
+    required this.conectada,
     required this.alSincronizar,
   });
 
@@ -3081,7 +2996,9 @@ class _BarraNavegacionLateral extends StatelessWidget {
           // BUG-019 y BUG-008: Botón de sincronización accesible (>= 48 dp) con candado
           Semantics(
             button: true,
-            label: 'Sincronizar cola local con servidor',
+            label: conectada
+                ? 'Sincronizar con el servidor'
+                : 'Conectar esta computadora con el servidor',
             child: Material(
               color: ColoresDoyang.transparente,
               child: InkWell(
@@ -3097,7 +3014,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: pendientesOutbox > 0
+                    color: !conectada || pendientesOutbox > 0
                         ? ColoresDoyang.ambarTatami
                         : ColoresDoyang.jadeAprobado,
                     borderRadius: const BorderRadius.all(Radius.circular(10)),
@@ -3108,7 +3025,9 @@ class _BarraNavegacionLateral extends StatelessWidget {
                       Icon(
                         sincronizando
                             ? Icons.sync_rounded
-                            : pendientesOutbox == 0
+                            : !conectada
+                                ? Icons.cloud_off_rounded
+                                : pendientesOutbox == 0
                                 ? Icons.cloud_done_rounded
                                 : Icons.cloud_upload_rounded,
                         size: 17,
@@ -3120,8 +3039,10 @@ class _BarraNavegacionLateral extends StatelessWidget {
                           child: Text(
                             sincronizando
                                 ? 'Sincronizando...'
-                                : pendientesOutbox == 0
-                                    ? 'Sincronizado ✓'
+                                : !conectada
+                                    ? 'Conectar servidor'
+                                    : pendientesOutbox == 0
+                                    ? 'Sincronizado'
                                     : 'Subir cola ($pendientesOutbox)',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

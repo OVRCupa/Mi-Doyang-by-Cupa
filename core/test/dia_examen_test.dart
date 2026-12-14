@@ -269,12 +269,8 @@ void main() {
         throwsStateError,
       );
 
-      // Sofía paga después y entonces sube de grado, una sola vez
+      // Sofía paga después y entonces sube sola de grado, una sola vez
       _pagarDerecho(motor, insc['sofia']!);
-      motor.promoverPendienteDePagoExamen(
-        inscripcionExamenId: insc['sofia']!.id,
-        fechaIso: '2026-12-13',
-      );
       expect(motor.obtenerAlumnoPorId('alumno-sofia').gradoActualId, isNot('grado-8-kup'));
       expect(
         () => motor.promoverPendienteDePagoExamen(
@@ -336,5 +332,32 @@ void main() {
       expect(i.numeroOpcional, 201);
       expect(i.evaluacionOpcional!.notasPorSeccion[SeccionExamen.kyokPa], 'Rompió a la primera');
     });
+  });
+
+  test('cambiarDatosExamen valida la fecha y respeta lo ya firmado', () {
+    final m = MotorDoyang.demo();
+    final id = m.convocatoriasExamen.first.id;
+    void cambiar(String fecha) => m.cambiarDatosExamen(
+          convocatoriaId: id,
+          titulo: 'Examen de marzo',
+          fechaIso: fecha,
+          sinodal: 'Park',
+        );
+    for (final mala in <String>['', '20/03/2027', '2027-02-31', '2027-3-2']) {
+      expect(() => cambiar(mala), throwsArgumentError, reason: mala);
+    }
+    cambiar('2027-03-20');
+    expect(m.convocatoriasExamen.first.fechaIso, '2027-03-20');
+    expect(m.colaOutbox.last.tipoOperacion, 'CAMBIAR_DATOS_EXAMEN');
+    final conv = m.convocatoriasExamen.first;
+    m.convocatoriasExamen[0] = conv.copyWith(
+      bloques: <BloqueExamen>[
+        conv.bloques.first.copyWith(
+          firmadoPorOpcional: 'Park',
+          firmadoEnIsoOpcional: '2027-03-20T18:00:00Z',
+        ),
+      ],
+    );
+    expect(() => cambiar('2027-04-01'), throwsStateError);
   });
 }

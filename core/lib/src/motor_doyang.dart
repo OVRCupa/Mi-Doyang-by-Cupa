@@ -168,6 +168,16 @@ class MotorDoyang {
   /// ya trajo del servidor. La siguiente vez pide solo lo que llegó después.
   int ultimaSecuenciaCambiosRemotos;
 
+  /// Base de datos del servidor con la que se comparte este estado, o `null` si
+  /// nunca se ha sincronizado. Sirve para no encimar los datos de otra academia.
+  String? identidadServidorOpcional;
+
+  /// Lo que mandaron las tablets y no se aplicó. Viaja en el estado para que la
+  /// tablet que lo mandó se entere.
+  final List<CambioOmitido> cambiosOmitidos;
+
+  static const int _maxCambiosOmitidos = 200;
+
   MotorDoyang({
     required this.academia,
     List<GradoCinta>? grados,
@@ -188,7 +198,11 @@ class MotorDoyang {
     List<EntradaBitacoraAuditoria>? bitacoraAuditoria,
     int secuenciaInterna = 100,
     this.ultimaSecuenciaCambiosRemotos = 0,
-  })  : grados = List<GradoCinta>.from(
+    this.identidadServidorOpcional,
+    List<CambioOmitido>? cambiosOmitidos,
+  })  : cambiosOmitidos =
+            List<CambioOmitido>.from(cambiosOmitidos ?? const <CambioOmitido>[]),
+        grados = List<GradoCinta>.from(
           grados ?? EscalafonGrados.taekwondoWtMexico(),
         )..sort((a, b) => a.orden.compareTo(b.orden)),
         tutores = List<TutorFamilia>.from(tutores ?? const <TutorFamilia>[]),
@@ -873,6 +887,7 @@ class MotorDoyang {
       payload: ticket.toJson(),
       fechaIso: fechaEmision,
     );
+    promoverPendientesPagados(fechaIso: fechaEmision);
     return ticket;
   }
 
@@ -1218,6 +1233,64 @@ class MotorDoyang {
     return actualizado;
   }
 
+  /// Este estado ya se compartió alguna vez con un servidor.
+  bool get sincronizadoAlgunaVez =>
+      identidadServidorOpcional != null ||
+      ultimaSecuenciaCambiosRemotos > 0 ||
+      colaOutbox.any((e) => e.sincronizado);
+
+  /// Queda ligado a la base de datos [identidad]. Si es otra (por ejemplo, el
+  /// servidor se volvió a instalar), su numeración empieza de nuevo.
+  void ligarAServidor(String identidad) {
+    if (identidadServidorOpcional != null &&
+        identidadServidorOpcional != identidad) {
+      ultimaSecuenciaCambiosRemotos = 0;
+    }
+    identidadServidorOpcional = identidad;
+  }
+
+  /// Quita de la cola los envíos viejos que el servidor ya confirmó.
+  void limpiarOutboxConfirmado({int conservar = 200}) {
+    var sobran = colaOutbox.where((e) => e.sincronizado).length - conservar;
+    if (sobran <= 0) return;
+    colaOutbox.removeWhere((e) => e.sincronizado && sobran-- > 0);
+  }
+
+  /// El servidor ya tenía otro movimiento con ese id (la computadora se
+  /// reinstaló y volvió a contar desde cero): se manda con un id nuevo.
+  void renombrarEventoOutbox(String id) {
+    final idx = colaOutbox.indexWhere((e) => e.id == id && !e.sincronizado);
+    if (idx < 0) return;
+    final ev = colaOutbox[idx];
+    colaOutbox[idx] = EventoOutbox(
+      id: '$id-${_azarIds.nextInt(0xFFFFFF).toRadixString(16)}',
+      academiaId: ev.academiaId,
+      tipoOperacion: ev.tipoOperacion,
+      entidadId: ev.entidadId,
+      creadoEnIso: ev.creadoEnIso,
+      payload: ev.payload,
+    );
+  }
+
+  /// El servidor no acepta este movimiento: deja de mandarse y queda en la
+  /// bitácora con su motivo. En esta computadora no se borra nada.
+  void apartarEventoRechazado(String id, String motivo) {
+    final idx = colaOutbox.indexWhere((e) => e.id == id && !e.sincronizado);
+    if (idx < 0) return;
+    final ev = colaOutbox[idx];
+    colaOutbox[idx] = ev.copyWith(sincronizado: true);
+    _registrarBitacora(
+      actorUsuarioId: 'servidor',
+      rolActor: RolUsuario.recepcion,
+      accion: 'ENVIO_RECHAZADO',
+      entidad: ev.tipoOperacion,
+      registroId: ev.entidadId,
+      detalle: motivo,
+    );
+  }
+
+  static final math.Random _azarIds = math.Random.secure();
+
   /// Marca como sincronizados los eventos pendientes en [colaOutbox] y los
   /// tickets emitidos en modo offline.
   ///
@@ -1513,6 +1586,19 @@ class MotorDoyang {
       );
     }
     final inscripcion = inscripcionesExamen[idxInsc];
+    _exigirExamenAbierto(inscripcion.convocatoriaId);
+    final bloque = _bloqueDeInscripcion(inscripcion);
+    if (bloque != null && bloque.firmado) {
+      throw StateError(
+        'El bloque ${bloque.numero} ya está firmado: sus calificaciones no cambian.',
+      );
+    }
+    if (_yaSubioConExamen(inscripcion)) {
+      throw StateError('Este alumno ya subió de grado con este examen.');
+    }
+    evaluacion = evaluacion.copyWith(
+      calificacionMinima: _minimaDe(inscripcion.convocatoriaId),
+    );
     final alumno = obtenerAlumnoPorId(inscripcion.alumnoId);
     if (!alumno.activo || alumno.bloqueadoArco) {
       throw StateError('El alumno está inactivo o bloqueado por ARCO.');
@@ -1545,13 +1631,51 @@ class MotorDoyang {
     return actualizada;
   }
 
+  bool _yaSubioConExamen(InscripcionExamen insc) => historialGrados.any((h) =>
+      h.alumnoId == insc.alumnoId &&
+      h.gradoId == insc.gradoAspiradoId &&
+      h.convocatoriaIdOpcional == insc.convocatoriaId);
+
+  /// Puede subir: sigue en la academia, no ha subido con este examen y conserva
+  /// el grado con el que se inscribió (nunca se le baja a uno anterior).
+  bool _puedeSubir(InscripcionExamen insc) {
+    final alumno = alumnos.where((a) => a.id == insc.alumnoId);
+    return alumno.isNotEmpty &&
+        alumno.first.activo &&
+        !alumno.first.bloqueadoArco &&
+        alumno.first.gradoActualId == insc.gradoActualId &&
+        !_yaSubioConExamen(insc);
+  }
+
+  double _minimaDe(String convocatoriaId) =>
+      convocatoriasExamen[_indiceConvocatoria(convocatoriaId)].calificacionMinima;
+
+  void _exigirExamenAbierto(String convocatoriaId) {
+    final convocatoria = convocatoriasExamen[_indiceConvocatoria(convocatoriaId)];
+    if (convocatoria.cerrada) {
+      throw StateError('El examen ${convocatoria.titulo} ya está cerrado.');
+    }
+  }
+
+  /// Día local de un momento. Las horas viajan en UTC: a las 6:30 de la tarde en
+  /// México ya es el día siguiente en UTC, pero el examen fue hoy.
+  static String _diaLocal(String iso) {
+    if (iso.length <= 10) return iso;
+    final fecha = DateTime.tryParse(iso);
+    if (fecha == null) return iso.substring(0, 10);
+    final local = fecha.toLocal();
+    return '${local.year.toString().padLeft(4, '0')}-'
+        '${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
+  }
+
   /// Sube al alumno al grado al que aspiraba y deja el registro en su historial.
-  void _promoverPorExamen(InscripcionExamen inscripcion, String evaluadoEnIso) {
+  /// Devuelve `false` si no le toca subir (ver [_puedeSubir]).
+  bool _promoverPorExamen(InscripcionExamen inscripcion, String evaluadoEnIso) {
+    if (!_puedeSubir(inscripcion)) return false;
     final idxAlumno = alumnos.indexWhere((a) => a.id == inscripcion.alumnoId);
-    if (idxAlumno < 0) return;
     final alumnoActual = alumnos[idxAlumno];
-    final fechaAscensoIso =
-        evaluadoEnIso.length >= 10 ? evaluadoEnIso.substring(0, 10) : evaluadoEnIso;
+    final fechaAscensoIso = _diaLocal(evaluadoEnIso);
 
     alumnos[idxAlumno] = alumnoActual.copyWith(
       gradoActualId: inscripcion.gradoAspiradoId,
@@ -1580,6 +1704,7 @@ class MotorDoyang {
         convocatoriaIdOpcional: convocatoria.id,
       ),
     );
+    return true;
   }
 
   // ===========================================================================
@@ -1626,6 +1751,10 @@ class MotorDoyang {
     if (convocatoria.cerrada) {
       throw StateError('La convocatoria ${convocatoria.titulo} ya está cerrada.');
     }
+    if (calificacionMinima != null &&
+        !(calificacionMinima >= 0 && calificacionMinima <= 10)) {
+      throw ArgumentError('La calificación mínima debe estar entre 0 y 10.');
+    }
     final numeros = bloques.map((b) => b.numero).toList();
     if (numeros.toSet().length != numeros.length) {
       throw ArgumentError('Hay dos bloques con el mismo número.');
@@ -1650,13 +1779,28 @@ class MotorDoyang {
         }
       }
     }
-    final ordenados = List<BloqueExamen>.from(bloques)
+    // Un bloque firmado queda tal como se firmó.
+    final ordenados = bloques.map((b) {
+      final anterior = convocatoria.bloque(b.numero);
+      return anterior != null && anterior.firmado ? anterior : b;
+    }).toList()
       ..sort((a, b) => a.numero.compareTo(b.numero));
     final actualizada = convocatoria.copyWith(
       bloques: ordenados,
       calificacionMinima: calificacionMinima,
     );
     convocatoriasExamen[idx] = actualizada;
+    // La mínima nueva aplica a todo lo que aún no se firma.
+    for (var i = 0; i < inscripcionesExamen.length; i++) {
+      final insc = inscripcionesExamen[i];
+      final ev = insc.evaluacionOpcional;
+      if (insc.convocatoriaId != convocatoriaId || ev == null) continue;
+      if (_bloqueDeInscripcion(insc)?.firmado ?? false) continue;
+      inscripcionesExamen[i] = insc.copyWith(
+        evaluacionOpcional:
+            ev.copyWith(calificacionMinima: actualizada.calificacionMinima),
+      );
+    }
     _encolarOutbox(
       tipoOperacion: 'ORGANIZAR_BLOQUES_EXAMEN',
       entidadId: actualizada.id,
@@ -1665,20 +1809,55 @@ class MotorDoyang {
     return actualizada;
   }
 
+  /// Cambia el título, el día o el sinodal de un examen. Con un bloque firmado
+  /// ya no se puede: son los datos con los que se firmó.
+  ConvocatoriaExamen cambiarDatosExamen({
+    required String convocatoriaId,
+    required String titulo,
+    required String fechaIso,
+    required String sinodal,
+  }) {
+    final idx = _indiceConvocatoria(convocatoriaId);
+    final convocatoria = convocatoriasExamen[idx];
+    if (convocatoria.cerrada || convocatoria.bloques.any((b) => b.firmado)) {
+      throw StateError('Ese examen ya tiene bloques firmados; sus datos no cambian.');
+    }
+    if (titulo.trim().isEmpty || sinodal.trim().isEmpty) {
+      throw ArgumentError('Escribe el nombre del examen y del sinodal.');
+    }
+    final dia = fechaIso.trim();
+    final fecha = DateTime.tryParse('${dia}T00:00:00Z');
+    // DateTime acepta 2026-02-31 y lo recorre a marzo: se compara de vuelta.
+    if (fecha == null || fecha.toIso8601String().substring(0, 10) != dia) {
+      throw ArgumentError('Escribe la fecha así: 2027-03-20 (año-mes-día).');
+    }
+    final actualizada = convocatoria.copyWith(
+      titulo: titulo.trim(),
+      fechaIso: dia,
+      sinodal: sinodal.trim(),
+    );
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CAMBIAR_DATOS_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return actualizada;
+  }
+
   /// Pone a los alumnos en un bloque, en el orden dado, y les da su número
   /// (bloque 2 → 201, 202…). Para reordenar, vuelve a llamarla con el nuevo
-  /// orden. Una vez impresas las pegatinas los números ya no cambian.
+  /// orden; quien ya no venga en la lista queda sin bloque ni número.
+  ///
+  /// Una vez impresas las pegatinas los números ya no cambian: solo se pueden
+  /// sumar alumnos nuevos, que reciben los números que siguen.
   List<InscripcionExamen> asignarBloqueExamen({
     required String convocatoriaId,
     required int bloque,
     required List<String> inscripcionIdsEnOrden,
   }) {
     final convocatoria = convocatoriasExamen[_indiceConvocatoria(convocatoriaId)];
-    if (convocatoria.numerosFijos) {
-      throw StateError(
-        'Las pegatinas ya se imprimieron: los números de este examen ya no cambian.',
-      );
-    }
+    _exigirExamenAbierto(convocatoriaId);
     final bloqueDatos = convocatoria.bloque(bloque);
     if (bloqueDatos == null) {
       throw ArgumentError('El bloque $bloque no existe en este examen.');
@@ -1686,15 +1865,62 @@ class MotorDoyang {
     if (bloqueDatos.firmado) {
       throw StateError('El bloque $bloque ya está firmado.');
     }
-    final numeros = numerarBloqueExamen(bloque, inscripcionIdsEnOrden);
-    final resultado = <InscripcionExamen>[];
-    for (final entry in numeros.entries) {
-      final idx = _indiceInscripcionExamen(entry.key);
-      final insc = inscripcionesExamen[idx];
+    final antes = inscripcionesExamen
+        .where((i) => i.convocatoriaId == convocatoriaId && i.bloqueOpcional == bloque)
+        .toList();
+    for (final id in inscripcionIdsEnOrden) {
+      final insc = inscripcionesExamen[_indiceInscripcionExamen(id)];
       if (insc.convocatoriaId != convocatoriaId) {
         throw ArgumentError('${insc.id} no pertenece a este examen.');
       }
-      final actualizada = insc.copyWith(bloqueOpcional: bloque, numeroOpcional: entry.value);
+      final origen = insc.bloqueOpcional;
+      if (origen != null && origen != bloque) {
+        if (convocatoria.bloque(origen)?.firmado ?? false) {
+          throw StateError(
+            'El bloque $origen ya está firmado: sus alumnos no se pueden mover.',
+          );
+        }
+      }
+    }
+    final Map<String, int> numeros;
+    if (convocatoria.numerosFijos) {
+      final faltaAlguno =
+          antes.any((i) => !inscripcionIdsEnOrden.contains(i.id));
+      final nuevos = inscripcionIdsEnOrden
+          .where((id) => antes.every((i) => i.id != id))
+          .toList();
+      final yaNumerado = nuevos.any(
+        (id) => inscripcionesExamen[_indiceInscripcionExamen(id)].numeroOpcional != null,
+      );
+      if (faltaAlguno || yaNumerado || nuevos.isEmpty) {
+        throw StateError(
+          'Las pegatinas ya se imprimieron: los números de este examen ya no cambian.',
+        );
+      }
+      if (nuevos.toSet().length != nuevos.length) {
+        throw ArgumentError('Un alumno aparece dos veces en el mismo bloque.');
+      }
+      var siguiente = antes.fold<int>(
+        bloque * 100,
+        (m, i) => (i.numeroOpcional ?? 0) > m ? i.numeroOpcional! : m,
+      );
+      if (siguiente + nuevos.length > bloque * 100 + 99) {
+        throw ArgumentError(
+          'Un bloque admite hasta 99 alumnos; divide el grupo en más bloques.',
+        );
+      }
+      numeros = <String, int>{for (final id in nuevos) id: ++siguiente};
+    } else {
+      numeros = numerarBloqueExamen(bloque, inscripcionIdsEnOrden);
+      for (final i in antes) {
+        if (numeros.containsKey(i.id)) continue;
+        inscripcionesExamen[_indiceInscripcionExamen(i.id)] = i.sinBloque();
+      }
+    }
+    final resultado = <InscripcionExamen>[];
+    for (final entry in numeros.entries) {
+      final idx = _indiceInscripcionExamen(entry.key);
+      final actualizada = inscripcionesExamen[idx].copyWith(bloqueOpcional: bloque, numeroOpcional: entry.value);
       inscripcionesExamen[idx] = actualizada;
       resultado.add(actualizada);
     }
@@ -1714,9 +1940,12 @@ class MotorDoyang {
   /// examen, su número se salta; nadie más cambia de número.
   ConvocatoriaExamen fijarNumerosExamen(String convocatoriaId) {
     final idx = _indiceConvocatoria(convocatoriaId);
-    final sinNumero = inscripcionesExamen.where(
-      (i) => i.convocatoriaId == convocatoriaId && i.numeroOpcional == null,
-    );
+    final inscritos =
+        inscripcionesExamen.where((i) => i.convocatoriaId == convocatoriaId);
+    if (inscritos.isEmpty) {
+      throw StateError('Todavía no hay alumnos inscritos a este examen.');
+    }
+    final sinNumero = inscritos.where((i) => i.numeroOpcional == null);
     if (sinNumero.isNotEmpty) {
       throw StateError(
         'Faltan ${sinNumero.length} alumnos por acomodar en un bloque antes de imprimir.',
@@ -1760,6 +1989,9 @@ class MotorDoyang {
     required bool presente,
   }) {
     final idx = _indiceInscripcionExamen(inscripcionExamenId);
+    if (_bloqueDeInscripcion(inscripcionesExamen[idx])?.firmado ?? false) {
+      throw StateError('Ese bloque ya está firmado: la asistencia no cambia.');
+    }
     final actualizada = inscripcionesExamen[idx].copyWith(presenteOpcional: presente);
     inscripcionesExamen[idx] = actualizada;
     _encolarOutbox(
@@ -1779,15 +2011,34 @@ class MotorDoyang {
     return numero == null ? null : convocatoria.bloque(numero);
   }
 
+  /// Un bloque firmado no cambia, con una excepción: a quien quedó sin
+  /// resultado se le puede completar lo que falta (llegó tarde de otra tablet o
+  /// se firmó antes de tiempo). Lo ya calificado nunca se toca.
   InscripcionExamen _guardarEvaluacionParcial(
     int idx,
     EvaluacionExamen evaluacion,
   ) {
     final insc = inscripcionesExamen[idx];
-    if (_bloqueDeInscripcion(insc)?.firmado ?? false) {
-      throw StateError(
-        'El bloque ${insc.bloqueOpcional} ya está firmado: sus calificaciones no cambian.',
-      );
+    _exigirExamenAbierto(insc.convocatoriaId);
+    final alumno = obtenerAlumnoPorId(insc.alumnoId);
+    if (!alumno.activo || alumno.bloqueadoArco) {
+      throw StateError('Ese alumno ya no está activo en la academia.');
+    }
+    evaluacion = evaluacion.copyWith(
+      calificacionMinima: _minimaDe(insc.convocatoriaId),
+    );
+    final firmado = _bloqueDeInscripcion(insc)?.firmado ?? false;
+    if (firmado) {
+      final previa = insc.evaluacionOpcional;
+      final cambiaAlgo = previa != null &&
+          previa.calificaciones.entries
+              .any((e) => evaluacion.calificaciones[e.key] != e.value);
+      final soloDictamen = evaluacion.dictamenManualOpcional != null;
+      if ((previa?.tieneResultado ?? false) || cambiaAlgo || soloDictamen) {
+        throw StateError(
+          'El bloque ${insc.bloqueOpcional} ya está firmado: sus calificaciones no cambian.',
+        );
+      }
     }
     final actualizada = insc.copyWith(evaluacionOpcional: evaluacion);
     inscripcionesExamen[idx] = actualizada;
@@ -1797,6 +2048,7 @@ class MotorDoyang {
       payload: actualizada.toJson(),
       fechaIso: evaluacion.evaluadoEnIso,
     );
+    if (firmado) promoverPendientesPagados(fechaIso: evaluacion.evaluadoEnIso);
     return actualizada;
   }
 
@@ -1814,30 +2066,33 @@ class MotorDoyang {
     if (insc.falto) {
       throw StateError('Ese alumno está marcado como ausente.');
     }
-    final minima = convocatoriasExamen
-        .firstWhere(
-          (c) => c.id == insc.convocatoriaId,
-          orElse: () => throw StateError('Convocatoria no encontrada: ${insc.convocatoriaId}'),
-        )
-        .calificacionMinima;
-    final base = insc.evaluacionOpcional ??
-        EvaluacionExamen(calificacionMinima: minima, evaluadoEnIso: evaluadoEnIso);
+    validarSinDatosTarjeta(nota, campo: 'el comentario');
+    final base = insc.evaluacionOpcional ?? EvaluacionExamen(evaluadoEnIso: evaluadoEnIso);
     return _guardarEvaluacionParcial(
       idx,
       base.conCalificacion(seccion, calificacion, nota: nota, evaluadoEnIso: evaluadoEnIso),
     );
   }
 
-  /// Comentario general o trazos del S Pen para un alumno.
+  /// Comentario o trazos del S Pen para un alumno. Con [seccion] se guarda en
+  /// esa sección, aunque todavía no tenga calificación.
   InscripcionExamen comentarExamen({
     required String inscripcionExamenId,
+    SeccionExamen? seccion,
     String? observaciones,
     String? trazosSPenJson,
     required String evaluadoEnIso,
   }) {
     final idx = _indiceInscripcionExamen(inscripcionExamenId);
     final insc = inscripcionesExamen[idx];
+    validarSinDatosTarjeta(observaciones, campo: 'el comentario');
     final base = insc.evaluacionOpcional ?? EvaluacionExamen(evaluadoEnIso: evaluadoEnIso);
+    if (seccion != null && observaciones != null) {
+      return _guardarEvaluacionParcial(
+        idx,
+        base.conNota(seccion, observaciones, evaluadoEnIso: evaluadoEnIso),
+      );
+    }
     return _guardarEvaluacionParcial(
       idx,
       base.copyWith(
@@ -1885,12 +2140,14 @@ class MotorDoyang {
     if (firmadoPor.trim().isEmpty) {
       throw ArgumentError('Falta el nombre de quien firma.');
     }
+    _exigirExamenAbierto(convocatoriaId);
 
     final promovidos = <String>[];
     final noAprobados = <String>[];
     final pendientesDePago = <String>[];
     final sinCalificar = <String>[];
     final ausentes = <String>[];
+    final sinCambioDeGrado = <String>[];
 
     for (final insc in inscripcionesExamen
         .where((i) => i.convocatoriaId == convocatoriaId && i.bloqueOpcional == bloque)
@@ -1906,6 +2163,10 @@ class MotorDoyang {
       }
       if (!ev.aprobado) {
         noAprobados.add(insc.id);
+        continue;
+      }
+      if (!_puedeSubir(insc)) {
+        sinCambioDeGrado.add(insc.id);
         continue;
       }
       final cargo = cargos.where((c) => c.id == insc.cargoId);
@@ -1932,6 +2193,7 @@ class MotorDoyang {
       pendientesDePago: pendientesDePago,
       sinCalificar: sinCalificar,
       ausentes: ausentes,
+      sinCambioDeGrado: sinCambioDeGrado,
     );
     _encolarOutbox(
       tipoOperacion: 'FIRMAR_BLOQUE_EXAMEN',
@@ -1975,7 +2237,7 @@ class MotorDoyang {
             _aplicarAsistenciaRemota(cambio);
           default:
             throw UnsupportedError(
-              'esta versión todavía no aplica "${cambio.tipoOperacion}"',
+              'esta versión todavía no recibe ese tipo de cambio',
             );
         }
         aplicados++;
@@ -1985,10 +2247,17 @@ class MotorDoyang {
             id: cambio.id,
             tipoOperacion: cambio.tipoOperacion,
             motivo: _motivoLegible(e),
+            usuarioOrigen: cambio.usuarioOrigen,
+            entidadId: cambio.entidadId,
           ),
         );
+        cambiosOmitidos.add(omitidos.last);
       }
       ultimaSecuenciaCambiosRemotos = cambio.secuencia;
+    }
+
+    if (cambiosOmitidos.length > _maxCambiosOmitidos) {
+      cambiosOmitidos.removeRange(0, cambiosOmitidos.length - _maxCambiosOmitidos);
     }
 
     return ResultadoCambiosRemotos(
@@ -2000,6 +2269,11 @@ class MotorDoyang {
   }
 
   static String _motivoLegible(Object e) {
+    if (e is! StateError && e is! ArgumentError && e is! UnsupportedError &&
+        e is! Exception) {
+      // Errores internos (tipos, nulos…): no dicen nada a quien los lee.
+      return 'el cambio llegó con datos que no se entienden';
+    }
     final texto = e.toString();
     for (final prefijo in <String>[
       'Bad state: ',
@@ -2019,19 +2293,23 @@ class MotorDoyang {
     if (convocatoriaPayload != insc.convocatoriaId) {
       throw StateError('la calificación no corresponde al examen de ese alumno');
     }
-    final evaluacionJson = cambio.payload['evaluacionOpcional'];
-    if (evaluacionJson is! Map) {
+    final cambioJson = cambio.payload['cambio'];
+    if (cambioJson is! Map) {
       throw StateError('la calificación llegó vacía');
     }
     if (insc.falto) {
       throw StateError('${obtenerAlumnoPorId(insc.alumnoId).nombreCompleto} está marcado como ausente');
     }
-    final minima = convocatoriasExamen[_indiceConvocatoria(insc.convocatoriaId)]
-        .calificacionMinima;
-    final evaluacion = EvaluacionExamen.fromJson(
-      Map<String, dynamic>.from(evaluacionJson),
-    ).copyWith(calificacionMinima: minima);
-    _guardarEvaluacionParcial(idx, evaluacion);
+    final fecha = cambio.creadoEnIso;
+    // Se suma a lo que ya había: otra tablet o esta computadora pudieron
+    // calificar otras secciones del mismo alumno.
+    _guardarEvaluacionParcial(
+      idx,
+      (insc.evaluacionOpcional ?? EvaluacionExamen(evaluadoEnIso: fecha)).conCambio(
+        Map<String, dynamic>.from(cambioJson),
+        evaluadoEnIso: fecha,
+      ),
+    );
   }
 
   ResultadoFirmaBloque _aplicarFirmaRemota(CambioRemoto cambio) {
@@ -2073,6 +2351,49 @@ class MotorDoyang {
     );
   }
 
+  final List<InscripcionExamen> _promocionesRecientes = <InscripcionExamen>[];
+
+  /// Quiénes subieron solos al pagar o al completarse, desde la última vez que
+  /// se preguntó. La pantalla lo usa para avisar.
+  List<InscripcionExamen> tomarPromocionesRecientes() {
+    final r = List<InscripcionExamen>.of(_promocionesRecientes);
+    _promocionesRecientes.clear();
+    return r;
+  }
+
+  bool _aproboEnBloqueFirmado(InscripcionExamen insc) =>
+      !insc.falto &&
+      (insc.evaluacionOpcional?.aprobado ?? false) &&
+      (_bloqueDeInscripcion(insc)?.firmado ?? false) &&
+      _puedeSubir(insc);
+
+  /// Aprobaron en un bloque firmado y solo les falta pagar su examen.
+  List<InscripcionExamen> pendientesDePagoExamen(String convocatoriaId) =>
+      inscripcionesExamen
+          .where((i) => i.convocatoriaId == convocatoriaId && _aproboEnBloqueFirmado(i))
+          .toList();
+
+  /// Sube de grado a quienes ya habían aprobado en un bloque firmado y acaban de
+  /// liquidar su examen. Se llama sola después de cada cobro.
+  List<InscripcionExamen> promoverPendientesPagados({required String fechaIso}) {
+    final subieron = <InscripcionExamen>[];
+    for (final insc in inscripcionesExamen.toList()) {
+      if (!convocatoriasExamen.any((c) => c.id == insc.convocatoriaId)) continue;
+      if (!_aproboEnBloqueFirmado(insc)) continue;
+      final pagado = cargos.any(
+        (c) => c.id == insc.cargoId && c.estado == EstadoCargo.pagado,
+      );
+      if (!pagado) continue;
+      subieron.add(
+        promoverPendienteDePagoExamen(
+          inscripcionExamenId: insc.id,
+          fechaIso: fechaIso,
+        ),
+      );
+    }
+    return subieron;
+  }
+
   /// Para quien aprobó en un bloque ya firmado pero debía su derecho a examen:
   /// una vez pagado, sube de grado.
   InscripcionExamen promoverPendienteDePagoExamen({
@@ -2095,13 +2416,15 @@ class MotorDoyang {
     if (cargo.estado != EstadoCargo.pagado) {
       throw StateError('El derecho a examen todavía tiene saldo pendiente.');
     }
-    if (historialGrados.any((h) =>
-        h.alumnoId == insc.alumnoId &&
-        h.gradoId == insc.gradoAspiradoId &&
-        h.convocatoriaIdOpcional == insc.convocatoriaId)) {
+    if (_yaSubioConExamen(insc)) {
       throw StateError('Este alumno ya subió de grado con este examen.');
     }
-    _promoverPorExamen(insc, fechaIso);
+    if (!_promoverPorExamen(insc, fechaIso)) {
+      throw StateError(
+        'El grado del alumno cambió después de inscribirse o ya no está activo.',
+      );
+    }
+    _promocionesRecientes.add(insc);
     _encolarOutbox(
       tipoOperacion: 'PROMOVER_PENDIENTE_EXAMEN',
       entidadId: insc.id,
@@ -3129,7 +3452,14 @@ class MotorDoyang {
             bitacoraAuditoria.map((b) => b.toJson()).toList(),
         'secuenciaInterna': _secuenciaInterna,
         'ultimaSecuenciaCambiosRemotos': ultimaSecuenciaCambiosRemotos,
+        'identidadServidorOpcional': identidadServidorOpcional,
+        'cambiosOmitidos': cambiosOmitidos.map((c) => c.toJson()).toList(),
       };
+
+  /// Lo que se sube al servidor: todo menos la cola de envíos, que ya viaja
+  /// aparte y solo haría crecer cada subida.
+  Map<String, dynamic> aEstadoParaServidor() =>
+      toJson()..['colaOutbox'] = const <dynamic>[];
 
   factory MotorDoyang.fromJson(Map<String, dynamic> json) {
     return MotorDoyang(
@@ -3238,6 +3568,12 @@ class MotorDoyang {
       secuenciaInterna: (json['secuenciaInterna'] as int?) ?? 100,
       ultimaSecuenciaCambiosRemotos:
           (json['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0,
+      identidadServidorOpcional: json['identidadServidorOpcional'] as String?,
+      cambiosOmitidos: (json['cambiosOmitidos'] as List<dynamic>?)
+          ?.map(
+            (c) => CambioOmitido.fromJson(Map<String, dynamic>.from(c as Map)),
+          )
+          .toList(),
     );
   }
 }

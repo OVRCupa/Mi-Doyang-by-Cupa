@@ -215,3 +215,13 @@ Diseñado para operarse con una sola mano de pie frente al grupo, con filas tác
 - Sin íconos genéricos dentro de círculos pastel.
 - Sin frases de relleno ("Bienvenido a tu dashboard", "Potencia tu academia").
 - Sin gráficos circulares o "donas" decorativas en la pantalla principal: la recepción necesita la cola de cobros, los adeudos reales y el buscador inmediato.
+
+## 10. Día del examen (14 dic 2026)
+
+- **Quién y dónde:** sinodal de pie o sentado junto al tatami, tablet en mano, mirando a los alumnos y no a la pantalla. En 3 segundos tiene que saber a quién le toca y quién falta.
+- **El número manda:** el de la pegatina es lo más grande de cada tarjeta, porque es lo que se ve en el dobok. Nombre y cinta lo confirman.
+- **5, 3 o 1 por pantalla** según el ancho, para que los botones nunca bajen de 48 dp. Al girar la tablet se queda en el mismo alumno.
+- **Del 5 al 10 a la vista; del 0 al 4 detrás de un toque:** casi no se usan y quitarían lugar.
+- **Nada depende solo del color:** falta = borde ámbar y texto; fila lista = palomita; calificación elegida = fondo negro con número blanco.
+- **Firmar queda discreto mientras falte alguien** y se vuelve verde al estar completo. El diálogo dice a quién le falta y qué.
+- **Recepción** acomoda con botones de subir, bajar y mover, no arrastrando: también funciona con teclado y lector de pantalla.

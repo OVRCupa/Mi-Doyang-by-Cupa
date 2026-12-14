@@ -174,3 +174,14 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   - Cumple al 100% la regla de independencia de proyectos de `CLAUDE.md`.
   - El archivo CSV sirve de inmediato para **cualquier** torneo externo (incluso si el organizador usa Excel), mientras que el JSON/CSV permite carga instantánea en las herramientas del ecosistema CUPA.
   - Crea un puente comercial natural (venta cruzada entre *Mi Doyang by Cupa* y *Cupa Pocket*) sin deuda técnica ni acoplamiento.
+
+---
+
+## 2026-12-14 · D-13 · Tablet del sinodal en la red de la academia — **Decidido: cerrado hasta que alguien lo permita, y nunca juntar datos a ciegas**
+- **Contexto:** la revisión encontró una clave pública en el servidor, cuentas de demostración abiertas en la red y que una computadora recién instalada podía reemplazar los datos reales por los de ejemplo.
+- **Decisión:**
+  1. El servidor dentro de la app solo escucha en esa computadora hasta que en recepción tocan "Permitir tablets en este Wi-Fi". La clave y la contraseña se crean en cada equipo.
+  2. Cada servidor tiene una identidad. Si una computadora se conecta a uno que no conoce y los dos tienen datos, no se sube nada hasta que una persona elige con cuáles seguir; los otros quedan en una copia.
+  3. La contraseña de un servidor externo no se guarda en el equipo. Es más incómodo, pero privacidad y seguridad ganan sobre comodidad.
+  4. La tablet recibe solo lo necesario para calificar su examen y lo borra al terminar, o pasado el día si ya mandó todo.
+- **Consecuencias:** el tráfico va por `http` dentro del Wi-Fi: no usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS. Con dos computadoras de recepción en el mismo servidor gana la última en subir.

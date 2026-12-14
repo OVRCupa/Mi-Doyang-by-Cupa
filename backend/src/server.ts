@@ -1,85 +1,60 @@
-import { networkInterfaces } from 'node:os';
-
 import { crearServidorHttpDoyang } from './app.ts';
-import {
-  RepositorioPostgresDoyang,
-  RepositorioSqliteDoyang,
-  type ClienteSqlPg,
-  type RepositorioDoyang,
-} from './persistence.ts';
-
-const port = Number(process.env.MI_DOYANG_PORT ?? 8097);
-// `npm run academia` escucha en la red de la academia para que tablets y celulares
-// conectados al mismo Wi-Fi lleguen a esta computadora.
-const enRedLocal = process.argv.includes('--red-local');
-const host = process.env.MI_DOYANG_HOST ?? (enRedLocal ? '0.0.0.0' : '127.0.0.1');
-const dbEngine = (process.env.MI_DOYANG_DB_ENGINE ?? 'sqlite').toLowerCase();
-const sqlitePath = process.env.MI_DOYANG_SQLITE_PATH ?? './data/mi_doyang.sqlite';
-const seedDemo = (process.env.MI_DOYANG_SEED_DEMO ?? 'true').toLowerCase() === 'true';
-const SECRETO_DE_DESARROLLO = 'dev-local-mi-doyang-jwt-secret-cupa-2026';
-const jwtSecret = process.env.MI_DOYANG_JWT_SECRET ?? SECRETO_DE_DESARROLLO;
-
-/** Direcciones de esta computadora en la red local (Wi-Fi o cable). */
-function direccionesEnLaRed(): string[] {
-  const resultado: string[] = [];
-  type Red = { family: string | number; internal: boolean; address: string };
-  const redes = networkInterfaces() as Record<string, Red[] | undefined>;
-  for (const lista of Object.values(redes)) {
-    for (const red of lista ?? []) {
-      if ((red.family === 'IPv4' || red.family === 4) && !red.internal) resultado.push(red.address);
-    }
-  }
-  return resultado;
-}
-
-async function crearRepositorio(): Promise<RepositorioDoyang> {
-  if (dbEngine === 'postgres') {
-    const databaseUrl = process.env.DATABASE_URL;
-    if (!databaseUrl) {
-      throw new Error('DATABASE_URL es obligatorio cuando MI_DOYANG_DB_ENGINE=postgres.');
-    }
-    const moduloPg = (await import('pg')) as unknown as {
-      Pool: new (cfg: { connectionString: string }) => ClienteSqlPg;
-    };
-    return new RepositorioPostgresDoyang(new moduloPg.Pool({ connectionString: databaseUrl }));
-  }
-  return new RepositorioSqliteDoyang(sqlitePath);
-}
+import { resolverConfiguracion } from './configuracion.ts';
+import { abrirRepositorio, cargarArchivoEnv, direccionesEnLaRed } from './repositorio.ts';
 
 async function arrancar(): Promise<void> {
-  const repo = await crearRepositorio();
+  cargarArchivoEnv();
+  // `npm run academia` escucha en la red de la academia para que tablets y
+  // celulares conectados al mismo Wi-Fi lleguen a esta computadora.
+  const config = resolverConfiguracion(process.env, process.argv);
+  const repo = await abrirRepositorio(config.motor, config.rutaSqlite);
   await repo.inicializar();
-  if (seedDemo) {
+
+  if (config.enRed) {
+    const apagadas = await repo.desactivarCuentasDemo();
+    if (apagadas > 0) {
+      console.log(`[mi-doyang-api] Se apagaron ${apagadas} cuenta(s) de demostración.`);
+    }
+    if (!(await repo.hayDuenoActivo())) {
+      await repo.cerrar();
+      throw new Error('Todavía no hay una cuenta de dueño. Créala primero con: npm run crear-dueno');
+    }
+  } else if (config.sembrarDemo) {
     await repo.sembrarDemoDesarrollo();
   }
 
   const server = crearServidorHttpDoyang({
     repo,
-    jwtSecret,
+    jwtSecret: config.jwtSecret,
+    origenPermitidoCors: config.origenesCors,
+    direccionesEnRed: () => (config.enRed ? direccionesEnLaRed(config.puerto) : []),
   });
 
-  server.listen(port, host, () => {
-    console.log(
-      `[mi-doyang-api] Escuchando en http://${host}:${port} (motor=${repo.motor}, demoSeed=${seedDemo})`,
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(
+      err.code === 'EADDRINUSE'
+        ? `[mi-doyang-api] El puerto ${config.puerto} ya está ocupado. Cierra Mi Doyang o el otro servidor y vuelve a intentar.`
+        : `[mi-doyang-api] No se pudo abrir el servidor: ${err.message}`,
     );
-    if (host === '0.0.0.0') {
-      const ips = direccionesEnLaRed();
-      if (ips.length === 0) {
-        console.log('[mi-doyang-api] No encontré esta computadora en ninguna red. Conéctala al Wi-Fi de la academia.');
-      }
-      for (const ip of ips) {
-        console.log(`[mi-doyang-api] Dirección para la app y las tablets: http://${ip}:${port}`);
-      }
-      if (jwtSecret === SECRETO_DE_DESARROLLO) {
-        console.log(
-          '[mi-doyang-api] Aviso: estás usando la clave de pruebas. Pon tu propia clave en MI_DOYANG_JWT_SECRET antes de usarlo con alumnos reales.',
-        );
-      }
+    process.exit(1);
+  });
+
+  server.listen(config.puerto, config.host, () => {
+    console.log(
+      `[mi-doyang-api] Escuchando en http://${config.host}:${config.puerto} (motor=${repo.motor}, demostración=${config.sembrarDemo})`,
+    );
+    if (!config.enRed) return;
+    const direcciones = direccionesEnLaRed(config.puerto);
+    if (direcciones.length === 0) {
+      console.log('[mi-doyang-api] No encontré esta computadora en ninguna red. Conéctala al Wi-Fi de la academia.');
+    }
+    for (const direccion of direcciones) {
+      console.log(`[mi-doyang-api] Dirección para la app y las tablets: ${direccion}`);
     }
   });
 }
 
-arrancar().catch((err) => {
-  console.error('[mi-doyang-api] Error fatal al iniciar:', err);
+arrancar().catch((err: unknown) => {
+  console.error(`[mi-doyang-api] No se pudo iniciar: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });

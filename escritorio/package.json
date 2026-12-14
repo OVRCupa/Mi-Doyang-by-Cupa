@@ -9,6 +9,7 @@
   "main": "main.mjs",
   "scripts": {
     "preparar": "node preparar.mjs",
+    "test": "node --test prueba/escritorio.test.mjs",
     "start": "npm run preparar && electron .",
     "dist:win": "npm run preparar && electron-builder --win nsis --x64"
   },
@@ -22,6 +23,9 @@
     ],
     "files": [
       "main.mjs",
+      "preload.cjs",
+      "datos-locales.mjs",
+      "servidor-local.mjs",
       "servidor-embebido.mjs",
       "app-web/**/*",
       "recursos/**/*"

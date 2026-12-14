@@ -3,8 +3,8 @@
  *
  * El sinodal no es usuario de la academia: recepción o el dueño le muestran un QR
  * que solo sirve el día del examen y solo para esa convocatoria. Con él, la tablet
- * del sinodal ve a los alumnos inscritos a ese examen (nombre, edad, grado y su
- * número) y puede calificar. No ve dinero, datos de salud ni datos de los papás.
+ * del sinodal ve a los alumnos inscritos a ese examen (nombre, grado y su
+ * número) y puede calificar. No recibe fecha de nacimiento ni sexo: no los usa. No ve dinero, datos de salud ni datos de los papás.
  */
 
 type Fila = Record<string, unknown>;
@@ -34,6 +34,10 @@ export function ventanaDiaExamen(fechaExamen: string): VentanaDiaExamen | null {
   if (!Number.isFinite(desde) || !Number.isFinite(hasta)) {
     return null;
   }
+  // `2026-02-31` se recorre solo a marzo: no es una fecha válida.
+  if (new Date(`${fecha}T00:00:00Z`).toISOString().slice(0, 10) !== fecha) {
+    return null;
+  }
   return {
     validoDesdeIso: new Date(desde).toISOString(),
     expiraEnIso: new Date(hasta).toISOString(),
@@ -60,9 +64,19 @@ const CAMPOS_ALUMNO_PARA_SINODAL = [
   'id',
   'nombre',
   'apellidos',
-  'fechaNacimientoIso',
-  'sexoRama',
   'gradoActualId',
+] as const;
+
+const CAMPOS_CONVOCATORIA_PARA_SINODAL = [
+  'id',
+  'academiaId',
+  'titulo',
+  'fechaIso',
+  'sinodal',
+  'cerrada',
+  'bloques',
+  'calificacionMinima',
+  'numerosFijos',
 ] as const;
 
 const CAMPOS_INSCRIPCION_PARA_SINODAL = [
@@ -85,8 +99,63 @@ function recortar(fila: Fila, campos: readonly string[]): Fila {
   return r;
 }
 
+interface CambioDeTablet {
+  tipoOperacion: string;
+  entidadId: string;
+  creadoEnIso: string;
+  payload: Fila;
+}
+
+const esFila = (v: unknown): v is Fila => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Suma a la vista lo que ya mandaron las tablets y la computadora todavía no
+ * aplica. Así, una tablet que vuelve a entrar ve sus propias calificaciones.
+ */
+export function ponerCambiosRecientes(vista: Fila, cambios: CambioDeTablet[]): Fila {
+  const convocatoria = lista(vista.convocatoriasExamen)[0];
+  if (!convocatoria || cambios.length === 0) return vista;
+  const inscripciones = lista(vista.inscripcionesExamen).map((i) => ({ ...i }));
+  let bloques = lista(convocatoria.bloques);
+  for (const c of cambios) {
+    if (c.payload.convocatoriaId !== convocatoria.id) continue;
+    if (c.tipoOperacion === 'FIRMAR_BLOQUE_EXAMEN') {
+      bloques = bloques.map((b) =>
+        b.numero === c.payload.bloque && !b.firmadoEnIsoOpcional
+          ? { ...b, firmadoPorOpcional: c.payload.firmadoPor, firmadoEnIsoOpcional: c.payload.firmadoEnIso }
+          : b,
+      );
+      continue;
+    }
+    const insc: Fila | undefined = inscripciones.find((i) => i.id === c.entidadId);
+    const cambio = c.payload.cambio;
+    if (c.tipoOperacion !== 'EVALUAR_EXAMEN_GRADO' || !insc || !esFila(cambio)) continue;
+    const previa: Fila = esFila(insc.evaluacionOpcional) ? insc.evaluacionOpcional : {};
+    const juntar = (campo: string): Fila => ({
+      ...(esFila(previa[campo]) ? previa[campo] : {}),
+      ...(esFila(cambio[campo]) ? cambio[campo] : {}),
+    });
+    insc.evaluacionOpcional = {
+      ...previa,
+      ...cambio,
+      calificaciones: juntar('calificaciones'),
+      notasPorSeccion: juntar('notasPorSeccion'),
+      evaluadoEnIso: c.creadoEnIso,
+    };
+  }
+  return {
+    ...vista,
+    convocatoriasExamen: [{ ...convocatoria, bloques }],
+    inscripcionesExamen: inscripciones,
+  };
+}
+
 /** Lo único que ve la tablet del sinodal: su examen y los alumnos inscritos. */
-export function vistaSinodal(snapshot: Fila, convocatoriaId: string | undefined): Fila {
+export function vistaSinodal(
+  snapshot: Fila,
+  convocatoriaId: string | undefined,
+  usuarioId?: string,
+): Fila {
   const convocatoria = convocatoriaId ? buscarConvocatoria(snapshot, convocatoriaId) : null;
   const academia = typeof snapshot.academia === 'object' && snapshot.academia !== null ? (snapshot.academia as Fila) : {};
   if (!convocatoria) {
@@ -98,19 +167,28 @@ export function vistaSinodal(snapshot: Fila, convocatoriaId: string | undefined)
       alumnos: [],
     };
   }
+  const bloqueados = new Set(
+    lista(snapshot.alumnos)
+      .filter((a) => a.bloqueadoArco === true)
+      .map((a) => texto(a.id)),
+  );
   const inscripciones = lista(snapshot.inscripcionesExamen)
-    .filter((i) => i.convocatoriaId === convocatoriaId)
+    .filter((i) => i.convocatoriaId === convocatoriaId && !bloqueados.has(texto(i.alumnoId)))
     .map((i) => recortar(i, CAMPOS_INSCRIPCION_PARA_SINODAL));
   const idsAlumnos = new Set(inscripciones.map((i) => texto(i.alumnoId)).filter(Boolean));
   const alumnos = lista(snapshot.alumnos)
-    .filter((a) => idsAlumnos.has(texto(a.id)))
+    .filter((a) => idsAlumnos.has(texto(a.id)) && a.bloqueadoArco !== true)
     .map((a) => recortar(a, CAMPOS_ALUMNO_PARA_SINODAL));
   return {
     academia: recortar(academia, ['id', 'nombre', 'logoUrlOpcional']),
     grados: lista(snapshot.grados),
-    convocatoriasExamen: [convocatoria],
+    convocatoriasExamen: [recortar(convocatoria, CAMPOS_CONVOCATORIA_PARA_SINODAL)],
     inscripcionesExamen: inscripciones,
     alumnos,
+    // Lo que mandó esta tablet y la computadora no aceptó, con su motivo.
+    avisos: usuarioId
+      ? lista(snapshot.cambiosOmitidos).filter((c) => c.usuarioOrigen === usuarioId)
+      : [],
   };
 }
 
@@ -118,6 +196,26 @@ export const OPERACIONES_PERMITIDAS_SINODAL = new Set<string>([
   'EVALUAR_EXAMEN_GRADO',
   'FIRMAR_BLOQUE_EXAMEN',
 ]);
+
+/** Quién firma lo dice la sesión de la tablet, no lo que venga escrito en el evento. */
+export function sellarFirmasSinodal<T extends { tipoOperacion: string; payload: Fila }>(
+  eventos: T[],
+  sesion: { nombre: string; dispositivoId?: string },
+): T[] {
+  return eventos.map((ev) => {
+    if (ev.tipoOperacion !== 'FIRMAR_BLOQUE_EXAMEN') return ev;
+    const escrito = texto(ev.payload.firmadoPor)?.trim().slice(0, 120);
+    return {
+      ...ev,
+      payload: {
+        ...ev.payload,
+        firmadoPor:
+          escrito && escrito !== sesion.nombre ? `${escrito} (QR de ${sesion.nombre})` : sesion.nombre,
+        firmadoEnDispositivo: sesion.dispositivoId ?? null,
+      },
+    };
+  });
+}
 
 /**
  * El sinodal solo escribe calificaciones y firmas de su propio examen.

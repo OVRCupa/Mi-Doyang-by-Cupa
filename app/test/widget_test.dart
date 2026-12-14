@@ -280,16 +280,28 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Inscribir a Mateo (elegible en 6.º Kup) al examen
+      await tester.ensureVisible(
+        find.byKey(const Key('btn-inscribir-examen-alumno-mateo')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const Key('btn-inscribir-examen-alumno-mateo')),
       );
       await tester.pumpAndSettle();
 
       // 2. Cobrar el derecho a examen de Mateo
+      await tester.ensureVisible(
+        find.byKey(const Key('btn-pagar-examen-alumno-mateo')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('btn-pagar-examen-alumno-mateo')));
       await tester.pumpAndSettle();
 
       // 3. Aprobar el examen y promover cinta automáticamente (6.º Kup -> 5.º Kup)
+      await tester.ensureVisible(
+        find.byKey(const Key('btn-aprobar-examen-alumno-mateo')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const Key('btn-aprobar-examen-alumno-mateo')),
       );

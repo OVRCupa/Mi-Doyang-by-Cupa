@@ -6,12 +6,23 @@ import 'almacen_doyang_web.dart'
 export 'almacen_doyang_web.dart'
     if (dart.library.io) 'almacen_doyang_io.dart' show AlmacenArchivoDoyang;
 
+/// El archivo guardado no se puede leer. Antes de lanzar esto, el almacén ya
+/// dejó una copia aparte: nunca se pierde lo que había.
+class ArchivoDanadoException implements Exception {
+  const ArchivoDanadoException();
+}
+
 /// Contrato de persistencia local offline-first para el estado completo de
 /// **Mi Doyang by Cupa** (D-05).
 abstract interface class AlmacenDoyang {
+  /// `null` si todavía no hay nada guardado. Lanza [ArchivoDanadoException] si
+  /// había algo y no se puede leer.
   Future<Map<String, dynamic>?> leer();
   Future<void> guardar(Map<String, dynamic> datos);
   Future<void> borrar();
+
+  /// Deja una copia de lo guardado antes de reemplazarlo por otra cosa.
+  Future<void> apartarCopia();
 }
 
 AlmacenDoyang crearAlmacenPorDefecto() => impl.crearAlmacenPlataforma();
@@ -19,6 +30,7 @@ AlmacenDoyang crearAlmacenPorDefecto() => impl.crearAlmacenPlataforma();
 /// Almacén en memoria para pruebas unitarias, de widgets y vista web.
 class AlmacenMemoriaDoyang implements AlmacenDoyang {
   Map<String, dynamic>? datos;
+  final copias = <Map<String, dynamic>>[];
 
   @override
   Future<Map<String, dynamic>?> leer() async => datos == null
@@ -33,5 +45,11 @@ class AlmacenMemoriaDoyang implements AlmacenDoyang {
   @override
   Future<void> borrar() async {
     datos = null;
+  }
+
+  @override
+  Future<void> apartarCopia() async {
+    final d = datos;
+    if (d != null) copias.add(d);
   }
 }

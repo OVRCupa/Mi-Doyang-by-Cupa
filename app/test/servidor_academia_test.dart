@@ -1,0 +1,414 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mi_doyang_app/estado/almacen_doyang.dart';
+import 'package:mi_doyang_app/estado/almacen_doyang_io.dart' as disco;
+import 'package:mi_doyang_app/estado/controlador_doyang.dart';
+import 'package:mi_doyang_app/servicios/cliente_red_doyang.dart';
+import 'package:mi_doyang_app/servicios/servicio_tickets_y_sync.dart';
+import 'package:mi_doyang_core/mi_doyang_core.dart';
+
+const _config = ConfigBackendDoyang(
+  apiUrl: 'http://192.168.1.50:8097',
+  correo: 'a@b.mx',
+  password: 'de-prueba',
+);
+
+/// Servidor sin red: guarda un estado y entrega cambios de tablets.
+class _Servidor extends ClienteRedDoyang {
+  String identidad = 'srv-1';
+  Map<String, dynamic>? estado;
+  List<CambioRemoto> cambios = <CambioRemoto>[];
+  int subidas = 0;
+  int entradas = 0;
+  int? fallarEnSubida;
+  ErrorRedDoyang? rechazarEntrada;
+
+  @override
+  Future<String> iniciarSesionComputadora(ConfigBackendDoyang config) async {
+    entradas++;
+    final e = rechazarEntrada;
+    if (e != null) throw e;
+    return 'token';
+  }
+
+  @override
+  Future<Map<String, dynamic>?> traerEstado(
+    ConfigBackendDoyang config,
+    String token,
+    String academiaId,
+  ) async =>
+      estado;
+
+  @override
+  Future<PaqueteCambios> traerCambios(
+    ConfigBackendDoyang config,
+    String token, {
+    required int desde,
+  }) async {
+    final lista = cambios.where((c) => c.secuencia > desde).toList();
+    return (
+      cambios: lista,
+      ultimaSecuencia: lista.isEmpty ? desde : lista.last.secuencia,
+      hayMas: false,
+      identidadServidor: identidad,
+    );
+  }
+
+  @override
+  Future<List<RechazoEnvio>> subirEstado(
+    ConfigBackendDoyang config,
+    String token,
+    MotorDoyang motor,
+  ) async {
+    subidas++;
+    if (subidas == fallarEnSubida) throw const ErrorRedDoyang('Sin red');
+    estado = jsonDecode(jsonEncode(motor.aEstadoParaServidor()))
+        as Map<String, dynamic>;
+    motor.marcarOutboxSincronizado();
+    return const <RechazoEnvio>[];
+  }
+}
+
+class _AlmacenDanado extends AlmacenMemoriaDoyang {
+  @override
+  Future<Map<String, dynamic>?> leer() async =>
+      throw const ArchivoDanadoException();
+}
+
+MotorDoyang _conGasto(String concepto) => MotorDoyang.demo()
+  ..registrarGasto(
+    concepto: concepto,
+    categoria: CategoriaGasto.values.first,
+    montoCentavos: 1000,
+    fechaIso: '2026-12-01',
+  );
+
+Map<String, dynamic> _json(MotorDoyang m) =>
+    jsonDecode(jsonEncode(m.toJson())) as Map<String, dynamic>;
+
+void main() {
+  late _Servidor servidor;
+
+  ProviderContainer abrir({
+    AlmacenMemoriaDoyang? almacen,
+    ConfigBackendDoyang config = _config,
+  }) {
+    final c = ProviderContainer(
+      overrides: [
+        almacenDoyangProvider.overrideWithValue(almacen ?? AlmacenMemoriaDoyang()),
+        almacenConexionProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+        puenteLocalProvider.overrideWithValue(null),
+        configBackendDoyangProvider.overrideWithValue(config),
+        clienteRedDoyangProvider.overrideWithValue(servidor),
+      ],
+    );
+    addTearDown(c.dispose);
+    return c;
+  }
+
+  ControladorDoyang ctrl(ProviderContainer c) =>
+      c.read(controladorDoyangProvider.notifier);
+  EstadoAppDoyang estado(ProviderContainer c) => c.read(controladorDoyangProvider);
+
+  setUp(() => servidor = _Servidor());
+
+  group('Sincronizar sin perder datos', () {
+    test('una computadora recién instalada trae los datos, no los borra', () async {
+      servidor.estado = _conGasto('Gasto real').aEstadoParaServidor();
+      final c = abrir();
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).motor.gastos.last.concepto, 'Gasto real');
+      expect(
+        (servidor.estado!['gastos'] as List).last['concepto'],
+        'Gasto real',
+      );
+      expect(estado(c).motor.identidadServidorOpcional, 'srv-1');
+    });
+
+    test('abre lo guardado antes de subir: nunca sube los datos de ejemplo', () async {
+      final almacen = AlmacenMemoriaDoyang()..datos = _json(_conGasto('Guardado'));
+      final c = abrir(almacen: almacen);
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect((servidor.estado!['gastos'] as List).last['concepto'], 'Guardado');
+    });
+
+    test('con datos distintos en los dos lados no sube nada hasta elegir', () async {
+      servidor.estado = _conGasto('Del servidor').aEstadoParaServidor();
+      final almacen = AlmacenMemoriaDoyang()
+        ..datos = _json(MotorDoyang.demo()
+          ..registrarAsistencia(
+            alumnoId: 'alumno-mateo',
+            fechaDiaIso: '2026-12-10',
+            metodo: MetodoAsistencia.qr,
+          ));
+      final c = abrir(almacen: almacen);
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(servidor.subidas, 0);
+      expect(estado(c).choqueDeDatos, isNotNull);
+
+      await ctrl(c).resolverChoque(usarLosDelServidor: true);
+      expect(estado(c).choqueDeDatos, isNull);
+      expect(estado(c).motor.gastos.last.concepto, 'Del servidor');
+      expect(almacen.copias, hasLength(1), reason: 'Lo de aquí queda en una copia.');
+    });
+
+    test('al decidir después, la vuelta automática no insiste', () async {
+      servidor.estado = _conGasto('Del servidor').aEstadoParaServidor();
+      final c = abrir(
+        almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('De aquí')
+          ..registrarAsistencia(
+            alumnoId: 'alumno-mateo',
+            fechaDiaIso: '2026-12-10',
+            metodo: MetodoAsistencia.qr,
+          )),
+      );
+      // Mismo id de gasto en los dos lados no basta: aquí hay algo más.
+      servidor.estado!['gastos'] = <Map<String, dynamic>>[
+        <String, dynamic>{
+          ...(servidor.estado!['gastos'] as List).last as Map<String, dynamic>,
+          'id': 'gasto-solo-del-servidor',
+        },
+      ];
+      await ctrl(c).sincronizarConServidorDoyang();
+      ctrl(c).posponerChoque();
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect(estado(c).choqueDeDatos, isNull);
+      expect(servidor.subidas, 0);
+    });
+
+    test('si ya es el servidor de siempre, sube sin preguntar', () async {
+      servidor.estado = _conGasto('Viejo').aEstadoParaServidor();
+      final local = MotorDoyang.demo()..ligarAServidor('srv-1');
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(local));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(servidor.subidas, 1);
+      expect(estado(c).choqueDeDatos, isNull);
+    });
+
+    test('el aviso de lo que llegó no se pierde si falla la segunda subida', () async {
+      final motor = MotorDoyang.demo();
+      servidor
+        ..cambios = <CambioRemoto>[
+          CambioRemoto.fromJson(<String, dynamic>{
+            'secuencia': 1,
+            'id': 'asis-1',
+            'tipoOperacion': 'REGISTRAR_ASISTENCIA',
+            'entidadId': 'alumno-mateo',
+            'payload': <String, dynamic>{
+              'id': 'asis-tab-1',
+              'academiaId': motor.academia.id,
+              'alumnoId': 'alumno-mateo',
+              'fechaDiaIso': '2026-12-11',
+              'metodo': 'qr',
+            },
+          }),
+        ]
+        ..fallarEnSubida = 2;
+      final almacen = AlmacenMemoriaDoyang();
+      final c = abrir(almacen: almacen);
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      final avisos = '${estado(c).avisoExito ?? ''}${estado(c).avisoError ?? ''}';
+      expect(avisos, contains('1 cambio'));
+      await Future<void>.delayed(Duration.zero);
+      expect(almacen.datos!['ultimaSecuenciaCambiosRemotos'], 1);
+    });
+
+    test('tras la vuelta automática la pantalla ya no dice que falta subir', () async {
+      final c = abrir();
+      await ctrl(c).cargado;
+      ctrl(c).registrarNuevoGasto(
+        concepto: 'x',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+      );
+      var avisos = 0;
+      c.listen(controladorDoyangProvider, (_, _) => avisos++);
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect(avisos, greaterThan(0));
+      expect(estado(c).motor.colaOutbox.where((e) => !e.sincronizado), isEmpty);
+    });
+
+    test('con la contraseña mal, la vuelta automática deja de insistir', () async {
+      servidor.rechazarEntrada =
+          const ErrorRedDoyang('Correo o contraseña incorrectos.', estado: 401);
+      final c = abrir();
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      expect(servidor.entradas, 1);
+      expect(estado(c).avisoError, contains('contraseña'));
+    });
+
+    test('un archivo dañado se avisa y los datos vuelven del servidor', () async {
+      servidor.estado = _conGasto('En el servidor').aEstadoParaServidor();
+      final c = abrir(almacen: _AlmacenDanado());
+      await ctrl(c).cargado;
+      expect(estado(c).avisoError, contains('dañado'));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).motor.gastos.last.concepto, 'En el servidor');
+    });
+  });
+
+  group('Conexión', () {
+    test('la app no trae correo ni contraseña de fábrica', () async {
+      final fabrica = ConfigBackendDoyang.desdeEntorno();
+      expect(fabrica.apiUrl, isEmpty);
+      expect(fabrica.correo, isEmpty);
+      expect(fabrica.password, isEmpty);
+      final c = abrir(config: fabrica);
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(servidor.entradas, 0);
+      expect(estado(c).avisoError, contains('Conectar servidor'));
+    });
+
+    test('conectar valida, prueba y no guarda la contraseña', () async {
+      final c = abrir(config: const ConfigBackendDoyang(apiUrl: ''));
+      Future<String?> conectar(String d) => ctrl(c)
+          .conectarConServidor(direccion: d, correo: 'a@b.mx', password: 'secreta');
+      for (final mala in <String>[
+        '',
+        'http://ejemplo.com',
+        'http://10.ejemplo.com',
+        'ftp://192.168.1.2',
+        '192.168.1.2:8097/otra',
+        'http://u:p@192.168.1.2',
+      ]) {
+        expect(await conectar(mala), isNotNull, reason: mala);
+      }
+      expect(await conectar('192.168.1.2:8097'), isNull);
+      expect(c.read(conexionServidorProvider).apiUrl, 'http://192.168.1.2:8097');
+      final guardado =
+          (c.read(almacenConexionProvider) as AlmacenMemoriaDoyang).datos;
+      expect(jsonEncode(guardado), isNot(contains('secreta')));
+      servidor.rechazarEntrada = const ErrorRedDoyang('No coincide.', estado: 401);
+      expect(await conectar('192.168.1.2:8097'), 'No coincide.');
+    });
+  });
+
+  group('Cliente de red', () {
+    late HttpServer http;
+    late List<Map<String, dynamic>> cuerpos;
+    late Object Function(HttpRequest r, Map<String, dynamic> cuerpo) responder;
+
+    setUp(() async {
+      cuerpos = <Map<String, dynamic>>[];
+      http = await HttpServer.bind('127.0.0.1', 0);
+      http.listen((r) async {
+        final texto = await utf8.decoder.bind(r).join();
+        final cuerpo = texto.isEmpty
+            ? <String, dynamic>{}
+            : jsonDecode(texto) as Map<String, dynamic>;
+        cuerpos.add(cuerpo);
+        final x = responder(r, cuerpo);
+        r.response.headers.set('Content-Type', 'application/json; charset=utf-8');
+        r.response.write(x is String ? x : jsonEncode(x));
+        await r.response.close();
+      });
+    });
+    tearDown(() => http.close(force: true));
+
+    ConfigBackendDoyang config() => ConfigBackendDoyang(
+          apiUrl: 'http://127.0.0.1:${http.port}',
+          tokenJwt: 't',
+        );
+
+    MotorDoyang conCola() => MotorDoyang.demo()
+      ..registrarAsistencia(
+        alumnoId: 'alumno-mateo',
+        fechaDiaIso: '2026-12-10',
+        metodo: MetodoAsistencia.qr,
+      );
+
+    test('una página de bienvenida del Wi-Fi no cuenta como enviado', () async {
+      responder = (_, _) => '<html>Bienvenido</html>';
+      final motor = conCola();
+      final antes = motor.colaOutbox.where((e) => !e.sincronizado).length;
+      expect(antes, greaterThan(0));
+      await expectLater(
+        const ClienteRedDoyang().subirEstado(config(), 't', motor),
+        throwsA(isA<ErrorRedDoyang>()),
+      );
+      expect(motor.colaOutbox.where((e) => !e.sincronizado), hasLength(antes));
+    });
+
+    test('id repetido se manda con otro; lo rechazado se aparta y no atora', () async {
+      final motor = conCola();
+      motor.registrarGasto(
+        concepto: 'x',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+        fechaIso: '2026-12-01',
+      );
+      final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).toList();
+      final repetido = pendientes.first.id;
+      final malo = pendientes.last.id;
+      responder = (_, cuerpo) => <String, dynamic>{
+            'ok': true,
+            'rechazados': <Map<String, dynamic>>[
+              for (final e in cuerpo['eventos'] as List)
+                if (e['id'] == repetido)
+                  <String, dynamic>{'id': repetido, 'codigo': 'CONFLICTO_ID', 'motivo': 'ya usado'}
+                else if (e['id'] == malo)
+                  <String, dynamic>{'id': malo, 'codigo': 'DATOS_INVALIDOS', 'motivo': 'no se puede'},
+            ],
+          };
+      final fuera =
+          await const ClienteRedDoyang().subirEstado(config(), 't', motor);
+      expect(fuera.map((r) => r.id), <String>[malo]);
+      expect(motor.colaOutbox.where((e) => !e.sincronizado), isEmpty);
+      expect(cuerpos, hasLength(2));
+      expect((cuerpos.last['eventos'] as List).single['id'], startsWith('$repetido-'));
+      expect(cuerpos.first['permitirParcial'], isTrue);
+      expect((cuerpos.first['snapshot'] as Map)['colaOutbox'], isEmpty);
+    });
+
+    test('si el servidor insiste en el conflicto, no se queda en un ciclo', () async {
+      responder = (_, cuerpo) => <String, dynamic>{
+            'ok': true,
+            'rechazados': <Map<String, dynamic>>[
+              for (final e in cuerpo['eventos'] as List)
+                <String, dynamic>{'id': e['id'], 'codigo': 'CONFLICTO_ID', 'motivo': 'ya usado'},
+            ],
+          };
+      final fuera =
+          await const ClienteRedDoyang().subirEstado(config(), 't', conCola());
+      expect(fuera, isNotEmpty);
+      expect(cuerpos, hasLength(2));
+    });
+
+    test('el QR lleva la dirección del Wi-Fi, no 127.0.0.1', () async {
+      responder = (_, _) => <String, dynamic>{
+            'codigo': 'Q1w2E3r4T5y6U7i8O9p0-_abcdEFGH',
+            'direcciones': <String>['http://192.168.1.20:8097'],
+          };
+      final qr = await const ClienteRedDoyang().pedirQrSinodal(
+        config(),
+        't',
+        convocatoriaId: 'c',
+        nombreSinodal: 'Park',
+      );
+      expect(qr.enlace.servidor, 'http://192.168.1.20:8097');
+      expect(qr.enlace.soloFuncionaEnEstaComputadora, isFalse);
+    });
+  });
+
+  group('Archivo en disco', () {
+    test('guarda el anterior, lo recupera y aparta el dañado', () async {
+      final dir = await Directory.systemTemp.createTemp('mi-doyang-');
+      addTearDown(() => dir.delete(recursive: true));
+      disco.AlmacenArchivoDoyang a() => disco.AlmacenArchivoDoyang(directorio: () async => dir);
+      final ruta = '${dir.path}${Platform.pathSeparator}mi_doyang_estado.json';
+      expect(await a().leer(), isNull);
+      await a().guardar(<String, dynamic>{'v': 1});
+      await a().guardar(<String, dynamic>{'v': 2});
+      expect(await a().leer(), <String, dynamic>{'v': 2});
+      await File(ruta).writeAsString('{"v":');
+      expect(await a().leer(), <String, dynamic>{'v': 1});
+      expect(dir.listSync().where((f) => f.path.contains('.copia-')), hasLength(1));
+      await File('$ruta.bak').writeAsString('x');
+      await expectLater(a().leer(), throwsA(isA<ArchivoDanadoException>()));
+    });
+  });
+}

@@ -23,48 +23,54 @@ vuelve a subir su estado ──────────►
 
 ## Configurar una vez
 
-1. **Mismo Wi-Fi:** la computadora y la tablet en la misma red.
-2. **Servidor en la computadora:** en la carpeta `backend`, abrir una terminal y correr
+### Con la app instalada en Windows (lo normal)
 
-   ```
-   npm run academia
-   ```
+1. La computadora y la tablet, en el mismo Wi-Fi de la academia (no uno público).
+2. No hay que instalar ni escribir nada más: el servidor va dentro de la app y
+   crea su propia clave y contraseña.
+3. La primera vez que se genere un **QR del sinodal**, la app pide **Permitir
+   tablets en este Wi-Fi**. Si Windows pregunta, aceptar solo **redes privadas**.
+   Queda recordado en esa computadora.
 
-   Muestra una línea como `Dirección para la app y las tablets: http://192.168.1.20:8097`.
-   Esa es la dirección que se usa en los pasos siguientes.
-3. **Clave propia del servidor:** antes de usarlo con datos reales, poner una
-   clave larga en la variable `MI_DOYANG_JWT_SECRET`. Si no, el servidor avisa
-   que está usando la clave de desarrollo.
-4. **Firewall de Windows:** la primera vez que corre, Windows pregunta si deja
-   pasar a Node.js. Aceptar para **redes privadas**. (Puerto 8097.)
-5. **Abrir Mi Doyang en la computadora con esa dirección:**
+Los datos se guardan en `%APPDATA%\mi-doyang-by-cupa\datos`. Ahí quedan también
+el respaldo (`.bak`) y las copias que se apartan (`.copia-…`).
 
-   ```
-   flutter run -d windows --dart-define=MI_DOYANG_API_URL=http://192.168.1.20:8097
-   ```
+### Con el servidor aparte (carpeta `backend`)
 
-   Con esa dirección, la computadora sincroniza sola y el QR del sinodal sale bien.
-   Si se abre sin ella, el QR apunta a `127.0.0.1` y la app avisa que la tablet
-   no podrá entrar.
-6. **App en la tablet:** compilar para Android (por ejemplo `flutter run -d <tablet>`).
-   La primera vez pide permiso de la cámara.
+1. Crear la cuenta de quien administra: `npm run crear-dueno`.
+2. Encenderlo para la red: `npm run academia`. Muestra la dirección, por ejemplo
+   `http://192.168.1.20:8097`. Sin cuenta creada no arranca.
+3. La clave de sesiones se crea sola en `data/clave_sesiones.txt`; no se comparte
+   ni se sube al repositorio. También se puede dar en `MI_DOYANG_JWT_SECRET`
+   (mínimo 32 caracteres). Ver `.env.example`.
+4. En la computadora de recepción: **Conectar servidor**, con esa dirección, correo
+   y contraseña. La contraseña no se guarda: se pide al abrir la app.
+
+Si la computadora y el servidor tienen datos distintos, la app pregunta con cuáles
+seguir. No se juntan: los que no se elijan quedan en una copia.
 
 ## El día del examen
 
-1. En la computadora: **Exámenes y Cintas → QR del sinodal**, escribir el nombre
-   del sinodal y **Generar QR**.
+1. En la computadora, **Exámenes y Cintas**: revisar la fecha, acomodar a los
+   alumnos en sus bloques y, al imprimir las pegatinas, **Fijar números**. Luego
+   **QR del sinodal**, escribir su nombre y **Generar QR**.
 2. En la tablet: abrir Mi Doyang, tocar **Sinodal** y apuntar la cámara al QR.
    Si la cámara no abre, se puede pegar el enlace que aparece debajo del QR.
-3. El sinodal elige el bloque, califica por fila (deslizando de 5 en 5) y al
+3. El sinodal elige el bloque, califica por fila (5 alumnos en la tablet, 3 o 1 en pantallas chicas) y al
    final toca **Firmar bloque**.
 4. En la parte de arriba de la tablet dice cuántos cambios faltan por mandar.
-   Al terminar el examen: **Terminar en esta tablet** (solo deja salir cuando
-   ya se mandó todo).
+   Al terminar el examen: **Terminar en esta tablet**. Si falta algo por mandar,
+   avisa antes de borrar.
 
-El QR solo sirve el día del examen, para ese examen y una sola vez.
+El QR solo sirve el día del examen, para ese examen y para una tablet. Lo que se
+calificó ese día se puede mandar hasta 7 días después. Si el servidor no acepta un
+cambio, la tablet lo muestra en **Ver cuáles**.
 
 ## Pendientes conocidos
 
+- Solo una computadora de recepción por academia: si dos suben al mismo servidor,
+  gana la última. No usar dos a la vez.
+- La app maneja un examen a la vez; todavía no hay pantalla para crear el siguiente.
 - `usesCleartextTraffic="true"` en Android: la tablet habla por `http` dentro
   del Wi-Fi. Regresarlo a `false` cuando el servidor tenga HTTPS.
 - iPhone: todavía no hay app de iOS.

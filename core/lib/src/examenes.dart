@@ -373,6 +373,72 @@ class EvaluacionExamen {
     );
   }
 
+  /// Copia con el comentario de una sección, aunque todavía no tenga
+  /// calificación. Un texto vacío borra el comentario.
+  EvaluacionExamen conNota(
+    SeccionExamen seccion,
+    String nota, {
+    required String evaluadoEnIso,
+  }) {
+    final notas = Map<SeccionExamen, String>.from(notasPorSeccion);
+    if (nota.trim().isEmpty) {
+      notas.remove(seccion);
+    } else {
+      notas[seccion] = nota.trim();
+    }
+    return copyWith(notasPorSeccion: notas, evaluadoEnIso: evaluadoEnIso);
+  }
+
+  /// Secciones que todavía no tienen calificación, en el orden de la hoja.
+  List<SeccionExamen> get seccionesFaltantes => SeccionExamen.values
+      .where((s) => !calificaciones.containsKey(s))
+      .toList();
+
+  /// Suma un cambio hecho en otro aparato sin borrar lo que ya estaba: solo
+  /// toca las secciones, comentarios o dictamen que vienen en [cambio].
+  EvaluacionExamen conCambio(
+    Map<String, dynamic> cambio, {
+    required String evaluadoEnIso,
+  }) {
+    var r = copyWith(evaluadoEnIso: evaluadoEnIso);
+    final califs = cambio['calificaciones'];
+    if (califs is Map) {
+      for (final e in califs.entries) {
+        final seccion = SeccionExamen.desdeClave(e.key.toString());
+        final valor = e.value;
+        if (seccion == null || valor is! num) continue;
+        r = r.conCalificacion(
+          seccion,
+          valor.toDouble(),
+          evaluadoEnIso: evaluadoEnIso,
+        );
+      }
+    }
+    final notas = cambio['notasPorSeccion'];
+    if (notas is Map) {
+      for (final e in notas.entries) {
+        final seccion = SeccionExamen.desdeClave(e.key.toString());
+        final valor = e.value;
+        if (seccion == null || valor is! String) continue;
+        r = r.conNota(seccion, valor, evaluadoEnIso: evaluadoEnIso);
+      }
+    }
+    final observaciones = cambio['observaciones'];
+    final trazos = cambio['trazosSPenJsonOpcional'];
+    r = r.copyWith(
+      observaciones: observaciones is String ? observaciones : null,
+      trazosSPenJsonOpcional: trazos is String ? trazos : null,
+    );
+    if (cambio.containsKey('dictamenManualOpcional')) {
+      final dictamen = cambio['dictamenManualOpcional'];
+      r = r.conDictamen(
+        dictamen is bool ? dictamen : null,
+        evaluadoEnIso: evaluadoEnIso,
+      );
+    }
+    return r;
+  }
+
   /// Copia con el dictamen manual. Pasa `null` para que decida el promedio.
   EvaluacionExamen conDictamen(bool? dictamen, {required String evaluadoEnIso}) {
     return EvaluacionExamen(
@@ -518,6 +584,22 @@ class InscripcionExamen {
   });
 
   bool get falto => presenteOpcional == false;
+
+  /// Copia sin bloque ni número (el alumno vuelve a "por acomodar").
+  InscripcionExamen sinBloque() => InscripcionExamen(
+        id: id,
+        convocatoriaId: convocatoriaId,
+        alumnoId: alumnoId,
+        gradoActualId: gradoActualId,
+        gradoAspiradoId: gradoAspiradoId,
+        cargoId: cargoId,
+        excepcionAutorizada: excepcionAutorizada,
+        motivoExcepcionOpcional: motivoExcepcionOpcional,
+        consentimientoTutorAceptado: consentimientoTutorAceptado,
+        evaluacionOpcional: evaluacionOpcional,
+        presenteOpcional: presenteOpcional,
+        invitacionEnviadaEnIsoOpcional: invitacionEnviadaEnIsoOpcional,
+      );
 
   InscripcionExamen copyWith({
     String? id,

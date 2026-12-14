@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, shell } from 'electron';
-import { crearServidorHttpDoyang, RepositorioSqliteDoyang } from './servidor-embebido.mjs';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { crearAlmacen } from './datos-locales.mjs';
+import { abrirServidorLocal, PUERTO_API } from './servidor-local.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,9 +28,9 @@ const MIME_TYPES = {
 };
 
 let ventanaPrincipal = null;
-let servidorApi = null;
+let servidorLocal = null;
 let servidorUi = null;
-let repositorioSqlite = null;
+let almacen = null;
 
 function resolverCarpetaWeb() {
   const rutaUnpacked = path.join(__dirname.replace('app.asar', 'app.asar.unpacked'), 'app-web');
@@ -39,52 +40,62 @@ function resolverCarpetaWeb() {
   return path.join(__dirname, 'app-web');
 }
 
-async function iniciarBackendEmbebido() {
-  const carpetaDatos = path.join(app.getPath('userData'), 'datos');
-  fs.mkdirSync(carpetaDatos, { recursive: true });
-  const rutaSqlite = path.join(carpetaDatos, 'mi_doyang.sqlite');
-
-  const repo = new RepositorioSqliteDoyang(rutaSqlite);
-  await repo.inicializar();
-  await repo.sembrarDemoDesarrollo();
-
-  const server = crearServidorHttpDoyang({
-    repo,
-    jwtSecret: process.env.MI_DOYANG_JWT_SECRET ?? 'local-desktop-mi-doyang-cupa-2026',
-  });
-
-  await new Promise((resolve) => {
-    server.once('error', (err) => {
-      if (err && err.code === 'EADDRINUSE') {
-        console.log('[mi-doyang] Puerto API 8097 ya activo; reutilizando instancia existente.');
-        try {
-          repo.cerrar();
-        } catch {}
-        resolve();
-        return;
-      }
-      console.error('[mi-doyang] Aviso en API local:', err);
-      resolve();
+/** Solo la ventana principal, en su propia página, puede usar el puente. */
+function registrarPuente(urlUi) {
+  const atender = (canal, accion) =>
+    ipcMain.handle(canal, (evento, ...args) => {
+      const marco = evento.senderFrame;
+      const esPrincipal =
+        ventanaPrincipal !== null &&
+        evento.sender === ventanaPrincipal.webContents &&
+        marco === ventanaPrincipal.webContents.mainFrame &&
+        new URL(marco.url).origin === urlUi;
+      if (!esPrincipal) throw new Error('Acceso denegado.');
+      return accion(...args);
     });
+  atender('datos:leer', (nombre) => almacen.leer(nombre));
+  atender('datos:guardar', (nombre, texto) => almacen.guardar(nombre, texto));
+  atender('datos:borrar', (nombre) => almacen.borrar(nombre));
+  atender('datos:copia', (nombre) => almacen.apartarCopia(nombre));
+  atender('servidor:conexion', () => servidorLocal?.conexion ?? null);
+  atender('servidor:permitir-tablets', () => servidorLocal?.permitirTablets() ?? []);
+}
 
-    server.listen(8097, '127.0.0.1', () => {
-      servidorApi = server;
-      repositorioSqlite = repo;
-      console.log(`[mi-doyang] API SQLite activa en http://127.0.0.1:8097 (${rutaSqlite})`);
-      resolve();
+async function iniciarServidorLocal(carpeta, urlUi) {
+  try {
+    servidorLocal = await abrirServidorLocal({ carpeta, origenInterfaz: urlUi });
+  } catch (err) {
+    console.error('[mi-doyang] No se pudo abrir el servidor local:', err);
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Mi Doyang by Cupa',
+      message:
+        err?.code === 'EADDRINUSE'
+          ? `Otro programa está usando el puerto ${PUERTO_API}.`
+          : 'No se pudo abrir el servidor de la academia.',
+      detail:
+        'Puedes cobrar y registrar: todo se guarda en esta computadora. Las tablets no ' +
+        'podrán conectarse hasta que cierres el otro programa y vuelvas a abrir Mi Doyang.',
     });
-  });
+  }
 }
 
 function iniciarServidorUi() {
   const raizWeb = resolverCarpetaWeb();
 
   const srv = http.createServer((req, res) => {
-    const urlLimpia = decodeURIComponent((req.url ?? '/').split('?')[0]);
+    let urlLimpia;
+    try {
+      urlLimpia = decodeURIComponent((req.url ?? '/').split('?')[0]);
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
     const relativa = urlLimpia === '/' ? 'index.html' : urlLimpia.replace(/^\/+/, '');
     let rutaArchivo = path.resolve(raizWeb, relativa);
 
-    if (!rutaArchivo.startsWith(path.resolve(raizWeb))) {
+    if (!rutaArchivo.startsWith(path.resolve(raizWeb) + path.sep)) {
       res.writeHead(403);
       res.end('Acceso denegado');
       return;
@@ -148,12 +159,19 @@ async function crearVentanaPrincipal(urlUi) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       spellcheck: false,
+      preload: path.join(__dirname, 'preload.cjs'),
     },
   });
 
+  // La ventana principal nunca sale de la app.
+  ventanaPrincipal.webContents.on('will-navigate', (evento, destino) => {
+    if (new URL(destino).origin !== urlUi) evento.preventDefault();
+  });
+
   ventanaPrincipal.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://127.0.0.1') || url.startsWith('blob:') || url.startsWith('data:')) {
+    if (url.startsWith(`${urlUi}/`) || url.startsWith('blob:') || url.startsWith('data:') || url === 'about:blank') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -161,10 +179,12 @@ async function crearVentanaPrincipal(urlUi) {
           height: 740,
           title: 'Comprobante — Mi Doyang by Cupa',
           autoHideMenuBar: false,
+          // El comprobante es solo para imprimir: no usa el puente.
+          webPreferences: { preload: undefined, contextIsolation: true, nodeIntegration: false, sandbox: true },
         },
       };
     }
-    shell.openExternal(url);
+    if (/^(https:|mailto:|tel:)/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
 
@@ -193,21 +213,28 @@ if (!tieneCandadoInstancia) {
   });
 
   app.whenReady().then(async () => {
-    await iniciarBackendEmbebido();
+    const carpeta = path.join(app.getPath('userData'), 'datos');
+    almacen = crearAlmacen(carpeta);
+    // Primero la interfaz: el servidor solo acepta páginas de esa dirección.
     const urlUi = await iniciarServidorUi();
+    await iniciarServidorLocal(carpeta, urlUi);
+    registrarPuente(urlUi);
     await crearVentanaPrincipal(urlUi);
-  });
-
-  app.on('window-all-closed', () => {
-    try {
-      servidorUi?.close();
-    } catch {}
-    try {
-      servidorApi?.close();
-    } catch {}
-    try {
-      repositorioSqlite?.cerrar();
-    } catch {}
+  }).catch((err) => {
+    dialog.showErrorBox('Mi Doyang by Cupa', `No se pudo abrir la app: ${err?.message ?? err}`);
     app.quit();
   });
+
+  let cerrando = false;
+  app.on('before-quit', (evento) => {
+    if (cerrando) return;
+    cerrando = true;
+    evento.preventDefault();
+    Promise.allSettled([almacen?.terminar(), servidorLocal?.cerrar()]).then(() => {
+      servidorUi?.close();
+      app.exit(0);
+    });
+  });
+
+  app.on('window-all-closed', () => app.quit());
 }

@@ -25,12 +25,29 @@ typedef PaqueteCambios = ({
   List<CambioRemoto> cambios,
   int ultimaSecuencia,
   bool hayMas,
+  String identidadServidor,
 });
 
-/// QR que la computadora le muestra al sinodal.
-typedef QrSinodal = ({EnlaceEntrada enlace, String expiraEnIso});
+/// Lo que el servidor no aceptó de un envío, con su motivo en español.
+typedef RechazoEnvio = ({String id, String codigo, String motivo});
 
-/// Habla con el servidor de la academia (`npm run academia` en la PC).
+/// Qué pasó con un lote mandado desde una tablet.
+typedef ResultadoEnvio = ({Set<String> aceptados, List<RechazoEnvio> rechazados});
+
+/// QR que la computadora le muestra al sinodal.
+///
+/// [direcciones]: con cuáles llegan las tablets a esta computadora. Vacía si el
+/// servidor solo atiende a la propia computadora.
+typedef QrSinodal = ({
+  EnlaceEntrada enlace,
+  String expiraEnIso,
+  List<String> direcciones,
+});
+
+/// Sesión de la tablet y, junto con ella, lo que le toca ver.
+typedef EntradaSinodal = ({SesionDispositivo sesion, Map<String, dynamic>? vista});
+
+/// Habla con el servidor de la academia, que corre en la computadora.
 ///
 /// - La tablet del sinodal (y luego los celulares) usan su [SesionDispositivo].
 /// - La computadora de recepción usa usuario y contraseña de [ConfigBackendDoyang].
@@ -45,22 +62,31 @@ class ClienteRedDoyang {
     String url, {
     String? token,
     Map<String, dynamic>? cuerpo,
+    required String debeTraer,
+    Duration espera = const Duration(seconds: 15),
   }) async {
     final ({int estado, Map<String, dynamic> json}) r;
     try {
-      r = await impl.pedirJson(metodo, url, token: token, cuerpo: cuerpo);
-    } on UnsupportedError {
-      rethrow;
+      r = await impl.pedirJson(metodo, url, token: token, cuerpo: cuerpo, espera: espera);
     } on Object {
       throw const ErrorRedDoyang(
-        'No encontré el servidor de la academia. Revisa que la tablet esté en el '
-        'mismo Wi-Fi que la computadora y que el servidor esté encendido.',
+        'No encontré la computadora de la academia. Revisa que los dos equipos '
+        'estén en el mismo Wi-Fi y que Mi Doyang esté abierto en la computadora.',
       );
     }
-    if (r.estado >= 200 && r.estado < 300) return r.json;
-    final mensaje = r.json['error'];
+    if (r.estado >= 200 && r.estado < 300) {
+      if (r.json.containsKey(debeTraer)) return r.json;
+      // Un Wi-Fi con página de bienvenida contesta 200 a todo. Si se tomara por
+      // bueno, se marcaría como enviado algo que nunca llegó.
+      throw const ErrorRedDoyang(
+        'Contestó otro equipo, no Mi Doyang. Revisa que el Wi-Fi sea el de la academia.',
+      );
+    }
+    final mensaje = (r.json['error'] as Object?)
+        ?.toString()
+        .replaceFirst(RegExp(r'^[A-Z_]+: '), '');
     throw ErrorRedDoyang(
-      mensaje is String && mensaje.isNotEmpty
+      mensaje != null && mensaje.isNotEmpty
           ? mensaje
           : 'El servidor respondió con un error (${r.estado}).',
       estado: r.estado,
@@ -69,20 +95,31 @@ class ClienteRedDoyang {
 
   // ── Celular o tablet ─────────────────────────────────────────────────────
 
-  /// Canjea el código del QR por la sesión del dispositivo.
-  Future<SesionDispositivo> vincular(
+  /// Canjea el QR del sinodal por la sesión de esta tablet.
+  ///
+  /// [claveCanje] es al azar y la guarda la tablet: si la respuesta se pierde en
+  /// el camino, repetir con la misma clave regresa la misma sesión en vez de un
+  /// QR quemado.
+  Future<EntradaSinodal> entrarComoSinodal(
     EnlaceEntrada enlace, {
-    required String nombreDispositivo,
+    required String claveCanje,
   }) async {
     final json = await _pedir(
       'POST',
       '${_base(enlace.servidor)}/api/v1/dispositivos/vincular',
+      debeTraer: 'token',
       cuerpo: <String, dynamic>{
         'codigo': enlace.codigo,
-        'nombreDispositivo': nombreDispositivo,
+        'nombreDispositivo': 'Tablet del sinodal',
+        'rolEsperado': 'sinodal',
+        'claveCanje': claveCanje,
       },
     );
-    return SesionDispositivo.desdeVinculacion(enlace.servidor, json);
+    final vista = json['snapshot'];
+    return (
+      sesion: SesionDispositivo.desdeVinculacion(enlace.servidor, json),
+      vista: vista is Map ? Map<String, dynamic>.from(vista) : null,
+    );
   }
 
   /// Lo que le toca ver a esta sesión (para el sinodal: solo su examen).
@@ -92,6 +129,7 @@ class ClienteRedDoyang {
       '${_base(sesion.servidor)}/api/v1/academias/'
       '${Uri.encodeComponent(sesion.academiaId)}/mi-vista',
       token: sesion.token,
+      debeTraer: 'snapshot',
     );
     final snapshot = json['snapshot'];
     if (snapshot is! Map) {
@@ -103,23 +141,42 @@ class ClienteRedDoyang {
     return Map<String, dynamic>.from(snapshot);
   }
 
-  /// Manda los cambios hechos en el dispositivo. Regresa los ids que el
-  /// servidor aceptó (todos, o ninguno si lanza).
-  Future<Set<String>> enviarEventos(
+  static List<RechazoEnvio> _rechazos(Map<String, dynamic> json) => <RechazoEnvio>[
+        if (json['rechazados'] case final List<dynamic> lista)
+          for (final r in lista.whereType<Map<dynamic, dynamic>>())
+            (
+              id: '${r['id'] ?? ''}',
+              codigo: '${r['codigo'] ?? ''}',
+              motivo: '${r['motivo'] ?? 'el servidor no lo aceptó'}',
+            ),
+      ];
+
+  /// Manda los cambios hechos en el dispositivo. Los que el servidor no acepta
+  /// regresan aparte, con su motivo, y no frenan a los demás.
+  Future<ResultadoEnvio> enviarEventos(
     SesionDispositivo sesion,
     List<EventoOutbox> eventos,
   ) async {
-    if (eventos.isEmpty) return <String>{};
-    await _pedir(
+    if (eventos.isEmpty) {
+      return (aceptados: <String>{}, rechazados: const <RechazoEnvio>[]);
+    }
+    final json = await _pedir(
       'POST',
       '${_base(sesion.servidor)}/api/v1/sync/outbox',
       token: sesion.token,
+      debeTraer: 'ok',
       cuerpo: <String, dynamic>{
         'academiaId': sesion.academiaId,
+        'permitirParcial': true,
         'eventos': eventos.map((e) => e.toJson()).toList(),
       },
     );
-    return eventos.map((e) => e.id).toSet();
+    final rechazados = _rechazos(json);
+    final ids = rechazados.map((r) => r.id).toSet();
+    return (
+      aceptados: eventos.map((e) => e.id).where((id) => !ids.contains(id)).toSet(),
+      rechazados: rechazados,
+    );
   }
 
   // ── Computadora de recepción ─────────────────────────────────────────────
@@ -130,6 +187,7 @@ class ClienteRedDoyang {
     final json = await _pedir(
       'POST',
       '${_base(config.apiUrl)}/api/v1/auth/login',
+      debeTraer: 'token',
       cuerpo: <String, dynamic>{
         'correo': config.correo,
         'password': config.password,
@@ -142,27 +200,75 @@ class ClienteRedDoyang {
     return token;
   }
 
-  /// Sube el estado completo aunque no haya operaciones pendientes, para que
-  /// el sinodal y los celulares vean lo último (alumnos, bloques, números).
-  Future<void> subirEstado(
+  static const _eventosPorEnvio = 500;
+  static const _esperaEstado = Duration(seconds: 60);
+
+  /// Sube lo pendiente y el estado completo, para que el sinodal y los
+  /// celulares vean lo último (alumnos, bloques, números). Regresa lo que el
+  /// servidor no aceptó, ya apartado de la cola para que no la atore.
+  Future<List<RechazoEnvio>> subirEstado(
     ConfigBackendDoyang config,
     String token,
     MotorDoyang motor,
   ) async {
-    final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).toList();
-    await _pedir(
-      'POST',
-      '${_base(config.apiUrl)}/api/v1/sync/outbox',
+    final fuera = <RechazoEnvio>[];
+    final renombrados = <String>{};
+    while (true) {
+      final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).toList();
+      final lote = pendientes.take(_eventosPorEnvio).toList();
+      final ultimo = lote.length == pendientes.length;
+      final json = await _pedir(
+        'POST',
+        '${_base(config.apiUrl)}/api/v1/sync/outbox',
+        token: token,
+        debeTraer: 'ok',
+        espera: _esperaEstado,
+        cuerpo: <String, dynamic>{
+          'academiaId': motor.academia.id,
+          'permitirParcial': true,
+          'eventos': lote.map((e) => e.toJson()).toList(),
+          if (ultimo) 'snapshot': motor.aEstadoParaServidor(),
+        },
+      );
+      final rechazados = _rechazos(json);
+      final ids = rechazados.map((r) => r.id).toSet();
+      var repetir = false;
+      for (final r in rechazados) {
+        // Otro cambio distinto ya usó ese id: se manda con uno nuevo, una vez.
+        final yaRenombrado = renombrados.any((id) => r.id.startsWith('$id-'));
+        if (r.codigo == 'CONFLICTO_ID' && !yaRenombrado) {
+          renombrados.add(r.id);
+          motor.renombrarEventoOutbox(r.id);
+          repetir = true;
+        } else {
+          motor.apartarEventoRechazado(r.id, r.motivo);
+          fuera.add(r);
+        }
+      }
+      motor.marcarOutboxSincronizado(
+        idsEventos: lote.map((e) => e.id).where((id) => !ids.contains(id)).toSet(),
+      );
+      if (ultimo && !repetir) break;
+    }
+    motor.limpiarOutboxConfirmado();
+    return fuera;
+  }
+
+  /// El estado que tiene guardado el servidor, o `null` si todavía no hay.
+  Future<Map<String, dynamic>?> traerEstado(
+    ConfigBackendDoyang config,
+    String token,
+    String academiaId,
+  ) async {
+    final json = await _pedir(
+      'GET',
+      '${_base(config.apiUrl)}/api/v1/academias/${Uri.encodeComponent(academiaId)}/estado',
       token: token,
-      cuerpo: <String, dynamic>{
-        'academiaId': motor.academia.id,
-        'eventos': pendientes.map((e) => e.toJson()).toList(),
-        'snapshot': motor.toJson(),
-      },
+      debeTraer: 'snapshot',
+      espera: _esperaEstado,
     );
-    motor.marcarOutboxSincronizado(
-      idsEventos: pendientes.map((e) => e.id).toSet(),
-    );
+    final s = json['snapshot'];
+    return s is Map ? Map<String, dynamic>.from(s) : null;
   }
 
   /// Lo que mandaron tablets y celulares desde la última vez.
@@ -175,6 +281,7 @@ class ClienteRedDoyang {
       'GET',
       '${_base(config.apiUrl)}/api/v1/sync/cambios?desde=$desde',
       token: token,
+      debeTraer: 'cambios',
     );
     final lista = json['cambios'] is List ? json['cambios'] as List : const <Object?>[];
     return (
@@ -184,6 +291,7 @@ class ClienteRedDoyang {
           .toList(),
       ultimaSecuencia: (json['ultimaSecuencia'] as num?)?.toInt() ?? desde,
       hayMas: json['hayMas'] == true,
+      identidadServidor: (json['identidadServidor'] as String?) ?? '',
     );
   }
 
@@ -199,14 +307,26 @@ class ClienteRedDoyang {
       'POST',
       '${_base(config.apiUrl)}/api/v1/dispositivos/codigo',
       token: token,
+      debeTraer: 'codigo',
       cuerpo: <String, dynamic>{
         'sinodalConvocatoriaId': convocatoriaId,
         'nombreSinodal': nombreSinodal,
       },
     );
+    final direcciones = <String>[
+      if (json['direcciones'] case final List<dynamic> lista)
+        ...lista.whereType<String>(),
+    ];
+    // La app le habla a su propio servidor por 127.0.0.1, pero la tablet
+    // necesita la dirección de la computadora en el Wi-Fi.
+    final local = EnlaceEntrada.servidorSoloLocal(config.apiUrl);
     return (
-      enlace: EnlaceEntrada(servidor: config.apiUrl, codigo: json['codigo'] as String),
+      enlace: EnlaceEntrada(
+        servidor: local && direcciones.isNotEmpty ? direcciones.first : config.apiUrl,
+        codigo: json['codigo'] as String,
+      ),
       expiraEnIso: (json['expiraEnIso'] as String?) ?? '',
+      direcciones: direcciones,
     );
   }
 }

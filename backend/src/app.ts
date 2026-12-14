@@ -1,23 +1,59 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { firmarJwtDoyang, verificarJwtDoyang, type ClaimsSesionDoyang } from './auth.ts';
-import type { EventoOutboxSync, RepositorioDoyang, TitularVinculacion } from './persistence.ts';
+import {
+  GRACIA_ENVIO_SINODAL_MS,
+  comoRechazo,
+  type EventoOutboxSync,
+  type EventoRechazado,
+  type RepositorioDoyang,
+  type TitularVinculacion,
+} from './persistence.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol } from './vistas_por_rol.ts';
-import { buscarConvocatoria, validarEventosSinodal, ventanaDiaExamen } from './examen_sinodal.ts';
+import {
+  buscarConvocatoria,
+  ponerCambiosRecientes,
+  sellarFirmasSinodal,
+  validarEventosSinodal,
+  ventanaDiaExamen,
+  vistaSinodal,
+} from './examen_sinodal.ts';
 
 export interface OpcionesAppDoyang {
   repo: RepositorioDoyang;
   jwtSecret: string;
-  origenPermitidoCors?: string;
+  /**
+   * Páginas web que pueden llamar al servidor desde un navegador. Sin esto,
+   * ninguna página ajena puede leer datos de la academia. Las apps de Windows y
+   * Android no pasan por aquí.
+   */
+  origenPermitidoCors?: string | readonly string[];
+  /** Direcciones con las que las tablets llegan a esta computadora por el Wi-Fi. */
+  direccionesEnRed?: () => string[];
 }
 
 const LIMITE_BODY_BYTES = 1024 * 1024; // 1 MB máximo por petición
+// La computadora sube el estado completo de la academia: con años de asistencias
+// y cobros pasa de 1 MB. Solo aplica con sesión de dueño o recepción.
+const LIMITE_ESTADO_BYTES = 64 * 1024 * 1024;
+const MAX_INTENTOS_LOGIN = 10;
+const VENTANA_LOGIN_MS = 5 * 60 * 1000;
 const VIGENCIA_QR_INSTRUCTOR_MS = 5 * 60 * 1000; // el QR en pantalla vence en 5 minutos
 const VIGENCIA_INVITACION_FAMILIA_MS = 72 * 60 * 60 * 1000; // el link por WhatsApp vence en 72 horas
 const DURACION_SESION_CELULAR_S = 60 * 60 * 24 * 180; // 180 días; se corta al momento al desvincular
 
 function hashCodigoVinculacion(codigo: string): string {
   return createHash('sha256').update(codigo, 'utf8').digest('hex');
+}
+
+function encabezadosCors(origen: string): Record<string, string> {
+  if (!origen) return { Vary: 'Origin' };
+  return {
+    Vary: 'Origin',
+    'Access-Control-Allow-Origin': origen,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  };
 }
 
 function responderJson(
@@ -31,9 +67,7 @@ function responderJson(
     'Content-Type': 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': origenCors,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    ...encabezadosCors(origenCors),
   });
   res.end(texto);
 }
@@ -50,13 +84,16 @@ export function decodificarSegmentoUrlSeguro(valor: string): string {
   }
 }
 
-async function leerJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function leerJsonBody(
+  req: IncomingMessage,
+  limiteBytes = LIMITE_BODY_BYTES,
+): Promise<Record<string, unknown>> {
   const trozos: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > LIMITE_BODY_BYTES) {
+    if (total > limiteBytes) {
       throw new Error('PAYLOAD_DEMASIADO_GRANDE');
     }
     trozos.push(buf);
@@ -90,16 +127,51 @@ function extraerSesion(req: IncomingMessage, secreto: string): ClaimsSesionDoyan
 }
 
 export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
-  const { repo, jwtSecret, origenPermitidoCors = '*' } = opciones;
+  const { repo, jwtSecret } = opciones;
+  const origenes = new Set(
+    opciones.origenPermitidoCors === undefined
+      ? []
+      : typeof opciones.origenPermitidoCors === 'string'
+        ? [opciones.origenPermitidoCors]
+        : opciones.origenPermitidoCors,
+  );
+  // Frena a quien prueba contraseñas desde la red: por correo y por aparato.
+  const fallosLogin = new Map<string, { cuenta: number; hasta: number }>();
+  const bloqueado = (llave: string) => {
+    const f = fallosLogin.get(llave);
+    if (f && f.hasta <= Date.now()) fallosLogin.delete(llave);
+    return f !== undefined && f.hasta > Date.now() && f.cuenta >= MAX_INTENTOS_LOGIN;
+  };
+  const anotarFallo = (llave: string) => {
+    if (fallosLogin.size > 5000) fallosLogin.clear();
+    const f = fallosLogin.get(llave);
+    if (f && f.hasta > Date.now()) f.cuenta++;
+    else fallosLogin.set(llave, { cuenta: 1, hasta: Date.now() + VENTANA_LOGIN_MS });
+  };
+
+  /** Vista del sinodal con lo que la computadora todavía no termina de aplicar. */
+  const vistaSinodalAlDia = async (
+    estado: Record<string, unknown>,
+    sesion: { academiaId: string; convocatoriaId?: string; sub: string },
+  ) => {
+    const aplicadosHasta = Number(estado.ultimaSecuenciaCambiosRemotos ?? 0);
+    const cambios = [];
+    let desde = Number.isSafeInteger(aplicadosHasta) && aplicadosHasta >= 0 ? aplicadosHasta : 0;
+    for (;;) {
+      const pagina = await repo.listarCambiosParaComputadora(sesion.academiaId, desde, 500);
+      cambios.push(...pagina);
+      if (pagina.length < 500) break;
+      desde = pagina[pagina.length - 1].secuencia;
+    }
+    return ponerCambiosRecientes(vistaSinodal(estado, sesion.convocatoriaId, sesion.sub), cambios);
+  };
 
   return createServer(async (req, res) => {
+    const origen = req.headers.origin ?? '';
+    const origenPermitidoCors = origenes.has('*') ? '*' : origenes.has(origen) ? origen : '';
     try {
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, {
-          'Access-Control-Allow-Origin': origenPermitidoCors,
-          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-        });
+        res.writeHead(204, encabezadosCors(origenPermitidoCors));
         res.end();
         return;
       }
@@ -143,7 +215,25 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
 
+        const llaves = [
+          `correo:${correo.trim().toLowerCase().slice(0, 200)}`,
+          `ip:${req.socket.remoteAddress ?? ''}`,
+        ];
+        if (llaves.some(bloqueado)) {
+          responderJson(
+            res,
+            429,
+            { error: 'Demasiados intentos. Espera 5 minutos y vuelve a probar.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
         const usuario = await repo.autenticarUsuario(correo, password);
+        if (usuario) {
+          for (const llave of llaves) fallosLogin.delete(llave);
+        } else {
+          for (const llave of llaves) anotarFallo(llave);
+        }
         if (!usuario) {
           responderJson(
             res,
@@ -211,14 +301,25 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           responderJson(res, 400, { error: 'Código de vinculación inválido.' }, origenPermitidoCors);
           return;
         }
-        const dispositivoId = `disp-${randomUUID()}`;
+        // La pantalla del sinodal avisa que solo espera un QR de sinodal: así no
+        // gasta ni deja activo el código de un instructor o de una familia.
+        const soloSinodal = body.rolEsperado === 'sinodal';
+        // La tablet manda una clave suya al azar: si se corta la señal y repite el
+        // canje con la misma clave, recibe la misma sesión en vez de un QR quemado.
+        const claveCanje = typeof body.claveCanje === 'string' ? body.claveCanje : '';
+        const dispositivoId =
+          soloSinodal && claveCanje.length >= 32 && claveCanje.length <= 200
+            ? `disp-${createHash('sha256').update(`${codigo}|${claveCanje}`).digest('hex').slice(0, 32)}`
+            : `disp-${randomUUID()}`;
         const ahoraIso = new Date().toISOString();
-        const titular = await repo.consumirCodigoVinculacion(
-          hashCodigoVinculacion(codigo),
-          dispositivoId,
-          nombreDispositivo,
-          ahoraIso,
-        );
+        const titular = soloSinodal
+          ? null
+          : await repo.consumirCodigoVinculacion(
+              hashCodigoVinculacion(codigo),
+              dispositivoId,
+              nombreDispositivo,
+              ahoraIso,
+            );
         if (!titular) {
           // ¿Es el QR del sinodal para el día del examen?
           const sinodal = await repo.consumirAccesoSinodal(
@@ -232,8 +333,11 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           if (sinodal) {
             const segundosRestantes = Math.max(
               60,
-              Math.floor((Date.parse(sinodal.expiraEnIso) - Date.now()) / 1000),
+              Math.floor(
+                (Date.parse(sinodal.expiraEnIso) + GRACIA_ENVIO_SINODAL_MS - Date.now()) / 1000,
+              ),
             );
+            const estado = await repo.obtenerSnapshotAcademia(sinodal.academiaId);
             const tokenSinodal = firmarJwtDoyang(
               {
                 sub: `sinodal:${dispositivoId}`,
@@ -260,6 +364,14 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
                   tutorIdOpcional: null,
                 },
                 expiraEnIso: sinodal.expiraEnIso,
+                // El examen va en la misma respuesta: si llega la sesión, llega completo.
+                snapshot: estado
+                  ? await vistaSinodalAlDia(estado, {
+                      academiaId: sinodal.academiaId,
+                      convocatoriaId: sinodal.convocatoriaId,
+                      sub: `sinodal:${dispositivoId}`,
+                    })
+                  : null,
               },
               origenPermitidoCors,
             );
@@ -269,7 +381,11 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           responderJson(
             res,
             400,
-            { error: 'El código no existe, ya se usó o ya venció. Pide uno nuevo en la academia.' },
+            {
+              error: soloSinodal
+                ? 'Este QR no es de sinodal, ya se usó o no es de hoy. Pide uno nuevo en recepción.'
+                : 'El código no existe, ya se usó o ya venció. Pide uno nuevo en la academia.',
+            },
             origenPermitidoCors,
           );
           return;
@@ -317,19 +433,32 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
       }
 
       // Un celular desvinculado deja de servir al momento, aunque su token no haya vencido
-      if (sesion.dispositivoId && !(await repo.dispositivoActivo(sesion.dispositivoId))) {
+      const esEnvio = req.method === 'POST' && ruta === '/api/v1/sync/outbox';
+      if (
+        sesion.dispositivoId &&
+        !(await repo.dispositivoActivo(sesion.dispositivoId, { soloEnvio: esEnvio }))
+      ) {
         responderJson(
           res,
           401,
-          { error: 'Este celular fue desvinculado. Vuelve a escanear el código en la computadora.' },
+          {
+            error:
+              sesion.rol === 'sinodal'
+                ? 'El acceso de esta tablet terminó. Pide un QR nuevo en recepción.'
+                : 'Este celular fue desvinculado. Vuelve a escanear el código en la computadora.',
+          },
           origenPermitidoCors,
         );
         return;
       }
 
       // 4. Sincronización idempotente de cola offline (Outbox)
-      if (req.method === 'POST' && ruta === '/api/v1/sync/outbox') {
-        const body = await leerJsonBody(req);
+      if (esEnvio) {
+        const body = await leerJsonBody(
+          req,
+          esRolAdministrativo(sesion.rol) ? LIMITE_ESTADO_BYTES : LIMITE_BODY_BYTES,
+        );
+        const permitirParcial = body.permitirParcial === true;
         const academiaBody =
           typeof body.academiaId === 'string' ? body.academiaId : sesion.academiaId;
         if (academiaBody !== sesion.academiaId) {
@@ -353,7 +482,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
 
         const eventosCrudos = Array.isArray(body.eventos) ? body.eventos : [];
-        const eventos: EventoOutboxSync[] = [];
+        let eventos: EventoOutboxSync[] = [];
         for (const item of eventosCrudos) {
           if (!esObjetoPlano(item)) {
             responderJson(
@@ -421,9 +550,25 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           sesion.rol !== 'sinodal' && esObjetoPlano(body.snapshot) ? body.snapshot : undefined;
 
         try {
+          const rechazados: EventoRechazado[] = [];
           if (sesion.rol === 'sinodal') {
             const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
-            validarEventosSinodal(eventos, sesion.convocatoriaId, estado);
+            if (permitirParcial) {
+              eventos = eventos.filter((ev) => {
+                try {
+                  validarEventosSinodal([ev], sesion.convocatoriaId, estado);
+                  return true;
+                } catch (err) {
+                  const rechazo = comoRechazo(ev.id, err);
+                  if (!rechazo) throw err;
+                  rechazados.push(rechazo);
+                  return false;
+                }
+              });
+            } else {
+              validarEventosSinodal(eventos, sesion.convocatoriaId, estado);
+            }
+            eventos = sellarFirmasSinodal(eventos, sesion);
           }
           const resultado = await repo.procesarLoteOutbox(
             sesion.academiaId,
@@ -431,12 +576,27 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             sesion.rol,
             eventos,
             snapshot,
+            { permitirParcial },
           );
-          responderJson(res, 200, { ok: true, ...resultado }, origenPermitidoCors);
+          responderJson(
+            res,
+            200,
+            {
+              ok: true,
+              ...resultado,
+              totalRecibidos: eventosCrudos.length,
+              rechazados: [...rechazados, ...resultado.rechazados],
+            },
+            origenPermitidoCors,
+          );
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.startsWith('AISLAMIENTO_TENANT:') || msg.startsWith('PERMISO_DENEGADO:')) {
             responderJson(res, 403, { error: msg }, origenPermitidoCors);
+            return;
+          }
+          if (msg.startsWith('CONFLICTO_ID:')) {
+            responderJson(res, 409, { error: msg }, origenPermitidoCors);
             return;
           }
           if (msg.startsWith('VIOLACION_PCI:') || msg.startsWith('DATOS_INVALIDOS:')) {
@@ -463,7 +623,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
         const desdeTexto = urlObj.searchParams.get('desde') ?? '0';
         const desde = Number(desdeTexto);
-        if (!Number.isInteger(desde) || desde < 0) {
+        if (!/^\d{1,15}$/.test(desdeTexto) || !Number.isSafeInteger(desde)) {
           responderJson(
             res,
             400,
@@ -478,7 +638,12 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         responderJson(
           res,
           200,
-          { cambios, ultimaSecuencia, hayMas: cambios.length === limite },
+          {
+            cambios,
+            ultimaSecuencia,
+            hayMas: cambios.length === limite,
+            identidadServidor: await repo.obtenerIdentidad(),
+          },
           origenPermitidoCors,
         );
         return;
@@ -567,7 +732,11 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           {
             academiaId,
             rol: sesion.rol,
-            snapshot: estado ? filtrarSnapshotPorRol(estado, sesion) : null,
+            snapshot: !estado
+              ? null
+              : sesion.rol === 'sinodal'
+                ? await vistaSinodalAlDia(estado, sesion)
+                : filtrarSnapshotPorRol(estado, sesion),
           },
           origenPermitidoCors,
         );
@@ -649,6 +818,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
               validoDesdeIso: ventana.validoDesdeIso,
               expiraEnIso: ventana.expiraEnIso,
               titular: { nombre: nombreSinodal, convocatoriaId: sinodalConvocatoriaId },
+              direcciones: opciones.direccionesEnRed?.() ?? [],
             },
             origenPermitidoCors,
           );
@@ -758,7 +928,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         responderJson(
           res,
           413,
-          { error: 'El cuerpo de la petición excede el límite de 1 MB.' },
+          { error: 'La información es demasiado grande para mandarla de una vez.' },
           origenPermitidoCors,
         );
         return;

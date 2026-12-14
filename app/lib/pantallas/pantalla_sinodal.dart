@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../estado/controlador_sinodal.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
+import '../widgets/dialogos_examen.dart';
 
 /// Lo que ve la tablet del sinodal: escanear su QR o, ya dentro, su examen.
 class PantallaSinodal extends ConsumerWidget {
@@ -14,9 +15,16 @@ class PantallaSinodal extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(controladorSinodalProvider);
-    return estado.examen == null
-        ? const PantallaEntrarSinodal()
-        : const PantallaExamenSinodal();
+    return PopScope(
+      // El botón Atrás regresa al inicio de la app; no la cierra.
+      canPop: false,
+      onPopInvokedWithResult: (salio, _) {
+        if (!salio) ref.read(controladorSinodalProvider.notifier).cerrar();
+      },
+      child: estado.examen == null
+          ? const PantallaEntrarSinodal()
+          : const PantallaExamenSinodal(),
+    );
   }
 }
 
@@ -63,7 +71,7 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
         await ref.read(controladorSinodalProvider.notifier).entrarCon(texto.trim());
     if (!mounted) return;
     setState(() => _leyendo = false);
-    if (ok) await _camara?.stop();
+    if (ok && _camara != null) await _camara!.stop();
   }
 
   @override
@@ -141,6 +149,9 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
             if (estado.error != null) ...<Widget>[
               const SizedBox(height: DimensionesDoyang.espacioMd),
               _Mensaje(texto: estado.error!, esError: true),
+            ] else if (estado.aviso != null) ...<Widget>[
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+              _Mensaje(texto: estado.aviso!),
             ],
             const SizedBox(height: DimensionesDoyang.espacioXl),
             Text(
@@ -242,9 +253,12 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
         : (bloques.isEmpty ? 1 : bloques.first);
     final datosBloque = convocatoria.bloque(bloqueElegido);
     final pendientes = estado.pendientes;
+    final faltantes = examen.faltantesDelBloque(bloqueElegido);
 
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
+      // Solo se escribe dentro de diálogos: el teclado no debe aplastar la hoja.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text(convocatoria.titulo),
         leading: IconButton(
@@ -258,10 +272,10 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             child: Center(
               child: Text(
                 key: const Key('sinodal-pendientes'),
-                estado.enviando
-                    ? 'Enviando…'
-                    : pendientes == 0
-                        ? 'Todo enviado'
+                pendientes == 0
+                    ? 'Todo enviado'
+                    : estado.enviando
+                        ? 'Enviando…'
                         : '$pendientes por enviar',
                 style: TipografiaDoyang.metadato(peso: FontWeight.w600),
               ),
@@ -277,13 +291,12 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             key: const Key('sinodal-terminar'),
             tooltip: 'Terminar en esta tablet',
             icon: const Icon(Icons.logout_rounded),
-            onPressed: () => _terminar(ctrl, pendientes),
+            onPressed: () => _terminar(ctrl),
           ),
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(DimensionesDoyang.espacioLg),
+        child: _AlturaMinima(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -298,11 +311,26 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                 const SizedBox(height: DimensionesDoyang.espacioSm),
                 _Mensaje(texto: estado.aviso!),
               ],
+              if (examen.rechazados.isNotEmpty) ...<Widget>[
+                const SizedBox(height: DimensionesDoyang.espacioSm),
+                _AvisoRechazados(
+                  cantidad: examen.rechazados.length,
+                  alVer: () => _verRechazados(ctrl, examen),
+                ),
+              ],
+              if (bloques.isNotEmpty && examen.alumnosSinBloque > 0) ...<Widget>[
+                const SizedBox(height: DimensionesDoyang.espacioSm),
+                Text(
+                  '${examen.alumnosSinBloque} inscrito(s) sin bloque: pide en '
+                  'recepción que los acomoden.',
+                  style: TipografiaDoyang.celda(color: ColoresDoyang.ambarTatami),
+                ),
+              ],
               const SizedBox(height: DimensionesDoyang.espacioSm),
               if (bloques.isEmpty)
                 Text(
                   'Este examen todavía no tiene alumnos con bloque y número. '
-                  'Acomódalos en la computadora y vuelve a escanear.',
+                  'Cuando los acomoden en la computadora aparecen aquí solos.',
                   style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
                 )
               else ...<Widget>[
@@ -333,17 +361,16 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                     alCalificar: (insc, seccion, valor) =>
                         ctrl.calificar(insc.id, seccion, valor),
                     alComentar: (insc, seccion) =>
-                        _pedirComentario(ctrl, insc, seccion),
+                        _pedirComentario(ctrl, examen, insc, seccion),
                   ),
                 ),
                 const SizedBox(height: DimensionesDoyang.espacioSm),
                 if (datosBloque != null && !datosBloque.firmado)
-                  FilledButton.icon(
-                    key: const Key('sinodal-firmar'),
-                    style: EstilosBotonDoyang.confirmacionJade(),
-                    onPressed: () => _confirmarFirma(ctrl, examen, bloqueElegido),
-                    icon: const Icon(Icons.draw_rounded),
-                    label: Text('Firmar bloque $bloqueElegido'),
+                  BotonFirmarBloque(
+                    bloque: bloqueElegido,
+                    faltantes: faltantes.length,
+                    alFirmar: () =>
+                        _confirmarFirma(ctrl, examen, bloqueElegido),
                   )
                 else if (datosBloque != null)
                   Text(
@@ -364,47 +391,19 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
     return 'Bloque $n · ${b.horaInicio} a ${b.horaFin}${b.firmado ? ' · firmado' : ''}';
   }
 
-  /// Comentario con el teclado o escribiendo con el S Pen en el campo.
   Future<void> _pedirComentario(
     ControladorSinodal ctrl,
+    ExamenSinodal examen,
     InscripcionExamen insc,
     SeccionExamen seccion,
   ) async {
-    final campo = TextEditingController(
-      text: insc.evaluacionOpcional?.notasPorSeccion[seccion] ?? '',
+    final texto = await pedirComentarioExamen(
+      context,
+      insc: insc,
+      nombreAlumno: examen.nombreDe(insc.alumnoId),
+      seccion: seccion,
     );
-    final texto = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${insc.numeroOpcional ?? ''} · ${seccion.descripcion}'),
-        content: TextField(
-          controller: campo,
-          autofocus: true,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Escribe con el teclado o con el S Pen',
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(campo.text),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    campo.dispose();
-    if (texto == null) return;
-    final valor = insc.evaluacionOpcional?.calificaciones[seccion];
-    if (valor == null) {
-      ctrl.comentar(insc.id, texto);
-    } else {
-      ctrl.calificar(insc.id, seccion, valor, nota: texto);
-    }
+    if (texto != null) ctrl.comentar(insc.id, texto, seccion: seccion);
   }
 
   Future<void> _confirmarFirma(
@@ -412,71 +411,178 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
     ExamenSinodal examen,
     int bloque,
   ) async {
-    final sinCalificar = examen.inscripciones
-        .where((i) =>
-            i.bloqueOpcional == bloque &&
-            !i.falto &&
-            i.evaluacionOpcional == null)
-        .length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Firmar bloque $bloque'),
-        content: Text(
-          'Firmas como ${examen.sesion.nombre}. Al firmar, las calificaciones del '
-          'bloque ya no cambian y la computadora sube de grado a quien aprobó '
-          'y ya pagó su examen.'
-          '${sinCalificar > 0 ? '\n\nOjo: $sinCalificar alumno(s) de este bloque no tienen calificación.' : ''}',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            key: const Key('sinodal-confirmar-firma'),
-            style: EstilosBotonDoyang.confirmacionJade(),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Firmar'),
-          ),
-        ],
-      ),
+    final firmante = await confirmarFirmaBloque(
+      context,
+      bloque: bloque,
+      firmante: examen.sesion.nombre,
+      puedeCambiarFirmante: false,
+      faltantes: examen.faltantesDelBloque(bloque),
+      nombreDe: examen.nombreDe,
     );
-    if (ok == true) ctrl.firmarBloque(bloque);
+    if (firmante != null) ctrl.firmarBloque(bloque);
   }
 
-  Future<void> _terminar(ControladorSinodal ctrl, int pendientes) async {
-    final ok = await showDialog<bool>(
+  Future<void> _verRechazados(
+    ControladorSinodal ctrl,
+    ExamenSinodal examen,
+  ) async {
+    String deQuien(CambioOmitido c) {
+      for (final i in examen.inscripciones) {
+        if (i.id == c.entidadId) {
+          return '${i.numeroOpcional ?? ''} · ${examen.nombreDe(i.alumnoId)}';
+        }
+      }
+      return c.tipoOperacion == 'FIRMAR_BLOQUE_EXAMEN' ? 'Firma de bloque' : 'Examen';
+    }
+
+    final leidos = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Terminar en esta tablet'),
-        content: Text(
-          pendientes == 0
-              ? 'Todo ya está en la computadora. Se borra el examen de esta tablet.'
-              : 'Faltan $pendientes cambio(s) por llegar a la computadora. Si '
-                  'terminas ahora, se pierden. Mejor toca "Enviar ahora" con Wi-Fi.',
+        scrollable: true,
+        title: const Text('Cambios que no entraron'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (final c in examen.rechazados)
+              Padding(
+                padding: const EdgeInsets.only(bottom: DimensionesDoyang.espacioSm),
+                child: Text(
+                  '${deQuien(c)}: ${c.motivo}',
+                  style: TipografiaDoyang.cuerpo(),
+                ),
+              ),
+            Text(
+              'Revísalo con recepción antes de seguir.',
+              style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+            ),
+          ],
         ),
         actions: <Widget>[
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Seguir calificando'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cerrar'),
           ),
-          if (pendientes == 0)
-            FilledButton(
-              key: const Key('sinodal-confirmar-terminar'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Terminar'),
-            )
-          else
-            OutlinedButton(
-              key: const Key('sinodal-terminar-perdiendo'),
-              style: EstilosBotonDoyang.destructivo(),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Terminar y perder cambios'),
-            ),
+          FilledButton(
+            key: const Key('sinodal-avisos-leidos'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Ya lo revisé'),
+          ),
         ],
       ),
     );
-    if (ok == true) await ctrl.terminar(perderPendientes: pendientes > 0);
+    if (leidos == true) ctrl.marcarAvisosLeidos();
   }
+
+  Future<void> _terminar(ControladorSinodal ctrl) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      // Se sigue enviando mientras el diálogo está abierto: los textos se
+      // actualizan para no ofrecer perder algo que ya llegó.
+      builder: (context) => Consumer(
+        builder: (context, ref, _) {
+          final pendientes = ref.watch(
+            controladorSinodalProvider.select((s) => s.pendientes),
+          );
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('Terminar en esta tablet'),
+            content: Text(
+              pendientes == 0
+                  ? 'Todo ya está en la computadora. Se borra el examen de esta tablet.'
+                  : 'Faltan $pendientes cambio(s) por llegar a la computadora. Si '
+                      'terminas ahora, se pierden. Mejor acércate al Wi-Fi y espera '
+                      'a que diga "Todo enviado".',
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Seguir calificando'),
+              ),
+              if (pendientes == 0)
+                FilledButton(
+                  key: const Key('sinodal-confirmar-terminar'),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Terminar'),
+                )
+              else
+                OutlinedButton(
+                  key: const Key('sinodal-terminar-perdiendo'),
+                  style: EstilosBotonDoyang.destructivo(),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Terminar y perder cambios'),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (ok == true) {
+      await ctrl.terminar(
+        perderPendientes: ref.read(controladorSinodalProvider).pendientes > 0,
+      );
+    }
+  }
+}
+
+class _AvisoRechazados extends StatelessWidget {
+  final int cantidad;
+  final VoidCallback alVer;
+
+  const _AvisoRechazados({required this.cantidad, required this.alVer});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const Key('sinodal-rechazados'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DimensionesDoyang.espacioMd,
+        ),
+        decoration: const BoxDecoration(
+          color: ColoresDoyang.fondoAmbarSuave,
+          borderRadius: BorderRadius.all(
+            Radius.circular(DimensionesDoyang.radioBoton),
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                cantidad == 1
+                    ? '1 cambio no entró en la computadora'
+                    : '$cantidad cambios no entraron en la computadora',
+                style: TipografiaDoyang.celda(
+                  color: ColoresDoyang.ambarTatami,
+                  peso: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton(onPressed: alVer, child: const Text('Ver cuáles')),
+          ],
+        ),
+      );
+}
+
+/// Llena la pantalla; si es muy baja (celular acostado) se desplaza
+/// en vez de encimar las cosas.
+class _AlturaMinima extends StatelessWidget {
+  final Widget child;
+
+  const _AlturaMinima({required this.child});
+
+  /// En pantallas angostas los botones ocupan más renglones; con letra grande
+  /// todo crece. Con esto las tarjetas siempre conservan lugar para calificar.
+  static double _alto(BuildContext context, double ancho) =>
+      (ancho < 840 ? 680 : 600) * MediaQuery.textScalerOf(context).scale(16) / 16;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, medidas) => SingleChildScrollView(
+          padding: const EdgeInsets.all(DimensionesDoyang.espacioLg),
+          child: SizedBox(
+            height: (medidas.maxHeight - 2 * DimensionesDoyang.espacioLg)
+                .clamp(_alto(context, medidas.maxWidth), double.infinity),
+            child: child,
+          ),
+        ),
+      );
 }

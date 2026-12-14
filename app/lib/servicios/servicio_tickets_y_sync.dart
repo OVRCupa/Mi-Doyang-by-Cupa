@@ -18,48 +18,22 @@ class ConfigBackendDoyang {
     this.tokenJwt,
   });
 
+  /// Solo para desarrollo: se dan al compilar con `--dart-define`. No hay
+  /// valores por defecto, porque cualquiera los podría leer en el código.
   factory ConfigBackendDoyang.desdeEntorno() => const ConfigBackendDoyang(
-        apiUrl: String.fromEnvironment(
-          'MI_DOYANG_API_URL',
-          defaultValue: 'http://127.0.0.1:8097',
-        ),
-        correo: String.fromEnvironment(
-          'MI_DOYANG_API_USER',
-          defaultValue: 'sabonim@leones.tkd',
-        ),
-        password: String.fromEnvironment(
-          'MI_DOYANG_API_PASSWORD',
-          defaultValue: 'DemoPassword2026!',
-        ),
+        apiUrl: String.fromEnvironment('MI_DOYANG_API_URL'),
+        correo: String.fromEnvironment('MI_DOYANG_API_USER'),
+        password: String.fromEnvironment('MI_DOYANG_API_PASSWORD'),
         tokenJwt: String.fromEnvironment('MI_DOYANG_JWT_TOKEN'),
       );
 
-  bool get estaConfigurado => apiUrl.trim().isNotEmpty;
-}
+  bool get tieneDireccion => apiUrl.trim().isNotEmpty;
 
-class ResultadoSyncBackend {
-  final int sincronizados;
-  final int pendientes;
-  final bool servidorAlcanzado;
-  final bool huboErrorServidor;
-  final String mensaje;
-
-  const ResultadoSyncBackend({
-    required this.sincronizados,
-    required this.pendientes,
-    required this.servidorAlcanzado,
-    this.huboErrorServidor = false,
-    required this.mensaje,
-  });
-}
-
-class SincronizadorBackendDoyang {
-  final ConfigBackendDoyang config;
-
-  const SincronizadorBackendDoyang({required this.config});
-
-  Future<ResultadoSyncBackend> sincronizarOutbox(MotorDoyang motor) =>
-      impl.sincronizarOutboxImpl(config, motor);
+  /// Dirección y con qué entrar. Sin eso la app trabaja sola, sin servidor.
+  bool get estaConfigurado =>
+      tieneDireccion &&
+      ((tokenJwt ?? '').trim().isNotEmpty ||
+          (correo.trim().isNotEmpty && password.isNotEmpty));
 }
 
 class ExportadorComprobantesLocal {

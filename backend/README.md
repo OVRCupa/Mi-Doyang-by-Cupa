@@ -20,4 +20,14 @@ npm test
 
 # Levantar servidor local en http://127.0.0.1:8097
 npm start
+
+# Crear (o cambiar la contraseña de) la cuenta de quien administra
+npm run crear-dueno
+
+# Servidor para la red de la academia (tablets)
+npm run academia
 ```
+
+En red no hay cuentas de demostración y hace falta haber creado la cuenta de dueño.
+La clave de sesiones se crea sola en `data/clave_sesiones.txt`. Variables disponibles:
+`.env.example`. Guía completa: `../docs/red-de-la-academia.md`.

@@ -154,7 +154,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Falta calificar').hitTestable(), findsNWidgets(5));
-    await tester.tap(find.byTooltip('Comentario').first);
+    await tester.tap(find.byTooltip('Comentario para Alumno 201'));
     expect(comentados, <int?>[201]);
     await tester.ensureVisible(find.text('+½').first);
     await tester.pumpAndSettle();

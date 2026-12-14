@@ -528,6 +528,7 @@ ThemeData construirTemaDoyang({String colorPrimarioHex = '#1D58D8'}) {
     chipTheme: ChipThemeData(
       backgroundColor: ColoresDoyang.superficieTatami,
       selectedColor: primario.withValues(alpha: 0.14),
+      checkmarkColor: ColoresDoyang.tintaPrincipal,
       side: const BorderSide(color: ColoresDoyang.bordePiedra),
       labelStyle: TipografiaDoyang.celda(peso: FontWeight.w600),
       shape: const RoundedRectangleBorder(

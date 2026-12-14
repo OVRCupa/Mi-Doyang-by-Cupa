@@ -1,6 +1,12 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Arreglos de la revisión de la tablet del sinodal (14 dic 2026):**
+  - **Datos a salvo:** la app instalada guarda en el disco (con respaldo y copia del archivo dañado). Una computadora nueva trae los datos del servidor en vez de borrarlos; si los dos lados tienen datos distintos, pregunta con cuáles seguir y guarda copia de los otros.
+  - **Envíos que no se pierden ni se atoran:** lo que el servidor rechaza se aparta y se muestra; repetir el QR tras un corte funciona; una página de bienvenida del Wi-Fi ya no cuenta como "enviado".
+  - **Seguridad:** sin cuentas ni contraseñas de fábrica en la app; cada computadora crea su clave; las tablets solo entran si alguien lo permite en recepción; cuentas de demostración apagadas en red. Nuevo comando `npm run crear-dueno`.
+  - **Exámenes:** quien aprobó y debía sube de grado al pagar. Recepción puede cambiar fecha, sinodal y mínima, armar bloques, acomodar alumnos, marcar faltas y fijar números.
+  - **Pantalla del sinodal:** 5, 3 o 1 alumno según el ancho; calificaciones de 0 a 10; comentarios antes de calificar; al firmar dice a quién le falta y qué.
 - **Rediseño Minimalista del Dashboard (Opción A), Navbar Ampliada, Personalización en Ajustes y Terminología "Integrantes":**
   - **Dominio financiero en `core/` (`academia.dart`, `motor_doyang.dart`):** se agregaron `instructoresActivosCount` y `nominaMensualSueldosCentavos` a `AcademiaConfig` (retrocompatibles en JSON) y los cálculos `totalIntegrantesActivos`, `colegiaturasMensualesEstimadasCentavos` (aplicando descuentos familiares por 2.º y 3.er hermano), `sueldosMensualesEstimadosCentavos`, `ingresosEstimadosNetosCentavos` e `ingresosObtenidosCentavos`.
   - **Dashboard minimalista Opción A (`pantalla_inicio_doyang.dart` + `tema_doyang.dart`):** barra superior ampliada (`88 dp` en escritorio) con navegación centrada (`Inicio`, `Recepción y Caja`, `Integrantes`, `Portal Padres`, `Tatami`) y acceso directo a `Ajustes`, cabecera con el nombre de la academia y 3 indicadores limpios (*Cantidad de alumnos + total de integrantes*, *Ingresos estimados* netos tras sueldos e *Ingresos obtenidos (Cobrado)* con barra de progreso), además de paneles de *Integrantes* y *Actividad reciente y agenda*.

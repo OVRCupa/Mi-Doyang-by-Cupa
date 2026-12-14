@@ -6,6 +6,7 @@ import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
+import '../widgets/dialogos_examen.dart';
 
 /// Vista 3 · App Móvil Android — Instructor / Sabonim en Tatami (`docs/diseno.md` §6.4).
 ///
@@ -359,7 +360,8 @@ class _VistaInstructorAndroidState
                   seccion: seccion,
                   calificacion: valor,
                 ),
-                alComentar: (insc, seccion) => _pedirComentario(ctrl, insc, seccion),
+                alComentar: (insc, seccion) =>
+                    _pedirComentario(estado, ctrl, insc, seccion),
               ),
             ),
             const SizedBox(height: 10),
@@ -369,11 +371,18 @@ class _VistaInstructorAndroidState
                 if (bloque == null || bloque.firmado) {
                   return const SizedBox.shrink();
                 }
-                return FilledButton.icon(
-                  style: EstilosBotonDoyang.confirmacionJade(),
-                  onPressed: () => _confirmarFirma(ctrl, convocatoria, bloqueElegido),
-                  icon: const Icon(Icons.draw_rounded),
-                  label: Text('Firmar bloque $bloqueElegido'),
+                final faltantes =
+                    faltantesParaFirmar(inscripciones, bloqueElegido);
+                return BotonFirmarBloque(
+                  bloque: bloqueElegido,
+                  faltantes: faltantes.length,
+                  alFirmar: () => _confirmarFirma(
+                    estado,
+                    ctrl,
+                    convocatoria,
+                    bloqueElegido,
+                    faltantes,
+                  ),
                 );
               },
             ),
@@ -383,98 +392,42 @@ class _VistaInstructorAndroidState
     );
   }
 
-  /// Comentario por sección: con el teclado o escribiendo con el S Pen en el
-  /// campo (el teclado de Samsung convierte la letra a texto).
   Future<void> _pedirComentario(
+    EstadoAppDoyang estado,
     ControladorDoyang ctrl,
     InscripcionExamen insc,
     SeccionExamen seccion,
   ) async {
-    final campo = TextEditingController(
-      text: insc.evaluacionOpcional?.notasPorSeccion[seccion] ?? '',
+    final texto = await pedirComentarioExamen(
+      context,
+      insc: insc,
+      nombreAlumno: estado.motor.obtenerAlumnoPorId(insc.alumnoId).nombreCompleto,
+      seccion: seccion,
     );
-    final texto = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${insc.numeroOpcional ?? ''} · ${seccion.descripcion}'),
-        content: TextField(
-          controller: campo,
-          autofocus: true,
-          maxLines: 4,
-          decoration: const InputDecoration(
-            hintText: 'Escribe con el teclado o con el S Pen',
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(campo.text),
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    campo.dispose();
     if (texto == null) return;
-    final valor = insc.evaluacionOpcional?.calificaciones[seccion];
-    if (valor == null) {
-      ctrl.comentarExamen(
-        inscripcionExamenId: insc.id,
-        observaciones: texto,
-      );
-    } else {
-      ctrl.calificarSeccionExamen(
-        inscripcionExamenId: insc.id,
-        seccion: seccion,
-        calificacion: valor,
-        nota: texto,
-      );
-    }
+    ctrl.comentarExamen(
+      inscripcionExamenId: insc.id,
+      observaciones: texto,
+      seccion: seccion,
+    );
   }
 
   Future<void> _confirmarFirma(
+    EstadoAppDoyang estado,
     ControladorDoyang ctrl,
     ConvocatoriaExamen convocatoria,
     int bloque,
+    List<FaltanteDeFirma> faltantes,
   ) async {
-    final nombre = TextEditingController(text: convocatoria.sinodal);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Firmar bloque $bloque'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const Text(
-              'Al firmar, las calificaciones del bloque ya no cambian y los '
-              'alumnos aprobados con su examen pagado suben de grado.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nombre,
-              decoration: const InputDecoration(labelText: 'Nombre de quien firma'),
-            ),
-          ],
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Firmar'),
-          ),
-        ],
-      ),
+    final firmadoPor = await confirmarFirmaBloque(
+      context,
+      bloque: bloque,
+      firmante: convocatoria.sinodal,
+      puedeCambiarFirmante: true,
+      faltantes: faltantes,
+      nombreDe: (id) => estado.motor.obtenerAlumnoPorId(id).nombreCompleto,
     );
-    final firmadoPor = nombre.text;
-    nombre.dispose();
-    if (ok != true) return;
+    if (firmadoPor == null) return;
     ctrl.firmarBloqueExamen(
       convocatoriaId: convocatoria.id,
       bloque: bloque,

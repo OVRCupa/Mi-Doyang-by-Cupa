@@ -8,7 +8,7 @@ import { vistaSinodal } from './examen_sinodal.ts';
  * - Tutor (papá/mamá): solo su ficha, sus hijos y lo de sus hijos. Nunca gastos,
  *   bitácora ni la cola interna. Lo público de la academia (grados, convocatorias,
  *   tienda, torneos) sí lo ve.
- * - Sinodal: solo su examen del día y los alumnos inscritos (nombre, edad y grado).
+ * - Sinodal: solo su examen del día y los alumnos inscritos (nombre y grado).
  * - Instructor: alumnos, asistencias, exámenes e historial de grados, sin nada de
  *   dinero. Los datos de salud de un alumno solo salen si su tutor dio el
  *   consentimiento expreso. De los tutores solo ve nombre, parentesco y WhatsApp.
@@ -23,7 +23,50 @@ export interface SesionParaVista {
   rol: RolUsuarioDoyang;
   tutorId?: string;
   convocatoriaId?: string;
+  sub?: string;
 }
+
+/*
+ * Listas permitidas: lo que no está aquí no sale. Así, un dato nuevo en el estado
+ * de la academia (por ejemplo, un sueldo) no llega a los celulares por descuido.
+ */
+const ACADEMIA_PARA_TUTOR = [
+  'id',
+  'nombre',
+  'lema',
+  'telefono',
+  'direccion',
+  'colorPrimarioHex',
+  'prefijoCaja',
+  'diaLimitePago',
+  'mensualidadBaseCentavos',
+  'inscripcionCentavos',
+  'recargoMoraCentavos',
+  'descuentoSegundoHermanoPct',
+  'descuentoTercerHermanoPct',
+  'leyendaTicket',
+] as const;
+
+const ACADEMIA_PARA_INSTRUCTOR = [
+  'id',
+  'nombre',
+  'lema',
+  'telefono',
+  'direccion',
+  'colorPrimarioHex',
+] as const;
+
+const GRADO = [
+  'id',
+  'orden',
+  'codigo',
+  'nombre',
+  'colorBaseHex',
+  'colorPuntaHex',
+  'esPoom',
+  'mesesMinimos',
+  'asistenciasMinimas',
+] as const;
 
 const CAMPOS_SALUD = [
   'tipoSangreOpcional',
@@ -31,7 +74,172 @@ const CAMPOS_SALUD = [
   'telefonoEmergenciaOpcional',
 ] as const;
 
+const ALUMNO = [
+  'id',
+  'academiaId',
+  'tutorId',
+  'nombre',
+  'apellidos',
+  'fechaNacimientoIso',
+  'sexoRama',
+  'pesoKgOpcional',
+  'gradoActualId',
+  'fechaUltimoGradoIso',
+  'asistenciasEnGradoActual',
+  'horarioGrupo',
+  'activo',
+  'bloqueadoArco',
+  ...CAMPOS_SALUD,
+  'codigoQr',
+] as const;
+
+const TUTOR = [
+  'id',
+  'academiaId',
+  'nombreCompleto',
+  'telefonoWhatsapp',
+  'correo',
+  'parentesco',
+  'consentimiento',
+  'bloqueadoArco',
+] as const;
+
 const CAMPOS_TUTOR_PARA_INSTRUCTOR = ['id', 'nombreCompleto', 'parentesco', 'telefonoWhatsapp'] as const;
+
+const ASISTENCIA = ['id', 'academiaId', 'alumnoId', 'fechaDiaIso', 'registradaEnIso', 'metodo'] as const;
+
+const CARGO = [
+  'id',
+  'academiaId',
+  'tutorId',
+  'alumnoId',
+  'tipo',
+  'concepto',
+  'periodoOpcional',
+  'subtotalCentavos',
+  'descuentoCentavos',
+  'recargoCentavos',
+  'totalCentavos',
+  'pagadoCentavos',
+  'saldoCentavos',
+  'fechaVencimientoIso',
+  'referenciaOrigenId',
+  'estado',
+] as const;
+
+const TICKET = [
+  'id',
+  'folio',
+  'academiaId',
+  'tutorId',
+  'emitidoEnIso',
+  'metodoPago',
+  'referenciaPagoOpcional',
+  'lineas',
+  'totalPagadoCentavos',
+  'cancelado',
+  'motivoCancelacionOpcional',
+  'folioReversoOpcional',
+  'codigoVerificacionQr',
+] as const;
+
+const CONVOCATORIA = [
+  'id',
+  'academiaId',
+  'titulo',
+  'fechaIso',
+  'sinodal',
+  'cerrada',
+  'bloques',
+  'calificacionMinima',
+  'numerosFijos',
+] as const;
+
+const INSCRIPCION_EXAMEN = [
+  'id',
+  'convocatoriaId',
+  'alumnoId',
+  'gradoActualId',
+  'gradoAspiradoId',
+  'consentimientoTutorAceptado',
+  'evaluacionOpcional',
+  'bloque',
+  'numero',
+  'presente',
+] as const;
+
+const HISTORIAL = ['id', 'alumnoId', 'gradoId', 'obtenidoEnIso', 'sinodal', 'convocatoriaIdOpcional'] as const;
+
+const PRODUCTO = [
+  'id',
+  'academiaId',
+  'nombre',
+  'categoria',
+  'talla',
+  'precioCentavos',
+  'existencias',
+  'activo',
+] as const;
+
+const PEDIDO = [
+  'id',
+  'academiaId',
+  'alumnoId',
+  'tutorId',
+  'productoId',
+  'nombreProductoSnapshot',
+  'tallaSnapshot',
+  'cantidad',
+  'precioUnitarioCentavos',
+  'totalCentavos',
+  'cargoId',
+  'estadoEntrega',
+  'creadoEnIso',
+  'entregadoEnIsoOpcional',
+] as const;
+
+const TORNEO = [
+  'id',
+  'academiaId',
+  'nombre',
+  'sede',
+  'fechaEventoIso',
+  'fechaLimiteInscripcionIso',
+  'cuotaCentavos',
+  'abierto',
+] as const;
+
+const TORNEO_PARA_INSTRUCTOR = TORNEO.filter((c) => c !== 'cuotaCentavos');
+
+const INSCRIPCION_TORNEO = [
+  'id',
+  'torneoId',
+  'alumnoId',
+  'tutorId',
+  'modalidad',
+  'pesoKgRegistrado',
+  'gradoIdAlInscribir',
+  'categoriaDivision',
+  'responsivaTutorAceptada',
+  'responsivaAceptadaEnIso',
+  'medalla',
+  'notasResultado',
+] as const;
+
+function recortar(fila: unknown, campos: readonly string[]): Fila {
+  const r: Fila = {};
+  if (typeof fila !== 'object' || fila === null) return r;
+  for (const c of campos) {
+    if (c in fila) r[c] = (fila as Fila)[c];
+  }
+  return r;
+}
+
+function recortarTodos(valor: unknown, campos: readonly string[], filtro: (f: Fila) => boolean = () => true): Fila[] {
+  return lista(valor)
+    .filter(filtro)
+    .map((f) => recortar(f, campos));
+}
 
 function lista(valor: unknown): Fila[] {
   return Array.isArray(valor)
@@ -43,34 +251,51 @@ function texto(valor: unknown): string | undefined {
   return typeof valor === 'string' ? valor : undefined;
 }
 
+const sinBloqueoArco = (f: Fila) => f.bloqueadoArco !== true;
+
 function vistaTutor(snapshot: Fila, tutorId: string | undefined): Fila {
-  if (!tutorId) {
+  const tutor = lista(snapshot.tutores).find((t) => t.id === tutorId);
+  if (!tutorId || !tutor || !sinBloqueoArco(tutor)) {
     return vistaVacia(snapshot);
   }
-  const alumnos = lista(snapshot.alumnos).filter((a) => a.tutorId === tutorId);
+  const alumnos = recortarTodos(
+    snapshot.alumnos,
+    ALUMNO,
+    (a) => a.tutorId === tutorId && sinBloqueoArco(a),
+  );
   const idsAlumnos = new Set(alumnos.map((a) => texto(a.id)).filter(Boolean));
   const deMisHijos = (f: Fila) => idsAlumnos.has(texto(f.alumnoId));
   const deMiFamilia = (f: Fila) => f.tutorId === tutorId || deMisHijos(f);
 
   return {
-    ...snapshot,
-    tutores: lista(snapshot.tutores).filter((t) => t.id === tutorId),
+    ...vistaVacia(snapshot),
+    academia: recortar(snapshot.academia, ACADEMIA_PARA_TUTOR),
+    grados: recortarTodos(snapshot.grados, [...GRADO, 'costoExamenCentavos']),
+    tutores: [recortar(tutor, TUTOR)],
     alumnos,
-    asistencias: lista(snapshot.asistencias).filter(deMisHijos),
-    cargos: lista(snapshot.cargos).filter(deMiFamilia),
-    tickets: lista(snapshot.tickets).filter((t) => t.tutorId === tutorId),
-    gastos: [],
-    inscripcionesExamen: lista(snapshot.inscripcionesExamen).filter(deMisHijos),
-    historialGrados: lista(snapshot.historialGrados).filter(deMisHijos),
-    pedidosEquipo: lista(snapshot.pedidosEquipo).filter(deMiFamilia),
-    inscripcionesTorneo: lista(snapshot.inscripcionesTorneo).filter(deMiFamilia),
-    colaOutbox: [],
-    bitacoraAuditoria: [],
+    asistencias: recortarTodos(snapshot.asistencias, ASISTENCIA, deMisHijos),
+    cargos: recortarTodos(snapshot.cargos, CARGO, deMiFamilia),
+    tickets: recortarTodos(snapshot.tickets, TICKET, (t) => t.tutorId === tutorId),
+    convocatoriasExamen: recortarTodos(snapshot.convocatoriasExamen, CONVOCATORIA),
+    inscripcionesExamen: recortarTodos(
+      snapshot.inscripcionesExamen,
+      [...INSCRIPCION_EXAMEN, 'cargoId'],
+      deMisHijos,
+    ),
+    historialGrados: recortarTodos(snapshot.historialGrados, HISTORIAL, deMisHijos),
+    productosEquipo: recortarTodos(snapshot.productosEquipo, PRODUCTO),
+    pedidosEquipo: recortarTodos(snapshot.pedidosEquipo, PEDIDO, deMiFamilia),
+    torneos: recortarTodos(snapshot.torneos, TORNEO),
+    inscripcionesTorneo: recortarTodos(
+      snapshot.inscripcionesTorneo,
+      [...INSCRIPCION_TORNEO, 'cargoId'],
+      deMiFamilia,
+    ),
   };
 }
 
 function vistaInstructor(snapshot: Fila): Fila {
-  const tutores = lista(snapshot.tutores);
+  const tutores = lista(snapshot.tutores).filter(sinBloqueoArco);
   const conConsentimientoSalud = new Set(
     tutores
       .filter((t) => {
@@ -80,51 +305,46 @@ function vistaInstructor(snapshot: Fila): Fila {
       .map((t) => texto(t.id)),
   );
 
-  const alumnos = lista(snapshot.alumnos).map((a) => {
-    if (conConsentimientoSalud.has(texto(a.tutorId))) {
-      return a;
+  const alumnos = recortarTodos(snapshot.alumnos, ALUMNO, sinBloqueoArco).map((a) => {
+    if (!conConsentimientoSalud.has(texto(a.tutorId))) {
+      for (const campo of CAMPOS_SALUD) a[campo] = null;
     }
-    const copia: Fila = { ...a };
-    for (const campo of CAMPOS_SALUD) {
-      copia[campo] = null;
-    }
-    return copia;
+    return a;
   });
-
-  const tutoresReducidos = tutores.map((t) => {
-    const reducido: Fila = {};
-    for (const campo of CAMPOS_TUTOR_PARA_INSTRUCTOR) {
-      if (campo in t) reducido[campo] = t[campo];
-    }
-    return reducido;
-  });
+  const idsAlumnos = new Set(alumnos.map((a) => texto(a.id)));
+  const visible = (f: Fila) => idsAlumnos.has(texto(f.alumnoId));
 
   return {
-    ...snapshot,
-    tutores: tutoresReducidos,
+    ...vistaVacia(snapshot),
+    academia: recortar(snapshot.academia, ACADEMIA_PARA_INSTRUCTOR),
+    grados: recortarTodos(snapshot.grados, GRADO),
+    tutores: tutores.map((t) => recortar(t, CAMPOS_TUTOR_PARA_INSTRUCTOR)),
     alumnos,
-    cargos: [],
-    tickets: [],
-    gastos: [],
-    productosEquipo: [],
-    pedidosEquipo: [],
-    colaOutbox: [],
-    bitacoraAuditoria: [],
+    asistencias: recortarTodos(snapshot.asistencias, ASISTENCIA, visible),
+    convocatoriasExamen: recortarTodos(snapshot.convocatoriasExamen, CONVOCATORIA),
+    inscripcionesExamen: recortarTodos(snapshot.inscripcionesExamen, INSCRIPCION_EXAMEN, visible),
+    historialGrados: recortarTodos(snapshot.historialGrados, HISTORIAL, visible),
+    torneos: recortarTodos(snapshot.torneos, TORNEO_PARA_INSTRUCTOR),
+    inscripcionesTorneo: recortarTodos(snapshot.inscripcionesTorneo, INSCRIPCION_TORNEO, visible),
   };
 }
 
 function vistaVacia(snapshot: Fila): Fila {
   return {
-    ...snapshot,
+    academia: recortar(snapshot.academia, ['id', 'nombre', 'lema', 'colorPrimarioHex']),
+    grados: [],
     tutores: [],
     alumnos: [],
     asistencias: [],
     cargos: [],
     tickets: [],
     gastos: [],
+    convocatoriasExamen: [],
     inscripcionesExamen: [],
     historialGrados: [],
+    productosEquipo: [],
     pedidosEquipo: [],
+    torneos: [],
     inscripcionesTorneo: [],
     colaOutbox: [],
     bitacoraAuditoria: [],
@@ -141,7 +361,7 @@ export function filtrarSnapshotPorRol(snapshot: Fila, sesion: SesionParaVista): 
     case 'instructor':
       return vistaInstructor(snapshot);
     case 'sinodal':
-      return vistaSinodal(snapshot, sesion.convocatoriaId);
+      return vistaSinodal(snapshot, sesion.convocatoriaId, sesion.sub);
     default:
       return vistaVacia(snapshot);
   }
