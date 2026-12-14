@@ -1207,6 +1207,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   Future<void> resolverChoque({required bool usarLosDelServidor}) async {
     if (_resolviendo) return;
     _resolviendo = true;
+    // Desde aquí: lo que se registre durante la espera tampoco se descarta.
+    final aqui = jsonEncode(state.motor.toJson());
     try {
       // Pudo contestarse con otra vuelta en curso: se espera, no se ignora.
       while (_sincronizacionEnCurso != null || state.sincronizando) {
@@ -1214,7 +1216,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         await Future<void>.delayed(Duration.zero);
         if (!ref.mounted) return;
       }
-      await _resolverChoque(usarLosDelServidor);
+      await _resolverChoque(usarLosDelServidor, aqui);
     } finally {
       _resolviendo = false;
     }
@@ -1222,10 +1224,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   bool _resolviendo = false;
 
-  Future<void> _resolverChoque(bool usarLosDelServidor) async {
+  Future<void> _resolverChoque(bool usarLosDelServidor, String aqui) async {
     final choque = state.choqueDeDatos;
     if (choque == null) return;
-    final aqui = jsonEncode(state.motor.toJson());
     state = state.copyWith(sincronizando: true);
     try {
       // Mientras se decidía pudo cambiar: se trabaja con lo que hay ahora.

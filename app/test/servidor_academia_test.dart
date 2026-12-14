@@ -372,6 +372,28 @@ void main() {
       expect(estado(c).motor.gastos.last.concepto, 'S');
     });
 
+    test('lo registrado mientras la respuesta espera su turno no se descarta', () async {
+      servidor.estado = _conGasto('S').aEstadoParaServidor();
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));
+      await ctrl(c).cargado;
+      servidor.alTraerEstado = () => Future<void>.delayed(const Duration(milliseconds: 20));
+      final automatica = ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      final manual = ctrl(c).sincronizarConServidorDoyang();
+      while (estado(c).choqueDeDatos == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      final respuesta = ctrl(c).resolverChoque(usarLosDelServidor: true);
+      ctrl(c).registrarNuevoGasto(
+        concepto: 'En la espera',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+      );
+      await Future.wait(<Future<void>>[respuesta, automatica, manual]);
+      expect(estado(c).motor.gastos.last.concepto, 'En la espera');
+      expect(estado(c).avisoError, contains('Se registró algo'));
+      expect(estado(c).faltaElegirDatos, isTrue);
+    });
+
     test('con los de aquí no entra lo ajeno aunque las dos cuentas coincidan', () async {
       servidor
         ..estado = _conGasto('S').aEstadoParaServidor()

@@ -1,6 +1,9 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+
+## [1.1.0] · 2026-12-14
+- **Puerta de calidad:** pasan código, cazador de bugs, seguridad y diseño, sin hallazgos críticos ni altos abiertos. Pruebas: core 88, backend 42, escritorio 3 y app 101. Sin probar: tablet real por Wi-Fi y Postgres. No usar con alumnos reales hasta cerrar HTTPS local y los pendientes legales.
 - **Segunda vuelta de la revisión (14 dic 2026):**
   - **Datos a salvo:** para saber si dos equipos tienen lo mismo se compara el contenido, no solo los ids. Si el archivo no se deja leer, la app reintenta y, mientras no pueda, no guarda encima ni sube nada. Al elegir "los de aquí" ya no se aplican cambios viejos del servidor.
   - **Exámenes:** un examen sin costo sube de grado al firmar. La mínima queda fija desde la primera firma. No se acepta una fecha que ya pasó. Cancelar el cobro de un examen avisa que la cinta se conserva.

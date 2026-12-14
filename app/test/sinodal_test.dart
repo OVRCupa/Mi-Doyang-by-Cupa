@@ -568,7 +568,17 @@ void main() {
       expect(estado().examen, isNotNull);
       await tester.tap(find.byKey(const Key('sinodal-terminar')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Terminar sin revisar'));
+      await tester.tap(find.text('Seguir calificando'));
+      await tester.pumpAndSettle();
+      // Si además falta algo por mandar, dice las dos cosas.
+      servidor.sinWifi = true;
+      ctrl().firmarBloque(2);
+      await tester.pumpAndSettle();
+      if (estado().pendientes == 0) fail('Faltó dejar algo por mandar.');
+      await tester.tap(find.byKey(const Key('sinodal-terminar')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Además, 1 cambio no entró'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sinodal-terminar-perdiendo')));
       // Sin dibujar otra vez: aquí la hoja está sola, sin la pantalla que la cambia.
       await tester.idle();
       expect(estado().examen, isNull);

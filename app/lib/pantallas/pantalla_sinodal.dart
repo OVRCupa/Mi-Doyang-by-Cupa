@@ -511,7 +511,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                   ? 'Todo ya está en la computadora. Se borra el examen de esta tablet.'
                   : '${faltanCambios(pendientes)} por llegar a la computadora. Si '
                       'terminas ahora, se ${pendientes == 1 ? 'pierde' : 'pierden'}. Mejor acércate al Wi-Fi y espera '
-                      'a que diga "Todo enviado".',
+                      'a que diga "Todo enviado".'
+                      '${sinLeer > 0 ? ' Además, ${noEntraron(sinLeer)}: toca "Ver cuáles" antes de terminar.' : ''}',
             ),
             actions: <Widget>[
               TextButton(
