@@ -1,4 +1,5 @@
 import type { RolUsuarioDoyang } from './auth.ts';
+import { vistaSinodal } from './examen_sinodal.ts';
 
 /**
  * Recorta el estado completo de la academia a lo que cada rol puede ver.
@@ -7,6 +8,7 @@ import type { RolUsuarioDoyang } from './auth.ts';
  * - Tutor (papá/mamá): solo su ficha, sus hijos y lo de sus hijos. Nunca gastos,
  *   bitácora ni la cola interna. Lo público de la academia (grados, convocatorias,
  *   tienda, torneos) sí lo ve.
+ * - Sinodal: solo su examen del día y los alumnos inscritos (nombre, edad y grado).
  * - Instructor: alumnos, asistencias, exámenes e historial de grados, sin nada de
  *   dinero. Los datos de salud de un alumno solo salen si su tutor dio el
  *   consentimiento expreso. De los tutores solo ve nombre, parentesco y WhatsApp.
@@ -20,6 +22,7 @@ type Fila = Record<string, unknown>;
 export interface SesionParaVista {
   rol: RolUsuarioDoyang;
   tutorId?: string;
+  convocatoriaId?: string;
 }
 
 const CAMPOS_SALUD = [
@@ -137,6 +140,8 @@ export function filtrarSnapshotPorRol(snapshot: Fila, sesion: SesionParaVista): 
       return vistaTutor(snapshot, sesion.tutorId);
     case 'instructor':
       return vistaInstructor(snapshot);
+    case 'sinodal':
+      return vistaSinodal(snapshot, sesion.convocatoriaId);
     default:
       return vistaVacia(snapshot);
   }

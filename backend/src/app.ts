@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { firmarJwtDoyang, verificarJwtDoyang, type ClaimsSesionDoyang } from './auth.ts';
 import type { EventoOutboxSync, RepositorioDoyang, TitularVinculacion } from './persistence.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol } from './vistas_por_rol.ts';
+import { buscarConvocatoria, validarEventosSinodal, ventanaDiaExamen } from './examen_sinodal.ts';
 
 export interface OpcionesAppDoyang {
   repo: RepositorioDoyang;
@@ -211,13 +212,60 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
         const dispositivoId = `disp-${randomUUID()}`;
+        const ahoraIso = new Date().toISOString();
         const titular = await repo.consumirCodigoVinculacion(
           hashCodigoVinculacion(codigo),
           dispositivoId,
           nombreDispositivo,
-          new Date().toISOString(),
+          ahoraIso,
         );
         if (!titular) {
+          // ¿Es el QR del sinodal para el día del examen?
+          const sinodal = await repo.consumirAccesoSinodal(
+            hashCodigoVinculacion(codigo),
+            dispositivoId,
+            typeof body.nombreDispositivo === 'string' && body.nombreDispositivo.trim()
+              ? nombreDispositivo
+              : 'Tablet del sinodal',
+            ahoraIso,
+          );
+          if (sinodal) {
+            const segundosRestantes = Math.max(
+              60,
+              Math.floor((Date.parse(sinodal.expiraEnIso) - Date.now()) / 1000),
+            );
+            const tokenSinodal = firmarJwtDoyang(
+              {
+                sub: `sinodal:${dispositivoId}`,
+                academiaId: sinodal.academiaId,
+                rol: 'sinodal',
+                nombre: sinodal.nombreSinodal,
+                dispositivoId,
+                convocatoriaId: sinodal.convocatoriaId,
+              },
+              jwtSecret,
+              segundosRestantes,
+            );
+            responderJson(
+              res,
+              200,
+              {
+                token: tokenSinodal,
+                dispositivoId,
+                usuario: {
+                  academiaId: sinodal.academiaId,
+                  nombre: sinodal.nombreSinodal,
+                  rol: 'sinodal',
+                  convocatoriaIdOpcional: sinodal.convocatoriaId,
+                  tutorIdOpcional: null,
+                },
+                expiraEnIso: sinodal.expiraEnIso,
+              },
+              origenPermitidoCors,
+            );
+            return;
+          }
+
           responderJson(
             res,
             400,
@@ -368,9 +416,15 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
 
-        const snapshot = esObjetoPlano(body.snapshot) ? body.snapshot : undefined;
+        // El sinodal nunca sube el estado completo; solo califica y firma su examen
+        const snapshot =
+          sesion.rol !== 'sinodal' && esObjetoPlano(body.snapshot) ? body.snapshot : undefined;
 
         try {
+          if (sesion.rol === 'sinodal') {
+            const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+            validarEventosSinodal(eventos, sesion.convocatoriaId, estado);
+          }
           const resultado = await repo.procesarLoteOutbox(
             sesion.academiaId,
             sesion.sub,
@@ -501,6 +555,70 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         const instructorUsuarioId =
           typeof body.instructorUsuarioId === 'string' ? body.instructorUsuarioId : '';
         const tutorId = typeof body.tutorId === 'string' ? body.tutorId : '';
+        const sinodalConvocatoriaId =
+          typeof body.sinodalConvocatoriaId === 'string' ? body.sinodalConvocatoriaId.trim() : '';
+
+        // QR del sinodal: solo sirve el día del examen y solo para esa convocatoria
+        if (sinodalConvocatoriaId) {
+          if (instructorUsuarioId || tutorId) {
+            responderJson(
+              res,
+              400,
+              { error: 'El QR del sinodal es aparte: no lo mezcles con instructor o familia.' },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          const nombreSinodal =
+            typeof body.nombreSinodal === 'string' && body.nombreSinodal.trim()
+              ? body.nombreSinodal.trim().slice(0, 120)
+              : 'Sinodal';
+          const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+          const convocatoria = buscarConvocatoria(estado, sinodalConvocatoriaId);
+          if (!convocatoria || convocatoria.cerrada === true) {
+            responderJson(
+              res,
+              400,
+              { error: 'Ese examen no existe en esta academia o ya está cerrado.' },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          const ventana = ventanaDiaExamen(String(convocatoria.fechaIso ?? ''));
+          if (!ventana || Date.parse(ventana.expiraEnIso) <= Date.now()) {
+            responderJson(
+              res,
+              400,
+              { error: 'El día de ese examen ya pasó. Cambia la fecha del examen para generar el QR.' },
+              origenPermitidoCors,
+            );
+            return;
+          }
+          const codigoSinodal = randomBytes(32).toString('base64url');
+          await repo.guardarAccesoSinodal({
+            hashCodigo: hashCodigoVinculacion(codigoSinodal),
+            academiaId: sesion.academiaId,
+            convocatoriaId: sinodalConvocatoriaId,
+            nombreSinodal,
+            creadoPor: sesion.sub,
+            validoDesdeIso: ventana.validoDesdeIso,
+            expiraEnIso: ventana.expiraEnIso,
+          });
+          responderJson(
+            res,
+            200,
+            {
+              codigo: codigoSinodal,
+              rol: 'sinodal',
+              validoDesdeIso: ventana.validoDesdeIso,
+              expiraEnIso: ventana.expiraEnIso,
+              titular: { nombre: nombreSinodal, convocatoriaId: sinodalConvocatoriaId },
+            },
+            origenPermitidoCors,
+          );
+          return;
+        }
+
         let titular: TitularVinculacion | null = null;
         let vigenciaMs = VIGENCIA_QR_INSTRUCTOR_MS;
 

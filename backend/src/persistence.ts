@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { RolUsuarioDoyang } from './auth.ts';
 import { hashPasswordScrypt, verificarPasswordScrypt } from './auth.ts';
+import { OPERACIONES_PERMITIDAS_SINODAL } from './examen_sinodal.ts';
 
 export interface EventoOutboxSync {
   id: string;
@@ -71,13 +72,31 @@ export interface TitularVinculacion {
 
 export interface DispositivoVinculado {
   id: string;
-  rol: 'instructor' | 'tutor';
+  rol: 'instructor' | 'tutor' | 'sinodal';
   usuarioId: string | null;
   tutorId: string | null;
   titular: string;
   nombre: string;
   vinculadoEnIso: string;
   revocado: boolean;
+}
+
+/** QR del sinodal: sirve solo el día del examen y solo para esa convocatoria. */
+export interface NuevoAccesoSinodal {
+  hashCodigo: string;
+  academiaId: string;
+  convocatoriaId: string;
+  nombreSinodal: string;
+  creadoPor: string;
+  validoDesdeIso: string;
+  expiraEnIso: string;
+}
+
+export interface AccesoSinodalConsumido {
+  academiaId: string;
+  convocatoriaId: string;
+  nombreSinodal: string;
+  expiraEnIso: string;
 }
 
 export interface RepositorioDoyang {
@@ -116,6 +135,18 @@ export interface RepositorioDoyang {
   listarDispositivos(academiaId: string): Promise<DispositivoVinculado[]>;
   revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean>;
   dispositivoActivo(dispositivoId: string): Promise<boolean>;
+  /** Guarda el QR del sinodal (solo su hash). */
+  guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void>;
+  /**
+   * Usa el QR del sinodal una sola vez, dentro del día del examen, y deja la
+   * tablet vinculada hasta que termine ese día. Devuelve null si no sirve.
+   */
+  consumirAccesoSinodal(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<AccesoSinodalConsumido | null>;
   cerrar(): Promise<void>;
 }
 
@@ -250,6 +281,14 @@ export function validarPermisoRolOperacion(rol: RolUsuarioDoyang, tipoOperacion:
     if (!OPERACIONES_PERMITIDAS_INSTRUCTOR.has(tipoOperacion)) {
       throw new Error(
         `PERMISO_DENEGADO: El rol 'instructor' solo puede ejecutar operaciones de tatami, no '${tipoOperacion}'.`,
+      );
+    }
+    return;
+  }
+  if (rol === 'sinodal') {
+    if (!OPERACIONES_PERMITIDAS_SINODAL.has(tipoOperacion)) {
+      throw new Error(
+        `PERMISO_DENEGADO: El sinodal solo califica y firma su examen, no '${tipoOperacion}'.`,
       );
     }
     return;
@@ -392,6 +431,20 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         nombre_titular TEXT NOT NULL,
         nombre TEXT NOT NULL,
         vinculado_en_iso TEXT NOT NULL,
+        revocado_en_iso TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS accesos_sinodal (
+        hash_codigo TEXT PRIMARY KEY,
+        academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
+        convocatoria_id TEXT NOT NULL,
+        nombre_sinodal TEXT NOT NULL,
+        creado_por TEXT NOT NULL,
+        valido_desde_iso TEXT NOT NULL,
+        expira_en_iso TEXT NOT NULL,
+        dispositivo_id TEXT UNIQUE,
+        nombre_dispositivo TEXT,
+        usado_en_iso TEXT,
         revocado_en_iso TEXT
       );
 
@@ -945,7 +998,21 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       vinculado_en_iso: string;
       revocado_en_iso: string | null;
     }>;
-    return filas.map((f) => ({
+    const sinodales = this.db
+      .prepare(
+        `SELECT dispositivo_id, nombre_sinodal, nombre_dispositivo, usado_en_iso, revocado_en_iso, expira_en_iso
+         FROM accesos_sinodal WHERE academia_id = ? AND dispositivo_id IS NOT NULL`,
+      )
+      .all(academiaId) as Array<{
+      dispositivo_id: string;
+      nombre_sinodal: string;
+      nombre_dispositivo: string;
+      usado_en_iso: string;
+      revocado_en_iso: string | null;
+      expira_en_iso: string;
+    }>;
+    const ahoraIso = new Date().toISOString();
+    const lista: DispositivoVinculado[] = filas.map((f) => ({
       id: f.id,
       rol: f.rol,
       usuarioId: f.usuario_id,
@@ -955,6 +1022,19 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       vinculadoEnIso: f.vinculado_en_iso,
       revocado: f.revocado_en_iso !== null,
     }));
+    for (const s of sinodales) {
+      lista.push({
+        id: s.dispositivo_id,
+        rol: 'sinodal',
+        usuarioId: null,
+        tutorId: null,
+        titular: s.nombre_sinodal,
+        nombre: s.nombre_dispositivo,
+        vinculadoEnIso: s.usado_en_iso,
+        revocado: s.revocado_en_iso !== null || s.expira_en_iso <= ahoraIso,
+      });
+    }
+    return lista.sort((a, b) => b.vinculadoEnIso.localeCompare(a.vinculadoEnIso));
   }
 
   async revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean> {
@@ -964,7 +1044,14 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
          WHERE id = ? AND academia_id = ? AND revocado_en_iso IS NULL`,
       )
       .run(ahoraIso, dispositivoId, academiaId);
-    return Number(res.changes) === 1;
+    if (Number(res.changes) === 1) return true;
+    const sin = this.db
+      .prepare(
+        `UPDATE accesos_sinodal SET revocado_en_iso = ?
+         WHERE dispositivo_id = ? AND academia_id = ? AND revocado_en_iso IS NULL`,
+      )
+      .run(ahoraIso, dispositivoId, academiaId);
+    return Number(sin.changes) === 1;
   }
 
   async dispositivoActivo(dispositivoId: string): Promise<boolean> {
@@ -975,7 +1062,66 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
          WHERE d.id = ? AND d.revocado_en_iso IS NULL AND (d.usuario_id IS NULL OR u.activo = 1)`,
       )
       .get(dispositivoId);
-    return Boolean(fila);
+    if (fila) return true;
+    const sinodal = this.db
+      .prepare(
+        `SELECT 1 AS ok FROM accesos_sinodal
+         WHERE dispositivo_id = ? AND revocado_en_iso IS NULL AND expira_en_iso > ?`,
+      )
+      .get(dispositivoId, new Date().toISOString());
+    return Boolean(sinodal);
+  }
+
+  async guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO accesos_sinodal
+          (hash_codigo, academia_id, convocatoria_id, nombre_sinodal, creado_por, valido_desde_iso, expira_en_iso)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        acceso.hashCodigo,
+        acceso.academiaId,
+        acceso.convocatoriaId,
+        acceso.nombreSinodal,
+        acceso.creadoPor,
+        acceso.validoDesdeIso,
+        acceso.expiraEnIso,
+      );
+  }
+
+  async consumirAccesoSinodal(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<AccesoSinodalConsumido | null> {
+    const res = this.db
+      .prepare(
+        `UPDATE accesos_sinodal
+         SET usado_en_iso = ?, dispositivo_id = ?, nombre_dispositivo = ?
+         WHERE hash_codigo = ? AND usado_en_iso IS NULL AND revocado_en_iso IS NULL
+           AND valido_desde_iso <= ? AND expira_en_iso > ?`,
+      )
+      .run(ahoraIso, dispositivoId, nombreDispositivo, hashCodigo, ahoraIso, ahoraIso);
+    if (Number(res.changes) !== 1) return null;
+    const f = this.db
+      .prepare(
+        `SELECT academia_id, convocatoria_id, nombre_sinodal, expira_en_iso
+         FROM accesos_sinodal WHERE hash_codigo = ?`,
+      )
+      .get(hashCodigo) as {
+      academia_id: string;
+      convocatoria_id: string;
+      nombre_sinodal: string;
+      expira_en_iso: string;
+    };
+    return {
+      academiaId: f.academia_id,
+      convocatoriaId: f.convocatoria_id,
+      nombreSinodal: f.nombre_sinodal,
+      expiraEnIso: f.expira_en_iso,
+    };
   }
 
   async cerrar(): Promise<void> {
@@ -1005,7 +1151,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async inicializar(): Promise<void> {
-    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql y sql/002_dispositivos_vinculados.sql
+    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql, sql/002_dispositivos_vinculados.sql y sql/003_accesos_sinodal.sql
     await this.pool.query('SELECT 1');
   }
 
@@ -1402,7 +1548,20 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
        FROM dispositivos_vinculados WHERE academia_id = $1 ORDER BY vinculado_en DESC`,
       [academiaId],
     );
-    return res.rows.map((f) => ({
+    const sinodales = await this.pool.query<{
+      dispositivo_id: string;
+      nombre_sinodal: string;
+      nombre_dispositivo: string;
+      usado_en: string | Date;
+      revocado_en: string | Date | null;
+      expira_en: string | Date;
+    }>(
+      `SELECT dispositivo_id, nombre_sinodal, nombre_dispositivo, usado_en, revocado_en, expira_en
+       FROM accesos_sinodal WHERE academia_id = $1 AND dispositivo_id IS NOT NULL`,
+      [academiaId],
+    );
+    const ahora = Date.now();
+    const lista: DispositivoVinculado[] = res.rows.map((f) => ({
       id: f.id,
       rol: f.rol,
       usuarioId: f.usuario_id,
@@ -1412,6 +1571,19 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       vinculadoEnIso: new Date(f.vinculado_en).toISOString(),
       revocado: f.revocado_en !== null,
     }));
+    for (const s of sinodales.rows) {
+      lista.push({
+        id: s.dispositivo_id,
+        rol: 'sinodal',
+        usuarioId: null,
+        tutorId: null,
+        titular: s.nombre_sinodal,
+        nombre: s.nombre_dispositivo,
+        vinculadoEnIso: new Date(s.usado_en).toISOString(),
+        revocado: s.revocado_en !== null || new Date(s.expira_en).getTime() <= ahora,
+      });
+    }
+    return lista.sort((a, b) => b.vinculadoEnIso.localeCompare(a.vinculadoEnIso));
   }
 
   async revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean> {
@@ -1420,7 +1592,13 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
        WHERE id = $2 AND academia_id = $3 AND revocado_en IS NULL`,
       [ahoraIso, dispositivoId, academiaId],
     );
-    return (res.rowCount ?? 0) === 1;
+    if ((res.rowCount ?? 0) === 1) return true;
+    const sin = await this.pool.query(
+      `UPDATE accesos_sinodal SET revocado_en = $1
+       WHERE dispositivo_id = $2 AND academia_id = $3 AND revocado_en IS NULL`,
+      [ahoraIso, dispositivoId, academiaId],
+    );
+    return (sin.rowCount ?? 0) === 1;
   }
 
   async dispositivoActivo(dispositivoId: string): Promise<boolean> {
@@ -1430,7 +1608,59 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
        WHERE d.id = $1 AND d.revocado_en IS NULL AND (d.usuario_id IS NULL OR u.activo = TRUE)`,
       [dispositivoId],
     );
-    return res.rows.length > 0;
+    if (res.rows.length > 0) return true;
+    const sinodal = await this.pool.query(
+      `SELECT 1 FROM accesos_sinodal
+       WHERE dispositivo_id = $1 AND revocado_en IS NULL AND expira_en > NOW()`,
+      [dispositivoId],
+    );
+    return sinodal.rows.length > 0;
+  }
+
+  async guardarAccesoSinodal(acceso: NuevoAccesoSinodal): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO accesos_sinodal
+        (hash_codigo, academia_id, convocatoria_id, nombre_sinodal, creado_por, valido_desde, expira_en)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        acceso.hashCodigo,
+        acceso.academiaId,
+        acceso.convocatoriaId,
+        acceso.nombreSinodal,
+        acceso.creadoPor,
+        acceso.validoDesdeIso,
+        acceso.expiraEnIso,
+      ],
+    );
+  }
+
+  async consumirAccesoSinodal(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<AccesoSinodalConsumido | null> {
+    const res = await this.pool.query<{
+      academia_id: string;
+      convocatoria_id: string;
+      nombre_sinodal: string;
+      expira_en: string | Date;
+    }>(
+      `UPDATE accesos_sinodal
+       SET usado_en = $1, dispositivo_id = $2, nombre_dispositivo = $3
+       WHERE hash_codigo = $4 AND usado_en IS NULL AND revocado_en IS NULL
+         AND valido_desde <= $1 AND expira_en > $1
+       RETURNING academia_id, convocatoria_id, nombre_sinodal, expira_en`,
+      [ahoraIso, dispositivoId, nombreDispositivo, hashCodigo],
+    );
+    const f = res.rows[0];
+    if (!f) return null;
+    return {
+      academiaId: f.academia_id,
+      convocatoriaId: f.convocatoria_id,
+      nombreSinodal: f.nombre_sinodal,
+      expiraEnIso: new Date(f.expira_en).toISOString(),
+    };
   }
 
   async cerrar(): Promise<void> {

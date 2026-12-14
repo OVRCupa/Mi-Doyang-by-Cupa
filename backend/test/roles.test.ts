@@ -8,6 +8,8 @@ import { filtrarSnapshotPorRol } from '../src/vistas_por_rol.ts';
 
 const SECRETO_TEST = 'test-secret-mi-doyang-by-cupa-2026-seguro';
 const ACADEMIA = 'acad-leones-tkd';
+/** Hoy en el centro de México, para que la ventana del examen siempre incluya "ahora". */
+const HOY = new Date(Date.now() - 6 * 3_600_000).toISOString().slice(0, 10);
 
 function token(sub: string, rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor', tutorId?: string) {
   return firmarJwtDoyang({ sub, academiaId: ACADEMIA, rol, nombre: sub, tutorId }, SECRETO_TEST);
@@ -52,10 +54,14 @@ function snapshotDemo(): Record<string, unknown> {
       { id: 't-2', tutorId: 'tutor-otro' },
     ],
     gastos: [{ id: 'gasto-1' }],
-    convocatoriasExamen: [{ id: 'conv-1' }],
+    convocatoriasExamen: [
+      { id: 'conv-1', titulo: 'Examen de invierno', fechaIso: HOY, cerrada: false },
+      { id: 'conv-pasada', titulo: 'Examen de verano', fechaIso: '2026-06-20', cerrada: false },
+      { id: 'conv-futura', titulo: 'Examen de primavera', fechaIso: '2099-03-14', cerrada: false },
+    ],
     inscripcionesExamen: [
-      { id: 'ie-1', alumnoId: 'alu-mateo' },
-      { id: 'ie-2', alumnoId: 'alu-iker' },
+      { id: 'ie-1', convocatoriaId: 'conv-1', alumnoId: 'alu-mateo', bloque: 1, numero: 101, cargoId: 'c-1' },
+      { id: 'ie-2', convocatoriaId: 'conv-pasada', alumnoId: 'alu-iker', bloque: 1, numero: 101, cargoId: 'c-2' },
     ],
     historialGrados: [
       { id: 'h-1', alumnoId: 'alu-mateo' },
@@ -130,7 +136,7 @@ test('R1 · El tutor solo ve a su familia', () => {
   assert.deepEqual(vista.colaOutbox, []);
   assert.deepEqual(vista.bitacoraAuditoria, []);
   // Lo público de la academia sí lo ve
-  assert.deepEqual(ids(vista.convocatoriasExamen), ['conv-1']);
+  assert.deepEqual(ids(vista.convocatoriasExamen), ['conv-1', 'conv-pasada', 'conv-futura']);
   assert.deepEqual(ids(vista.productosEquipo), ['p-1']);
 });
 
@@ -299,6 +305,103 @@ test('R8 · Invitar a una familia con un link de registro de un solo uso', async
     assert.equal(revinculo.status, 200);
     const { token: tokenNuevo } = (await revinculo.json()) as { token: string };
     assert.equal((await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/mi-vista`, tokenNuevo)).status, 200);
+  } finally {
+    await ctx.cerrar();
+  }
+});
+
+test('R9 · El sinodal entra con un QR que solo sirve el día del examen', async () => {
+  const ctx = await levantar();
+  try {
+    const tkRecepcion = token('recepcion-1', 'recepcion');
+
+    // Solo dueño y recepción generan el QR; el examen debe existir y ser hoy o después
+    assert.equal(
+      (await post(ctx.baseUrl, '/api/v1/dispositivos/codigo', { sinodalConvocatoriaId: 'conv-1' }, token('instructor-kim', 'instructor'))).status,
+      403,
+    );
+    assert.equal((await post(ctx.baseUrl, '/api/v1/dispositivos/codigo', { sinodalConvocatoriaId: 'conv-inventada' }, tkRecepcion)).status, 400);
+    assert.equal((await post(ctx.baseUrl, '/api/v1/dispositivos/codigo', { sinodalConvocatoriaId: 'conv-pasada' }, tkRecepcion)).status, 400);
+
+    // Se puede imprimir antes, pero el QR de un examen futuro todavía no abre nada
+    const futuro = await post(ctx.baseUrl, '/api/v1/dispositivos/codigo', { sinodalConvocatoriaId: 'conv-futura' }, tkRecepcion);
+    assert.equal(futuro.status, 200);
+    const qrFuturo = (await futuro.json()) as { codigo: string };
+    assert.equal((await post(ctx.baseUrl, '/api/v1/dispositivos/vincular', { codigo: qrFuturo.codigo })).status, 400);
+
+    const resCodigo = await post(
+      ctx.baseUrl,
+      '/api/v1/dispositivos/codigo',
+      { sinodalConvocatoriaId: 'conv-1', nombreSinodal: 'Mtro. Park' },
+      tkRecepcion,
+    );
+    assert.equal(resCodigo.status, 200);
+    const qr = (await resCodigo.json()) as { codigo: string; rol: string; expiraEnIso: string };
+    assert.equal(qr.rol, 'sinodal');
+    const horasRestantes = (Date.parse(qr.expiraEnIso) - Date.now()) / 3_600_000;
+    assert.ok(horasRestantes > 0 && horasRestantes <= 32, `el QR solo dura el día del examen, dura ${horasRestantes} h`);
+
+    const resVincular = await post(ctx.baseUrl, '/api/v1/dispositivos/vincular', { codigo: qr.codigo, nombreDispositivo: 'Galaxy Tab' });
+    assert.equal(resVincular.status, 200);
+    const vinculo = (await resVincular.json()) as {
+      token: string;
+      dispositivoId: string;
+      usuario: { rol: string; nombre: string; convocatoriaIdOpcional: string };
+    };
+    assert.equal(vinculo.usuario.rol, 'sinodal');
+    assert.equal(vinculo.usuario.nombre, 'Mtro. Park');
+    assert.equal(vinculo.usuario.convocatoriaIdOpcional, 'conv-1');
+
+    // El mismo QR no sirve en otra tablet
+    assert.equal((await post(ctx.baseUrl, '/api/v1/dispositivos/vincular', { codigo: qr.codigo })).status, 400);
+
+    // Solo ve su examen y a sus alumnos, sin dinero, salud ni papás
+    const vista = (await (await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/mi-vista`, vinculo.token)).json()) as {
+      snapshot: Record<string, unknown>;
+    };
+    assert.deepEqual(ids(vista.snapshot.convocatoriasExamen), ['conv-1']);
+    assert.deepEqual(ids(vista.snapshot.inscripcionesExamen), ['ie-1']);
+    assert.deepEqual(ids(vista.snapshot.alumnos), ['alu-mateo']);
+    const alumno = (vista.snapshot.alumnos as Array<Record<string, unknown>>)[0];
+    assert.equal(alumno.tipoSangreOpcional, undefined);
+    assert.equal(alumno.tutorId, undefined);
+    const inscripcion = (vista.snapshot.inscripcionesExamen as Array<Record<string, unknown>>)[0];
+    assert.equal(inscripcion.cargoId, undefined);
+    for (const clave of ['tutores', 'cargos', 'tickets', 'gastos', 'asistencias', 'pedidosEquipo']) {
+      assert.equal(vista.snapshot[clave], undefined, `el sinodal no debe ver ${clave}`);
+    }
+    assert.equal((await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/resumen`, vinculo.token)).status, 403);
+    assert.equal((await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/estado`, vinculo.token)).status, 403);
+
+    // Puede calificar y firmar su examen…
+    const calificar = (id: string, tipoOperacion: string, entidadId: string, convocatoriaId: string) =>
+      post(
+        ctx.baseUrl,
+        '/api/v1/sync/outbox',
+        {
+          academiaId: ACADEMIA,
+          eventos: [{ id, tipoOperacion, entidadId, academiaId: ACADEMIA, payload: { convocatoriaId } }],
+        },
+        vinculo.token,
+      );
+    assert.equal((await calificar('ev-s1', 'EVALUAR_EXAMEN_GRADO', 'ie-1', 'conv-1')).status, 200);
+    assert.equal((await calificar('ev-s2', 'FIRMAR_BLOQUE_EXAMEN', 'conv-1:1', 'conv-1')).status, 200);
+    // …pero no otro examen, otro alumno ni otra cosa
+    assert.equal((await calificar('ev-s3', 'EVALUAR_EXAMEN_GRADO', 'ie-2', 'conv-pasada')).status, 403);
+    assert.equal((await calificar('ev-s4', 'EVALUAR_EXAMEN_GRADO', 'ie-2', 'conv-1')).status, 403);
+    assert.equal((await calificar('ev-s5', 'REGISTRAR_ASISTENCIA', 'as-9', 'conv-1')).status, 403);
+
+    // Recepción ve la tablet en la lista y puede cortarla al momento
+    const lista = (await (await get(ctx.baseUrl, '/api/v1/dispositivos', tkRecepcion)).json()) as {
+      dispositivos: Array<{ id: string; rol: string; titular: string; revocado: boolean }>;
+    };
+    const tablet = lista.dispositivos.find((d) => d.id === vinculo.dispositivoId);
+    assert.ok(tablet);
+    assert.equal(tablet.rol, 'sinodal');
+    assert.equal(tablet.titular, 'Mtro. Park');
+    assert.equal(tablet.revocado, false);
+    assert.equal((await post(ctx.baseUrl, `/api/v1/dispositivos/${vinculo.dispositivoId}/desvincular`, {}, tkRecepcion)).status, 200);
+    assert.equal((await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/mi-vista`, vinculo.token)).status, 401);
   } finally {
     await ctx.cerrar();
   }

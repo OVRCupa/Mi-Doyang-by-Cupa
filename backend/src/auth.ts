@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
-export type RolUsuarioDoyang = 'dueno' | 'recepcion' | 'instructor' | 'tutor';
+export type RolUsuarioDoyang = 'dueno' | 'recepcion' | 'instructor' | 'tutor' | 'sinodal';
 
 export interface ClaimsSesionDoyang {
   sub: string;
@@ -10,6 +10,8 @@ export interface ClaimsSesionDoyang {
   tutorId?: string;
   /** Solo en sesiones de celular de instructor vinculado por QR. */
   dispositivoId?: string;
+  /** Solo en la tablet del sinodal: el único examen que puede ver y calificar. */
+  convocatoriaId?: string;
   iat: number;
   exp: number;
 }
