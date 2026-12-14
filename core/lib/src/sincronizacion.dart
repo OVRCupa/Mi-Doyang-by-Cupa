@@ -707,6 +707,9 @@ class ExamenSinodal {
       payload: <String, dynamic>{
         'convocatoriaId': actualizada.convocatoriaId,
         'inscripcionId': actualizada.id,
+        // Si en la computadora cambiaron los datos, el mismo id puede ser de otra
+        // persona: con esto no se le pone la calificación.
+        'alumnoId': actualizada.alumnoId,
         'cambio': cambio,
       },
       ahoraIso: ahoraIso,

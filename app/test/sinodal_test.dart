@@ -36,10 +36,37 @@ MotorDoyang _computadora() {
   return motor;
 }
 
+/// Memoria que falla las veces que se le pida.
+class _AlmacenFragil extends AlmacenMemoriaDoyang {
+  int fallasAlLeer = 0;
+  int fallasAlGuardar = 0;
+  bool noBorra = false;
+
+  @override
+  Future<Map<String, dynamic>?> leer() async {
+    if (fallasAlLeer-- > 0) throw StateError('ocupado');
+    return super.leer();
+  }
+
+  @override
+  Future<void> guardar(Map<String, dynamic> d) async {
+    if (fallasAlGuardar-- > 0) throw StateError('ocupado');
+    await super.guardar(d);
+  }
+
+  @override
+  Future<void> borrar() async {
+    if (noBorra) throw StateError('ocupado');
+    await super.borrar();
+  }
+}
+
 /// Hace de servidor sin red: vincula, entrega la vista y recibe lo calificado.
 class _ServidorFalso extends ClienteRedDoyang {
   final MotorDoyang motor;
   bool sinWifi = false;
+  bool sinVista = false;
+  bool accesoVencido = false;
   bool seCortaLaRespuesta = false;
   String expiraEnIso = '2099-01-01T00:00:00Z';
   final recibidos = <EventoOutbox>[];
@@ -73,12 +100,14 @@ class _ServidorFalso extends ClienteRedDoyang {
   }
 
   @override
-  Future<Map<String, dynamic>> miVista(SesionDispositivo sesion) async =>
-      jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> miVista(SesionDispositivo sesion) async => sinVista
+      ? throw const ErrorRedDoyang('Sin red')
+      : jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>;
 
   @override
   Future<ResultadoEnvio> enviarEventos(SesionDispositivo sesion, List<EventoOutbox> eventos) async {
     if (sinWifi) throw const ErrorRedDoyang('Sin red');
+    if (accesoVencido) throw const ErrorRedDoyang('Venció', estado: 401);
     await espera?.future;
     final malos = eventos.where((e) => rechazar.contains(e.entidadId)).toList();
     final buenos = eventos.where((e) => !malos.contains(e)).toList();
@@ -96,13 +125,16 @@ void main() {
   late _ServidorFalso servidor;
   late ProviderContainer container;
   late DateTime hora;
+  late _AlmacenFragil almacen;
 
   setUp(() {
     hora = DateTime.now();
     servidor = _ServidorFalso(_computadora());
+    almacen = _AlmacenFragil();
     container = ProviderContainer(
       overrides: [
         almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+        almacenSinodalProvider.overrideWithValue(almacen),
         clienteRedDoyangProvider.overrideWithValue(servidor),
         intervaloEnvioSinodalProvider.overrideWithValue(null),
         horaDeLaTabletProvider.overrideWithValue(() => hora),
@@ -272,10 +304,101 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       hora = DateTime.utc(2099, 1, 7);
       expect(await ctrl().borrarSiYaTermino(), isFalse);
+      // A los 8 días sin señal todavía puede ser solo la hora de la tablet.
       hora = DateTime.utc(2099, 1, 9);
+      expect(await ctrl().borrarSiYaTermino(), isFalse);
+      // Si el servidor contesta que ya no lo recibe, se borra.
+      servidor
+        ..sinWifi = false
+        ..accesoVencido = true;
       expect(await ctrl().borrarSiYaTermino(), isTrue);
       expect(estado().examen, isNull);
-      expect(estado().aviso, contains('no llegaron'));
+      expect(estado().error, contains('1 cambio no llegó'));
+      expect(estado().aviso, isNull);
+      expect(almacen.datos, isNull);
+    });
+
+    test('sin señal, a los 30 días se borra de todos modos', () async {
+      await ctrl().entrarCon(enlace);
+      servidor.sinWifi = true;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(Duration.zero);
+      hora = DateTime.utc(2099, 2, 2);
+      expect(await ctrl().borrarSiYaTermino(), isTrue);
+      expect(almacen.datos, isNull);
+    });
+
+    test('si la hora de la tablet salta, primero manda y luego borra', () async {
+      await ctrl().entrarCon(enlace);
+      servidor.sinWifi = true;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(Duration.zero);
+      servidor.sinWifi = false;
+      hora = DateTime.utc(2099, 1, 9);
+      expect(await ctrl().borrarSiYaTermino(), isTrue);
+      expect(servidor.recibidos, hasLength(1));
+      expect(estado().aviso, contains('todo quedó enviado'));
+    });
+
+    test('si falla el refresco tras un rechazo, se repite al enviar', () async {
+      await ctrl().entrarCon(enlace);
+      final conv = estado().examen!.convocatoria.id;
+      servidor
+        ..rechazar.add('$conv:1')
+        ..sinVista = true;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      servidor.sinVista = false;
+      await ctrl().enviarPendientes();
+      expect(estado().examen!.convocatoria.bloque(1)!.firmado, isFalse);
+    });
+
+    test('un guardado que falla se repite; si no se puede borrar, lo dice', () async {
+      await ctrl().entrarCon(enlace);
+      await Future<void>.delayed(Duration.zero);
+      servidor.sinWifi = true;
+      almacen.fallasAlGuardar = 1;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(almacen.datos!['porEnviar'], isEmpty);
+      await ctrl().enviarPendientes(silencioso: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(almacen.datos!['porEnviar'], hasLength(1));
+      almacen.noBorra = true;
+      await ctrl().terminar(perderPendientes: true);
+      expect(estado().error, contains('no pudo borrar'));
+    });
+
+    test('un examen guardado que no abre se avisa y no se pisa', () async {
+      await ctrl().entrarCon(enlace);
+      await Future<void>.delayed(Duration.zero);
+      servidor.sinWifi = true;
+      ctrl().firmarBloque(1);
+      await Future<void>.delayed(Duration.zero);
+      servidor.sinWifi = false;
+      almacen.fallasAlLeer = 6;
+      final otra = ProviderContainer(
+        overrides: [
+          almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+          almacenSinodalProvider.overrideWithValue(almacen),
+          clienteRedDoyangProvider.overrideWithValue(servidor),
+          intervaloEnvioSinodalProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(otra.dispose);
+      expect(
+        await otra.read(controladorSinodalProvider.notifier).entrarCon(enlace),
+        isFalse,
+      );
+      expect(otra.read(controladorSinodalProvider).error, contains('vuelve a abrirla'));
+      expect(almacen.datos!['porEnviar'], hasLength(1));
+      // Ya se deja leer: recupera lo pendiente y lo manda.
+      expect(
+        await otra.read(controladorSinodalProvider.notifier).entrarCon(enlace),
+        isTrue,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(servidor.recibidos, hasLength(1));
     });
 
     test('con la hora adelantada avisa en vez de borrar el examen recién abierto', () async {
@@ -381,7 +504,7 @@ void main() {
       );
       await montar(tester, const Size(360, 640), letra: 1.3);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('filas listas'), findsOneWidget);
+      expect(find.textContaining('alumnos listos'), findsOneWidget);
       expect(tester.getSize(find.byType(PageView)).height, greaterThan(150));
     });
 

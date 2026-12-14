@@ -26,6 +26,9 @@ typedef PaqueteCambios = ({
   int ultimaSecuencia,
   bool hayMas,
   String identidadServidor,
+
+  /// Hasta dónde va la cuenta del servidor. `null` si es de una versión anterior.
+  int? secuenciaActual,
 });
 
 /// Lo que el servidor no aceptó de un envío, con su motivo en español.
@@ -292,6 +295,7 @@ class ClienteRedDoyang {
       ultimaSecuencia: (json['ultimaSecuencia'] as num?)?.toInt() ?? desde,
       hayMas: json['hayMas'] == true,
       identidadServidor: (json['identidadServidor'] as String?) ?? '',
+      secuenciaActual: (json['secuenciaActual'] as num?)?.toInt(),
     );
   }
 

@@ -209,6 +209,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
             const SizedBox(width: DimensionesDoyang.espacioSm),
             Flexible(
               child: _Paginador(
+                unoPorFila: _porFila == 1,
                 actual: filaActual,
                 completas: <bool>[
                   for (final f in filas) filaCalificadaEnSeccion(f, _seccion),
@@ -436,7 +437,14 @@ class _Paginador extends StatelessWidget {
   final int actual;
   final List<bool> completas;
 
-  const _Paginador({required this.actual, required this.completas});
+  /// En el celular cada fila es un alumno, así que se cuenta por alumno.
+  final bool unoPorFila;
+
+  const _Paginador({
+    required this.actual,
+    required this.completas,
+    required this.unoPorFila,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -449,7 +457,8 @@ class _Paginador extends StatelessWidget {
       // lugar a la tarjeta.
       child: completas.length > 8
           ? Text(
-              '$listas de ${completas.length} filas listas',
+              '$listas de ${completas.length} '
+              '${unoPorFila ? 'alumnos listos' : 'filas listas'}',
               textAlign: TextAlign.end,
               style: TipografiaDoyang.celda(peso: FontWeight.w700),
             )
@@ -585,6 +594,8 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
             // el número y el estado de la calificación siempre quedan a la vista.
             Expanded(
               child: SingleChildScrollView(
+                // Lugar para el anillo de foco, que va por fuera del botón.
+                padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[

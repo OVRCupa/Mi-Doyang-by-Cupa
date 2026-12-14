@@ -186,6 +186,8 @@ export interface RepositorioDoyang {
     desdeSecuencia: number,
     limite: number,
   ): Promise<CambioParaComputadora[]>;
+  /** Número del último cambio guardado para la computadora; 0 si no hay. */
+  obtenerSecuenciaCambios(academiaId: string): Promise<number>;
   verificarTicketPorFolio(
     academiaId: string,
     folio: string,
@@ -709,6 +711,13 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       .prepare(`SELECT valor FROM ajustes_servidor WHERE clave = 'identidad'`)
       .get() as { valor: string };
     return fila.valor;
+  }
+
+  async obtenerSecuenciaCambios(academiaId: string): Promise<number> {
+    const fila = this.db
+      .prepare(`SELECT MAX(secuencia) AS n FROM cambios_para_computadora WHERE academia_id = ?`)
+      .get(academiaId) as { n: number | null };
+    return Number(fila.n ?? 0);
   }
 
   async guardarDueno(dueno: NuevoDueno): Promise<void> {
@@ -1549,6 +1558,14 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     const valor = res.rows[0]?.valor;
     if (!valor) throw new Error('Falta correr sql/005_identidad_servidor.sql.');
     return valor;
+  }
+
+  async obtenerSecuenciaCambios(academiaId: string): Promise<number> {
+    const res = await this.pool.query<{ n: string | number | null }>(
+      `SELECT MAX(secuencia) AS n FROM cambios_para_computadora WHERE academia_id = $1`,
+      [academiaId],
+    );
+    return Number(res.rows[0]?.n ?? 0);
   }
 
   async guardarDueno(dueno: NuevoDueno): Promise<void> {

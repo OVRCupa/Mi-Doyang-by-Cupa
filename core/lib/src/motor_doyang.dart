@@ -2308,6 +2308,10 @@ class MotorDoyang {
     if (convocatoriaPayload != insc.convocatoriaId) {
       throw StateError('la calificación no corresponde al examen de ese alumno');
     }
+    final alumnoPayload = cambio.payload['alumnoId'];
+    if (alumnoPayload != null && alumnoPayload != insc.alumnoId) {
+      throw StateError('la calificación era de otro alumno');
+    }
     final cambioJson = cambio.payload['cambio'];
     if (cambioJson is! Map) {
       throw StateError('la calificación llegó vacía');

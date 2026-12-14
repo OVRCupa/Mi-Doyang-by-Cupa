@@ -192,7 +192,7 @@ Todas las tablas de la base de datos en Supabase tienen habilitado **Row Level S
 ### 7.2 bis. Servidor de la academia y tablet del sinodal
 - **Dónde viven los datos:** en la computadora de recepción (`%APPDATA%\mi-doyang-by-cupa\datos`), sin cifrado propio: los protege la cuenta de Windows. Ahí quedan también el respaldo (`.bak`) y hasta 5 copias apartadas (`.copia-…`).
 - **Qué recibe la tablet:** solo su examen (nombre, grado, número y calificaciones del alumno). Sin datos de salud, teléfonos, correos ni pagos.
-- **Cuánto los conserva:** hasta terminar, o pasado el día del examen si ya mandó todo; como máximo 7 días más.
+- **Cuánto los conserva:** hasta terminar, o pasado el día del examen si ya mandó todo; si algo quedó sin mandar, hasta 7 días más, o 30 como máximo si no tuvo conexión. Un archivo dañado se borra; no deja copias.
 - **Tránsito:** `http` sin cifrar dentro del Wi-Fi. **No usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS.**
 - **Cámara:** la tablet la usa solo para leer el QR; no guarda ni manda imágenes.
 

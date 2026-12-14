@@ -101,13 +101,21 @@ class AlmacenArchivoDoyang implements AlmacenDoyang {
   @override
   Future<void> borrar() => _encolar(() async {
         final f = await _archivo();
-        for (final ruta in <String>[f.path, '${f.path}.bak', '${f.path}.tmp']) {
-          final archivo = File(ruta);
-          if (await archivo.exists()) await archivo.delete();
+        // Si uno está ocupado, se borran los demás y al final se avisa.
+        FileSystemException? falla;
+        for (final archivo in <File>[
+          f,
+          File('${f.path}.bak'),
+          File('${f.path}.tmp'),
+          ...await _copias(f),
+        ]) {
+          try {
+            if (await archivo.exists()) await archivo.delete();
+          } on FileSystemException catch (e) {
+            falla = e;
+          }
         }
-        for (final copia in await _copias(f)) {
-          await copia.delete();
-        }
+        if (falla != null) throw falla;
       });
 
   @override

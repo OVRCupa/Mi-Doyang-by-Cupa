@@ -73,6 +73,11 @@ class OrganizarExamen extends StatelessWidget {
                 '${convocatoria.calificacionMinima.toStringAsFixed(1)}',
               ),
             ),
+            if (!convocatoria.cerrada && convocatoria.bloques.any((b) => b.firmado))
+              Text(
+                'Ya hay un bloque firmado: la fecha, el sinodal y la mínima ya no cambian.',
+                style: TipografiaDoyang.celda(peso: FontWeight.w600),
+              ),
             if (convocatoria.numerosFijos)
               Text(
                 'Números fijos: ya no cambian.',

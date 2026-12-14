@@ -136,6 +136,11 @@ class CargoCuenta {
       };
 
   factory CargoCuenta.fromJson(Map<String, dynamic> json) {
+    final estado = EstadoCargo.values.byName(json['estado'] as String);
+    // Antes, un examen sin costo se guardaba como pendiente y no dejaba subir.
+    final examenSinCosto = json['tipo'] == TipoCargo.examenGrado.name &&
+        json['totalCentavos'] == 0 &&
+        estado == EstadoCargo.pendiente;
     return CargoCuenta(
       id: json['id'] as String,
       academiaId: json['academiaId'] as String,
@@ -152,7 +157,7 @@ class CargoCuenta {
       saldoCentavos: json['saldoCentavos'] as int,
       fechaVencimientoIso: json['fechaVencimientoIso'] as String,
       referenciaOrigenId: json['referenciaOrigenId'] as String?,
-      estado: EstadoCargo.values.byName(json['estado'] as String),
+      estado: examenSinCosto ? EstadoCargo.pagado : estado,
     );
   }
 }

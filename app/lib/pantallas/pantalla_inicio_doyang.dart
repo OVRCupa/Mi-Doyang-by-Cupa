@@ -767,7 +767,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                 ),
                               ),
                               Text(
-                                '${conv.fechaIso} · $alumnosElegiblesCount integrantes elegibles',
+                                '${fechaLegible(conv.fechaIso)} · $alumnosElegiblesCount integrantes elegibles',
                                 style: TipografiaDoyang.metadato(),
                               ),
                             ],
@@ -818,7 +818,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                 ),
                               ),
                               Text(
-                                '${torneo.fechaEventoIso} · Cierre ${torneo.fechaLimiteInscripcionIso}',
+                                '${fechaLegible(torneo.fechaEventoIso)} · Cierre ${fechaLegible(torneo.fechaLimiteInscripcionIso)}',
                                 style: TipografiaDoyang.metadato(),
                               ),
                             ],
@@ -915,7 +915,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                         style: TipografiaDoyang.celda(peso: FontWeight.w600),
                       ),
                       Text(
-                        '${g.categoria.etiqueta} · ${g.fechaIso}',
+                        '${g.categoria.etiqueta} · ${fechaLegible(g.fechaIso)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TipografiaDoyang.metadato(),

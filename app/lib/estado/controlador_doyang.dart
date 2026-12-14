@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -38,16 +39,11 @@ class ChoqueDeDatos {
   final int alumnosServidor;
   final int alumnosAqui;
 
-  /// Último cambio de tablets que tiene ese servidor. Si se conservan los datos
-  /// de aquí, los anteriores no aplican: eran de los otros datos.
-  final int ultimaSecuencia;
-
   const ChoqueDeDatos({
     required this.identidadServidor,
     required this.estadoServidor,
     required this.alumnosServidor,
     required this.alumnosAqui,
-    required this.ultimaSecuencia,
   });
 }
 
@@ -246,7 +242,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   EstadoAppDoyang build() {
     final motor = MotorDoyang.demo();
     final iniciarEnInicio = ref.watch(iniciarEnPantallaInicioProvider);
+    _porLeer = true;
     _cargado = Future<void>.microtask(cargarDesdeAlmacen);
+    ref.onDispose(() => _reintento?.cancel());
     if (ref.watch(sincronizacionAutomaticaProvider)) {
       final reloj = Timer.periodic(
         const Duration(seconds: 30),
@@ -270,28 +268,35 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
   }
 
-  Future<void> cargarDesdeAlmacen() async {
+  /// `true` si lo guardado reemplazó lo que había en pantalla. Solo hay una
+  /// lectura a la vez: quien llegue a media lectura espera la misma.
+  Future<bool> cargarDesdeAlmacen() => _lectura ??=
+      _leerGuardado().whenComplete(() => _lectura = null);
+
+  Future<bool>? _lectura;
+
+  Future<bool> _leerGuardado() async {
     final almacen = ref.read(almacenDoyangProvider);
     const aviso = 'El archivo de datos de esta computadora estaba dañado. Se guardó '
         'una copia y, si hay servidor, los datos se traen de ahí.';
     final Map<String, dynamic>? json;
     try {
       json = await leerConReintentos(almacen);
-      _sinLeer = false;
+      _porLeer = false;
     } on ArchivoDanadoException {
+      _porLeer = false;
       if (ref.mounted) state = state.copyWith(avisoError: aviso);
-      return;
+      return false;
     } on Object catch (e) {
-      _sinLeer = true;
       if (ref.mounted) {
         state = state.copyWith(
           avisoError: 'No se pudo abrir lo guardado (${mensajeDeError(e)}). No '
               'registres nada todavía: cierra la app y vuelve a abrirla.',
         );
       }
-      return;
+      return false;
     }
-    if (json == null || !ref.mounted) return;
+    if (json == null || !ref.mounted) return false;
     final MotorDoyang motor;
     try {
       motor = MotorDoyang.fromJson(json);
@@ -299,28 +304,33 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       // Se entiende como JSON pero no como academia: se aparta, no se pisa.
       await almacen.apartarCopia();
       if (ref.mounted) state = state.copyWith(avisoError: aviso);
-      return;
+      return false;
     }
     _ponerMotor(motor);
+    return true;
   }
 
-  /// Hay datos guardados que no se dejaron leer. Lo que está en pantalla son los
-  /// de ejemplo: no se guardan ni se suben.
-  bool _sinLeer = false;
+  /// Todavía no se lee lo guardado (o no se dejó leer). Lo que está en pantalla
+  /// son los datos de ejemplo: no se guardan ni se suben.
+  bool _porLeer = true;
+
+  /// El último guardado falló: se vuelve a intentar solo.
+  Timer? _reintento;
 
   /// `true` si ya se puede guardar. Si lo guardado por fin se deja leer, lo pone
   /// en pantalla en lugar de los datos de ejemplo.
   Future<bool> _listoParaGuardar() async {
-    if (!_sinLeer) return true;
-    await cargarDesdeAlmacen();
-    if (!_sinLeer && ref.mounted) {
+    if (!_porLeer) return true;
+    final reemplazo = await cargarDesdeAlmacen();
+    if (_porLeer || !ref.mounted) return false;
+    if (reemplazo) {
       state = state.copyWith(
         limpiarAvisoExito: true,
         avisoError: 'Ya se abrieron los datos guardados. Lo último que hiciste no '
             'se guardó: vuelve a registrarlo.',
       );
     }
-    return false;
+    return !reemplazo;
   }
 
   /// Cambia todo el estado por [motor] y deja seleccionada a su primera familia.
@@ -366,8 +376,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (!await _listoParaGuardar() || !ref.mounted) return;
     try {
       await ref.read(almacenDoyangProvider).guardar(state.motor.toJson());
+      _reintento?.cancel();
     } on Object catch (e) {
       if (!ref.mounted) return;
+      _reintento?.cancel();
+      _reintento = Timer(
+        const Duration(seconds: 10),
+        () => unawaited(_guardarEnDisco()),
+      );
       state = state.copyWith(
         avisoError: 'No se pudo guardar en esta computadora '
             '(${mensajeDeError(e)}). No la apagues y revisa el espacio en disco.',
@@ -802,18 +818,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       final hecho =
           'Ticket ${cancelado.folio} cancelado (${cancelado.folioReversoOpcional}).';
+      final motor = state.motor;
       // El grado no se quita solo: cancelar un cobro suele ser para corregirlo.
       final yaSubieron = state.motor.inscripcionesExamen
           .where((i) =>
-              state.motor.yaSubioConExamen(i) && cancelado.lineas.any((l) => l.cargoId == i.cargoId))
-          .map((i) => state.motor.obtenerAlumnoPorId(i.alumnoId).nombreCompleto)
+              motor.yaSubioConExamen(i) && cancelado.lineas.any((l) => l.cargoId == i.cargoId))
+          .map((i) => motor.obtenerAlumnoPorId(i.alumnoId).nombreCompleto)
           .toList();
       _persistir(
-        exito: yaSubieron.isEmpty ? hecho : null,
-        error: yaSubieron.isEmpty
-            ? null
-            : '$hecho ${yaSubieron.join(', ')} ya subió de grado con este pago y '
-                'conserva su cinta: cobra de nuevo el examen.',
+        // Sí se canceló, así que no va como error: quien cobra lo repetiría.
+        exito: yaSubieron.isEmpty
+            ? hecho
+            : yaSubieron.length == 1
+                ? '$hecho ${yaSubieron.single} ya subió de grado con este pago y '
+                    'conserva su cinta: cobra de nuevo su examen.'
+                : '$hecho ${yaSubieron.join(', ')} ya subieron de grado con este '
+                    'pago y conservan su cinta: cobra de nuevo sus exámenes.',
         ticketId: cancelado.id,
       );
       return true;
@@ -1015,6 +1035,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
     final identidad = paquete.identidadServidor;
     if (identidad.isNotEmpty && identidad == motor.identidadServidorOpcional) {
+      final actual = paquete.secuenciaActual;
+      if (actual != null && actual < motor.ultimaSecuenciaCambiosRemotos) {
+        // Es el mismo servidor, pero se restauró de un respaldo: su cuenta va
+        // más atrás y sin esto lo nuevo de las tablets nunca llegaría.
+        final remoto = await cliente.traerEstado(config, token, motor.academia.id);
+        motor.ultimaSecuenciaCambiosRemotos = math.min(actual, _secuenciaDe(remoto));
+      }
       return true;
     }
     final remoto = await cliente.traerEstado(config, token, motor.academia.id);
@@ -1027,7 +1054,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       // Se sigue desde donde iba la última vez que se subió a este servidor.
       motor.ligarAServidor(
         identidad,
-        desde: (remoto['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0,
+        desde: _secuenciaDe(remoto),
       );
       return true;
     }
@@ -1039,20 +1066,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     }
-    // Se cuenta desde el principio: la secuencia que trae este motor es de otro
-    // servidor.
-    var ultima = await cliente.traerCambios(config, token, desde: 0);
-    while (ultima.hayMas) {
-      ultima = await cliente.traerCambios(
-        config,
-        token,
-        desde: ultima.ultimaSecuencia,
-      );
-    }
-    if (!ref.mounted) return false;
     state = state.copyWith(
       choqueDeDatos: ChoqueDeDatos(
-        ultimaSecuencia: ultima.ultimaSecuencia,
         identidadServidor: identidad,
         estadoServidor: remoto,
         alumnosServidor: MotorDoyang.fromJson(remoto).alumnosActivos.length,
@@ -1061,6 +1076,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
     return false;
   }
+
+  static int _secuenciaDe(Map<String, dynamic>? estado) =>
+      (estado?['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0;
 
   /// Nadie ha registrado nada: son los datos de ejemplo tal como vienen.
   static bool _sinEstrenar(MotorDoyang motor) =>
@@ -1102,7 +1120,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   Future<void> _adoptar(Map<String, dynamic> remoto, String identidad) async {
     final motor = MotorDoyang.fromJson(remoto)
       ..marcarOutboxSincronizado()
-      ..ligarAServidor(identidad);
+      ..ligarAServidor(identidad, desde: _secuenciaDe(remoto));
     await ref.read(almacenDoyangProvider).apartarCopia();
     if (!ref.mounted) return;
     _ponerMotor(motor);
@@ -1115,28 +1133,65 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     final choque = state.choqueDeDatos;
     if (choque == null) return;
     try {
+      // Mientras se decidía pudo cambiar: se trabaja con lo que hay ahora.
+      final cliente = ref.read(clienteRedDoyangProvider);
+      final config = ref.read(conexionServidorProvider);
+      final token = await cliente.iniciarSesionComputadora(config);
+      final paquete = await cliente.traerCambios(config, token, desde: 0);
+      final remoto = await cliente.traerEstado(
+        config,
+        token,
+        state.motor.academia.id,
+      );
+      if (!ref.mounted) return;
+      if (paquete.identidadServidor != choque.identidadServidor || remoto == null) {
+        throw const ErrorRedDoyang('El servidor cambió mientras elegías.');
+      }
       if (usarLosDelServidor) {
-        await _adoptar(choque.estadoServidor, choque.identidadServidor);
+        await _adoptar(remoto, choque.identidadServidor);
       } else {
+        // Los cambios de tablets que ya tiene eran de los otros datos: no aplican.
+        final actual = await _ultimoCambio(cliente, config, token, paquete);
         // Se guarda lo del servidor un momento para apartarlo como copia.
         final almacen = ref.read(almacenDoyangProvider);
-        await almacen.guardar(choque.estadoServidor);
+        await almacen.guardar(remoto);
         await almacen.apartarCopia();
         state.motor.ligarAServidor(
           choque.identidadServidor,
-          desde: choque.ultimaSecuencia,
+          desde: actual,
         );
         await _guardarEnDisco();
       }
     } on Object catch (e) {
-      await _guardarEnDisco();
-      if (ref.mounted) _persistir(error: 'No se pudo: ${mensajeDeError(e)}');
+      if (!ref.mounted) return;
+      // Se cierra la pregunta para que Sincronizar la pueda volver a hacer.
+      _automaticaEnPausa = ref.read(conexionServidorProvider);
+      state = state.copyWith(limpiarChoque: true);
+      _persistir(
+        error: 'No se pudo: ${mensajeDeError(e)} No se envió nada. Toca '
+            'Sincronizar para volver a elegir.',
+      );
       return;
     }
     if (!ref.mounted) return;
     _automaticaEnPausa = null;
     state = state.copyWith(limpiarChoque: true);
     await sincronizarConServidorDoyang();
+  }
+
+  Future<int> _ultimoCambio(
+    ClienteRedDoyang cliente,
+    ConfigBackendDoyang config,
+    String token,
+    PaqueteCambios primero,
+  ) async {
+    var p = primero;
+    var desde = -1;
+    while (p.hayMas && p.ultimaSecuencia > desde) {
+      desde = p.ultimaSecuencia;
+      p = await cliente.traerCambios(config, token, desde: desde);
+    }
+    return p.ultimaSecuencia;
   }
 
   /// Cierra la pregunta sin decidir: no se sube nada hasta que alguien toque
@@ -1338,8 +1393,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String sinodal,
   }) {
     final hoy = DateTime.now().toIso8601String().substring(0, 10);
-    if (fechaIso.trim().compareTo(hoy) < 0 && DateTime.tryParse(fechaIso.trim()) != null) {
-      return 'Esa fecha ya pasó.';
+    final fecha = fechaIso.trim();
+    final esLaMisma = state.motor.convocatoriasExamen
+        .any((c) => c.id == convocatoriaId && c.fechaIso == fecha);
+    if (!esLaMisma && fecha.compareTo(hoy) < 0 && DateTime.tryParse(fecha) != null) {
+      return 'Esa fecha ya pasó. Elige hoy o una posterior.';
     }
     try {
       state.motor.cambiarDatosExamen(

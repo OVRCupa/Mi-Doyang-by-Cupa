@@ -4,7 +4,10 @@
 - **Segunda vuelta de la revisión (14 dic 2026):**
   - **Datos a salvo:** para saber si dos equipos tienen lo mismo se compara el contenido, no solo los ids. Si el archivo no se deja leer, la app reintenta y, mientras no pueda, no guarda encima ni sube nada. Al elegir "los de aquí" ya no se aplican cambios viejos del servidor.
   - **Exámenes:** un examen sin costo sube de grado al firmar. La mínima queda fija desde la primera firma. No se acepta una fecha que ya pasó. Cancelar el cobro de un examen avisa que la cinta se conserva.
-  - **Tablet:** lo rechazado deja de verse como hecho; no se ofrece firmar un bloque sin presentes; avisa si su hora está adelantada; borra los datos a los 7 días aunque algo no haya salido.
+  - **Pregunta de datos distintos:** ahora sale en cualquier pantalla. Antes, si aparecía en Inicio, nadie la veía y la sincronización se quedaba detenida. Al contestar se usa lo último del servidor.
+  - **Servidor restaurado de un respaldo:** lo nuevo de las tablets vuelve a llegar.
+  - **Alumno correcto:** la tablet manda de quién es cada calificación; si los datos cambiaron, no cae en otra persona.
+  - **Tablet:** lo rechazado deja de verse como hecho; no se ofrece firmar un bloque sin presentes; avisa si su hora está adelantada; antes de borrar calificaciones sin enviar le pregunta al servidor, y las conserva 30 días como máximo.
   - **Seguridad:** un aparato que falla la contraseña ya no deja fuera a recepción; un QR nuevo, o cambiar la fecha, anula el que nadie usó; verificar un recibo exige el código impreso en él.
 - **Arreglos de la revisión de la tablet del sinodal (14 dic 2026):**
   - **Datos a salvo:** la app instalada guarda en el disco (con respaldo y copia del archivo dañado). Una computadora nueva trae los datos del servidor en vez de borrarlos; si los dos lados tienen datos distintos, pregunta con cuáles seguir y guarda copia de los otros.

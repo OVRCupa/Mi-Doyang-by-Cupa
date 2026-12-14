@@ -302,7 +302,7 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                '${examen.academiaNombre} · Sinodal: ${examen.sesion.nombre}',
+                '${convocatoria.titulo} · ${examen.academiaNombre} · Sinodal: ${examen.sesion.nombre}',
                 style: TipografiaDoyang.metadato(),
               ),
               if (estado.error != null) ...<Widget>[

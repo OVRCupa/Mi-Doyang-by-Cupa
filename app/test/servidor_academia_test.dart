@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/almacen_doyang.dart';
 import 'package:mi_doyang_app/estado/almacen_doyang_io.dart' as disco;
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
+import 'package:mi_doyang_app/pantallas/pantalla_principal.dart';
 import 'package:mi_doyang_app/servicios/cliente_red_doyang.dart';
 import 'package:mi_doyang_app/servicios/servicio_tickets_y_sync.dart';
+import 'package:mi_doyang_app/theme/tema_doyang.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 const _config = ConfigBackendDoyang(
@@ -54,6 +57,7 @@ class _Servidor extends ClienteRedDoyang {
       ultimaSecuencia: lista.isEmpty ? desde : lista.last.secuencia,
       hayMas: false,
       identidadServidor: identidad,
+      secuenciaActual: cambios.isEmpty ? 0 : cambios.last.secuencia,
     );
   }
 
@@ -237,6 +241,87 @@ void main() {
       expect(estado(c).motor.gastos.last.concepto, 'Guardado');
     });
 
+    test('lo registrado antes de terminar de abrir no pisa lo guardado', () async {
+      final almacen = _AlmacenOcupado(1)..datos = _json(_conGasto('Guardado'));
+      final c = abrir(almacen: almacen);
+      ctrl(c).registrarNuevoGasto(
+        concepto: 'Muy pronto',
+        categoria: CategoriaGasto.values.first,
+        montoCentavos: 100,
+      );
+      await ctrl(c).cargado;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((almacen.datos!['gastos'] as List).last['concepto'], 'Guardado');
+      expect(estado(c).motor.gastos.last.concepto, 'Guardado');
+      expect(estado(c).avisoError, contains('vuelve a registrarlo'));
+    });
+
+    test('mientras se elige, el servidor puede cambiar: se usa lo último', () async {
+      servidor.estado = _conGasto('S').aEstadoParaServidor();
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).choqueDeDatos, isNotNull);
+      servidor.estado = _conGasto('S, lo último').aEstadoParaServidor();
+      await ctrl(c).resolverChoque(usarLosDelServidor: true);
+      expect(estado(c).motor.gastos.last.concepto, 'S, lo último');
+
+      // Si no se pudo, la pregunta se puede volver a hacer.
+      final d = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('D')));
+      await ctrl(d).sincronizarConServidorDoyang();
+      servidor.rechazarEntrada = const ErrorRedDoyang('Sin red');
+      await ctrl(d).resolverChoque(usarLosDelServidor: false);
+      expect(estado(d).choqueDeDatos, isNull);
+      expect(estado(d).avisoError, contains('volver a elegir'));
+      servidor.rechazarEntrada = null;
+      await ctrl(d).sincronizarConServidorDoyang();
+      expect(estado(d).choqueDeDatos, isNotNull);
+    });
+
+    test('si el servidor volvió de un respaldo, lo nuevo de las tablets llega', () async {
+      final motor = _conGasto('x')..ligarAServidor('srv-1', desde: 50);
+      servidor
+        ..estado = (_conGasto('x')..ligarAServidor('srv-1', desde: 20)).aEstadoParaServidor()
+        ..cambios = <CambioRemoto>[
+          CambioRemoto.fromJson(<String, dynamic>{
+            'secuencia': 21,
+            'id': 'asis-nueva',
+            'tipoOperacion': 'REGISTRAR_ASISTENCIA',
+            'entidadId': 'alumno-mateo',
+            'payload': <String, dynamic>{
+              'alumnoId': 'alumno-mateo',
+              'fechaDiaIso': '2026-12-11',
+              'metodo': 'qr',
+            },
+          }),
+        ];
+      final antes = motor.asistencias.length;
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(motor));
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).motor.asistencias, hasLength(antes + 1));
+      expect(estado(c).motor.ultimaSecuenciaCambiosRemotos, 21);
+    });
+
+    testWidgets('la pregunta de datos distintos sale también en Inicio', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1366, 840));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      servidor.estado = _conGasto('S').aEstadoParaServidor();
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            theme: construirTemaDoyang(colorPrimarioHex: '#1644AD'),
+            home: const PantallaPrincipalDoyang(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(estado(c).mostrarInicio, isTrue);
+      await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('choque-servidor')), findsOneWidget);
+    });
+
     test('si no se puede leer lo guardado, no lo pisa ni sube los de ejemplo', () async {
       final almacen = _AlmacenOcupado(1 << 30)..datos = _json(_conGasto('Guardado'));
       final c = abrir(almacen: almacen);
@@ -295,7 +380,7 @@ void main() {
         firmadoEnIso: '2026-12-14T18:00:00Z',
       );
       expect(ctrl(c).cancelarTicketConReverso(ticketId: ticket.id, motivo: 'error'), isTrue);
-      expect(estado(c).avisoError, contains('conserva su cinta'));
+      expect(estado(c).avisoExito, contains('conserva su cinta'));
     });
 
     test('un examen no se puede mover a una fecha que ya pasó', () async {
@@ -310,6 +395,21 @@ void main() {
           sinodal: conv.sinodal,
         ),
         contains('ya pasó'),
+      );
+      // Al día siguiente todavía se puede corregir el nombre.
+      final ayer = DateTime.now()
+          .subtract(const Duration(days: 1))
+          .toIso8601String()
+          .substring(0, 10);
+      estado(c).motor.convocatoriasExamen[0] = conv.copyWith(fechaIso: ayer);
+      expect(
+        ctrl(c).cambiarDatosExamen(
+          convocatoriaId: conv.id,
+          titulo: conv.titulo,
+          fechaIso: ayer,
+          sinodal: 'Mtra. Kim',
+        ),
+        isNull,
       );
     });
 
@@ -461,6 +561,8 @@ void main() {
     late Object Function(HttpRequest r, Map<String, dynamic> cuerpo) responder;
 
     setUp(() async {
+      // Las pruebas de pantalla bloquean la red; aquí se usa una de verdad.
+      HttpOverrides.global = null;
       cuerpos = <Map<String, dynamic>>[];
       http = await HttpServer.bind('127.0.0.1', 0);
       http.listen((r) async {

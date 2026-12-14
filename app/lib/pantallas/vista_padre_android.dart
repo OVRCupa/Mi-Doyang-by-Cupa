@@ -747,7 +747,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
           _ContenedorSeccionMovil(
             titulo: torneo.nombre,
             subtitulo:
-                '${torneo.sede} · ${torneo.fechaEventoIso} · Cuota ${formatearMxn(torneo.cuotaCentavos)}',
+                '${torneo.sede} · ${fechaLegible(torneo.fechaEventoIso)} · Cuota ${formatearMxn(torneo.cuotaCentavos)}',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[

@@ -480,6 +480,8 @@ ThemeData construirTemaDoyang({String colorPrimarioHex = '#1D58D8'}) {
     colorScheme: esquema,
     scaffoldBackgroundColor: ColoresDoyang.papelDobok,
     dividerColor: ColoresDoyang.bordePiedra,
+    // Sin el tinte gris que pone Material al desplazar.
+    appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
     textTheme: TextTheme(
       displaySmall: TipografiaDoyang.marcadorPrincipal(),
       headlineLarge: TipografiaDoyang.granTotal(),

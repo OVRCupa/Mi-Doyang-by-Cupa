@@ -211,14 +211,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       if (prev?.solicitudFocoBusqueda != next.solicitudFocoBusqueda) {
         _busquedaFocusNode.requestFocus();
       }
-      final choque = next.choqueDeDatos;
-      if (choque != null && prev?.choqueDeDatos == null) {
-        mostrarDialogoChoque(
-          context,
-          ref.read(controladorDoyangProvider.notifier),
-          choque,
-        );
-      }
     });
 
     final estado = ref.watch(controladorDoyangProvider);
@@ -612,7 +604,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                               ),
                             ),
                             Text(
-                              'Vence ${cargo.fechaVencimientoIso} · Total ${formatearMxn(cargo.totalCentavos)} · Abonado ${formatearMxn(cargo.pagadoCentavos)}',
+                              'Vence ${fechaLegible(cargo.fechaVencimientoIso)} · Total ${formatearMxn(cargo.totalCentavos)} · Abonado ${formatearMxn(cargo.pagadoCentavos)}',
                               style: TipografiaDoyang.metadato(),
                             ),
                           ],
@@ -1752,7 +1744,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           _TarjetaSeccion(
             titulo: '${torneo.nombre} · ${torneo.sede}',
             subtitulo:
-                'Evento ${torneo.fechaEventoIso} · Límite ${torneo.fechaLimiteInscripcionIso} · Cuota ${formatearMxn(torneo.cuotaCentavos)}',
+                'Evento ${fechaLegible(torneo.fechaEventoIso)} · Límite ${fechaLegible(torneo.fechaLimiteInscripcionIso)} · Cuota ${formatearMxn(torneo.cuotaCentavos)}',
             accionEncabezado: Wrap(
               spacing: 8,
               runSpacing: 8,

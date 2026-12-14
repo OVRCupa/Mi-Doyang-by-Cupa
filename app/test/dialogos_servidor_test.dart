@@ -155,7 +155,6 @@ void main() {
           estadoServidor: <String, dynamic>{},
           alumnosAqui: 1,
           alumnosServidor: 40,
-          ultimaSecuencia: 0,
         ),
       ),
     );

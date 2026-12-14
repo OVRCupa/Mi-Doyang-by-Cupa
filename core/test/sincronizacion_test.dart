@@ -179,7 +179,7 @@ void main() {
       expect(examen.porEnviar.every((e) => e.id.startsWith('sin-disp-tab-1-')), isTrue);
       // Solo viaja lo que cambió, no cobros ni datos del alumno
       final payload = examen.porEnviar.first.payload;
-      expect(payload.keys.toSet(), <String>{'convocatoriaId', 'inscripcionId', 'cambio'});
+      expect(payload.keys.toSet(), <String>{'convocatoriaId', 'inscripcionId', 'alumnoId', 'cambio'});
 
       // Firmado en la tablet: ya no se cambia
       expect(
@@ -602,6 +602,35 @@ void main() {
       expect(motor.pendientesDePagoExamen(_conv), isEmpty);
       expect(motor.obtenerAlumnoPorId('alumno-mateo').gradoActualId, i.gradoAspiradoId);
       expect(motor.yaSubioConExamen(i), isTrue);
+    });
+
+    test('la calificación de otro alumno con el mismo id no se aplica', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      _calificarTodo(a, insc['mateo']!.id, 9);
+      final idx = motor.inscripcionesExamen.indexWhere((i) => i.id == insc['mateo']!.id);
+      final json = motor.inscripcionesExamen[idx].toJson()..['alumnoId'] = 'alumno-sofia';
+      motor.inscripcionesExamen[idx] = InscripcionExamen.fromJson(json);
+      final r = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r.omitidos, isNotEmpty);
+      expect(r.omitidos.first.motivo, contains('otro alumno'));
+      expect(motor.inscripcionesExamen[idx].evaluacionOpcional, isNull);
+    });
+
+    test('un examen sin costo guardado antes como pendiente se abre pagado', () {
+      final motor = MotorDoyang.demo();
+      final i = motor.inscribirAlumnoExamen(
+        convocatoriaId: _conv,
+        alumnoId: 'alumno-mateo',
+        consentimientoTutorAceptado: true,
+        excepcionAutorizada: true,
+        motivoExcepcionOpcional: 'x',
+      );
+      final json = jsonDecode(jsonEncode(motor.toJson())) as Map<String, dynamic>;
+      final cargo = (json['cargos'] as List).firstWhere((c) => c['id'] == i.cargoId) as Map;
+      cargo.addAll(<String, dynamic>{'subtotalCentavos': 0, 'totalCentavos': 0, 'saldoCentavos': 0, 'estado': 'pendiente'});
+      final abierto = MotorDoyang.fromJson(json);
+      expect(abierto.cargos.firstWhere((c) => c.id == i.cargoId).estado, EstadoCargo.pagado);
     });
 
     test('quien se dio de baja antes de la firma no sube', () {

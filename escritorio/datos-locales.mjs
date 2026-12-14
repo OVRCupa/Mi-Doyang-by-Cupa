@@ -103,9 +103,12 @@ export function crearAlmacen(carpeta) {
         const copias = (await fs.readdir(carpeta).catch(() => [])).filter((f) =>
           f.startsWith(`${base}.copia-`),
         );
+        // Si uno está ocupado, se borran los demás y al final se avisa.
+        let falla = null;
         for (const f of [base, `${base}.bak`, `${base}.tmp`, ...copias]) {
-          await fs.rm(path.join(carpeta, f), { force: true });
+          await fs.rm(path.join(carpeta, f), { force: true }).catch((e) => (falla = e));
         }
+        if (falla) throw falla;
       });
     },
     apartarCopia: (nombre) => {

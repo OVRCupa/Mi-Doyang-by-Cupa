@@ -323,6 +323,43 @@ con('S19 · Si cambia la fecha del examen, el QR del día anterior ya no entra',
   assert.equal(r.json.token, undefined);
 });
 
+con('S20 · Si reemplazan los datos, la nota no cae en otro alumno con el mismo id', async (c) => {
+  const { token } = await c.entrar();
+  const otros = estado();
+  otros.inscripcionesExamen = [{ id: 'ie-1', convocatoriaId: 'conv-1', alumnoId: 'a-9' }];
+  await c.subir(c.dueno, [], { snapshot: otros });
+  const nota = calificar('n1', { alumnoId: 'a-1', cambio: { calificaciones: { poomsae: 9 } } });
+  const r = await c.subir(token, [nota], { permitirParcial: true });
+  assert.equal(r.json.rechazados.length, 1);
+  assert.match(r.json.rechazados[0].motivo, /otro alumno/);
+});
+
+con('S21 · El servidor dice hasta dónde va su cuenta', async (c) => {
+  const cambios = async (desde: number) => (await c.pedir('GET', `/sync/cambios?desde=${desde}`, c.dueno)).json;
+  assert.equal((await cambios(50)).secuenciaActual, 0);
+  const { token } = await c.entrar();
+  await c.subir(token, [calificar('n1', { cambio: { calificaciones: { poomsae: 9 } } })]);
+  const r = await cambios(50);
+  assert.equal(r.cambios.length, 0);
+  assert.ok(r.secuenciaActual > 0);
+});
+
+con('S22 · Muchos intentos a la vez no se saltan el freno', async (c) => {
+  const real = c.repo.autenticarUsuario.bind(c.repo);
+  let consultas = 0;
+  c.repo.autenticarUsuario = async (correo: string, clave: string) => {
+    consultas++;
+    await new Promise((r) => setTimeout(r, 30));
+    return real(correo, clave);
+  };
+  await Promise.all(
+    Array.from({ length: 40 }, () =>
+      c.pedir('POST', '/auth/login', undefined, { correo: 'sabonim@leones.tkd', password: 'mala' }),
+    ),
+  );
+  assert.equal(consultas, 10);
+});
+
 test('S17 · El id de una tablet nunca parece número de tarjeta', () => {
   for (const hex of ['0927042185386c11aabbccddeeff0011', '4111111111111111aaaaaaaaaaaaaaaa', '0'.repeat(32)]) {
     const id = idDeDispositivo(hex);

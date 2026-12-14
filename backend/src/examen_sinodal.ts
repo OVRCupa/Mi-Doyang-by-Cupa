@@ -130,6 +130,7 @@ export function ponerCambiosRecientes(vista: Fila, cambios: CambioDeTablet[]): F
     const insc: Fila | undefined = inscripciones.find((i) => i.id === c.entidadId);
     const cambio = c.payload.cambio;
     if (c.tipoOperacion !== 'EVALUAR_EXAMEN_GRADO' || !insc || !esFila(cambio)) continue;
+    if (c.payload.alumnoId && c.payload.alumnoId !== insc.alumnoId) continue;
     const previa: Fila = esFila(insc.evaluacionOpcional) ? insc.evaluacionOpcional : {};
     const juntar = (campo: string): Fila => ({
       ...(esFila(previa[campo]) ? previa[campo] : {}),
@@ -229,10 +230,10 @@ export function validarEventosSinodal(
   if (!convocatoriaId) {
     throw new Error('PERMISO_DENEGADO: La sesión del sinodal no tiene examen asignado.');
   }
-  const inscripcionesDelExamen = new Set(
+  const inscripcionesDelExamen = new Map(
     lista(snapshot?.inscripcionesExamen)
       .filter((i) => i.convocatoriaId === convocatoriaId)
-      .map((i) => texto(i.id)),
+      .map((i) => [texto(i.id), i.alumnoId]),
   );
   for (const ev of eventos) {
     if (!OPERACIONES_PERMITIDAS_SINODAL.has(ev.tipoOperacion)) {
@@ -246,6 +247,15 @@ export function validarEventosSinodal(
     }
     if (ev.tipoOperacion === 'EVALUAR_EXAMEN_GRADO' && !inscripcionesDelExamen.has(ev.entidadId)) {
       throw new Error('PERMISO_DENEGADO: Ese alumno no está inscrito al examen del sinodal.');
+    }
+    // Si reemplazaron los datos, el mismo id puede ser ahora de otra persona.
+    const alumno = ev.payload.alumnoId;
+    if (
+      ev.tipoOperacion === 'EVALUAR_EXAMEN_GRADO' &&
+      alumno &&
+      alumno !== inscripcionesDelExamen.get(ev.entidadId)
+    ) {
+      throw new Error('PERMISO_DENEGADO: Esa calificación era de otro alumno. Vuelve a entrar con un QR nuevo.');
     }
   }
 }

@@ -7,6 +7,7 @@ import '../estado/controlador_doyang.dart';
 import '../estado/controlador_sinodal.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/dialogos_servidor.dart';
 import 'pantalla_inicio_doyang.dart';
 import 'pantalla_sinodal.dart';
 import 'vista_instructor_android.dart';
@@ -23,6 +24,14 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(controladorDoyangProvider);
     final ctrl = ref.read(controladorDoyangProvider.notifier);
+    // Aquí y no en Recepción: la app abre en Inicio y sincroniza sola. Si nadie
+    // muestra la pregunta, se queda sin enviar nada.
+    ref.listen(controladorDoyangProvider.select((s) => s.choqueDeDatos), (
+      antes,
+      choque,
+    ) {
+      if (choque != null && antes == null) mostrarDialogoChoque(context, ctrl, choque);
+    });
     // La tablet del sinodal tiene su propia pantalla, sin nada de la academia.
     if (ref.watch(controladorSinodalProvider.select((s) => s.abierto))) {
       return const PantallaSinodal();

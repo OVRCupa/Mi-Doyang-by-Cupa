@@ -65,8 +65,9 @@ seguir. No se juntan: los que no se elijan quedan en una copia.
 El QR solo sirve el día del examen, para ese examen y para una tablet. Si se genera
 otro, o se cambia la fecha, el que nadie usó deja de servir. Lo que se
 calificó ese día se puede mandar hasta 7 días después. Si el servidor no acepta un
-cambio, la tablet lo muestra en **Ver cuáles**. Pasados esos 7 días la tablet borra el
-examen, aunque algo no haya salido.
+cambio, la tablet lo muestra en **Ver cuáles**. Pasados esos 7 días la tablet intenta
+mandar lo que falte y borra el examen si ya no se lo reciben; sin conexión lo
+conserva 30 días como máximo.
 
 ## Pendientes conocidos
 

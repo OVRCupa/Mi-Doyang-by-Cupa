@@ -494,3 +494,33 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-037 · [RESUELTO] · [Severidad: Media] · El respaldo bueno se perdía tras recuperar un archivo dañado
 - Qué pasaba: el dañado se quedaba en su lugar y pasaba a ser el respaldo.
 - Prueba que lo demuestra: `escritorio/prueba/escritorio.test.mjs` y `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-038 · [RESUELTO] · [Severidad: Alta] · La pregunta de datos distintos no salía en Inicio
+- Qué pasaba: solo la mostraba Recepción; la sincronización se quedaba detenida sin aviso.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-039 · [RESUELTO] · [Severidad: Alta] · Registrar algo mientras la app abría podía pisar lo guardado
+- Qué pasaba: el arreglo de BUG-032 no cubría la primera lectura.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-040 · [RESUELTO] · [Severidad: Media] · Una calificación podía caer en otro alumno si se reemplazaban los datos
+- Qué pasaba: la tablet solo mandaba el id de la inscripción.
+- Prueba que lo demuestra: `core/test/sincronizacion_test.dart` y `backend/test/seguridad.test.ts` (S20)
+
+---
+
+### BUG-041 · [RESUELTO] · [Severidad: Media] · Con el servidor restaurado de un respaldo no llegaban las notas nuevas
+- Qué pasaba: la computadora esperaba una secuencia mayor.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart` y S21
+
+---
+
+### BUG-042 · [RESUELTO] · [Severidad: Media] · La tablet no repetía un guardado fallido ni avisaba de un examen que no abría
+- Qué pasaba: lo pendiente quedaba solo en memoria.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart`

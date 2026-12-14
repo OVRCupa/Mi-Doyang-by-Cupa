@@ -157,6 +157,11 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
     else fallosLogin.set(llave, { cuenta: 1, hasta: Date.now() + VENTANA_LOGIN_MS });
   };
 
+  const perdonarFallo = (llave: string) => {
+    const f = fallosLogin.get(llave);
+    if (f && f.cuenta > 0) f.cuenta--;
+  };
+
   /** Vista del sinodal con lo que la computadora todavía no termina de aplicar. */
   const vistaSinodalAlDia = async (
     estado: Record<string, unknown>,
@@ -243,12 +248,10 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           );
           return;
         }
+        // Se anota antes de consultar: si no, muchos intentos a la vez pasarían.
+        for (const llave of llaves) anotarFallo(llave);
         const usuario = await repo.autenticarUsuario(correo, password);
-        if (usuario) {
-          for (const llave of llaves) fallosLogin.delete(llave);
-        } else {
-          for (const llave of llaves) anotarFallo(llave);
-        }
+        if (usuario) for (const llave of llaves) fallosLogin.delete(llave);
         if (!usuario) {
           responderJson(
             res,
@@ -306,8 +309,9 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
         // Sin el código impreso en el recibo no se dice ni si existe.
+        anotarFallo(llave);
         const resultado = await repo.verificarTicketPorFolio(academiaId, folio, codigo);
-        if (!resultado.encontrado) anotarFallo(llave);
+        if (resultado.encontrado) perdonarFallo(llave);
         responderJson(
           res,
           resultado.encontrado ? 200 : 404,
@@ -679,6 +683,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             ultimaSecuencia,
             hayMas: cambios.length === limite,
             identidadServidor: await repo.obtenerIdentidad(),
+            secuenciaActual: await repo.obtenerSecuenciaCambios(sesion.academiaId),
           },
           origenPermitidoCors,
         );

@@ -86,7 +86,7 @@ class _VistaInstructorAndroidState
                   runSpacing: 6,
                   children: <Widget>[
                     Text(
-                      'PASE DE LISTA EN TATAMI · $_fechaHoyIso',
+                      'PASE DE LISTA EN TATAMI · ${fechaLegible(_fechaHoyIso)}',
                       style: TipografiaDoyang.tituloSeccion(),
                     ),
                     Container(
@@ -313,7 +313,7 @@ class _VistaInstructorAndroidState
             style: TipografiaDoyang.subtituloSeccion(),
           ),
           Text(
-            'Sinodal: ${convocatoria.sinodal} · Fecha: ${convocatoria.fechaIso}',
+            'Sinodal: ${convocatoria.sinodal} · Fecha: ${fechaLegible(convocatoria.fechaIso)}',
             style: TipografiaDoyang.metadato(),
           ),
           const SizedBox(height: 12),

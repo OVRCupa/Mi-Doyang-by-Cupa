@@ -249,10 +249,8 @@ class BotonFirmarBloque extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => presentes == 0
-      ? Text(
-          'El bloque $bloque no tiene alumnos presentes que calificar.',
-          style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
-        )
+      // La hoja ya explica por qué no hay a quién calificar.
+      ? const SizedBox.shrink()
       : faltantes == 0
       ? FilledButton.icon(
           key: const Key('sinodal-firmar'),
