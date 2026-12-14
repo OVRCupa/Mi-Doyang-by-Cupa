@@ -8,6 +8,8 @@ export interface ClaimsSesionDoyang {
   rol: RolUsuarioDoyang;
   nombre: string;
   tutorId?: string;
+  /** Solo en sesiones de celular de instructor vinculado por QR. */
+  dispositivoId?: string;
   iat: number;
   exp: number;
 }

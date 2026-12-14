@@ -1,6 +1,8 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { firmarJwtDoyang, verificarJwtDoyang, type ClaimsSesionDoyang } from './auth.ts';
-import type { EventoOutboxSync, RepositorioDoyang } from './persistence.ts';
+import type { EventoOutboxSync, RepositorioDoyang, TitularVinculacion } from './persistence.ts';
+import { esRolAdministrativo, filtrarSnapshotPorRol } from './vistas_por_rol.ts';
 
 export interface OpcionesAppDoyang {
   repo: RepositorioDoyang;
@@ -9,6 +11,13 @@ export interface OpcionesAppDoyang {
 }
 
 const LIMITE_BODY_BYTES = 1024 * 1024; // 1 MB máximo por petición
+const VIGENCIA_QR_INSTRUCTOR_MS = 5 * 60 * 1000; // el QR en pantalla vence en 5 minutos
+const VIGENCIA_INVITACION_FAMILIA_MS = 72 * 60 * 60 * 1000; // el link por WhatsApp vence en 72 horas
+const DURACION_SESION_CELULAR_S = 60 * 60 * 24 * 180; // 180 días; se corta al momento al desvincular
+
+function hashCodigoVinculacion(codigo: string): string {
+  return createHash('sha256').update(codigo, 'utf8').digest('hex');
+}
 
 function responderJson(
   res: ServerResponse,
@@ -189,6 +198,64 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         return;
       }
 
+      // 3b. El celular del instructor o del papá canjea su código de un solo uso por su sesión
+      if (req.method === 'POST' && ruta === '/api/v1/dispositivos/vincular') {
+        const body = await leerJsonBody(req);
+        const codigo = typeof body.codigo === 'string' ? body.codigo.trim() : '';
+        const nombreDispositivo =
+          typeof body.nombreDispositivo === 'string' && body.nombreDispositivo.trim()
+            ? body.nombreDispositivo.trim().slice(0, 80)
+            : 'Celular del instructor';
+        if (!codigo || codigo.length > 200) {
+          responderJson(res, 400, { error: 'Código de vinculación inválido.' }, origenPermitidoCors);
+          return;
+        }
+        const dispositivoId = `disp-${randomUUID()}`;
+        const titular = await repo.consumirCodigoVinculacion(
+          hashCodigoVinculacion(codigo),
+          dispositivoId,
+          nombreDispositivo,
+          new Date().toISOString(),
+        );
+        if (!titular) {
+          responderJson(
+            res,
+            400,
+            { error: 'El código no existe, ya se usó o ya venció. Pide uno nuevo en la academia.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const token = firmarJwtDoyang(
+          {
+            sub: titular.rol === 'instructor' ? (titular.usuarioId as string) : `tutor:${titular.tutorId}`,
+            academiaId: titular.academiaId,
+            rol: titular.rol,
+            nombre: titular.nombre,
+            tutorId: titular.tutorId,
+            dispositivoId,
+          },
+          jwtSecret,
+          DURACION_SESION_CELULAR_S,
+        );
+        responderJson(
+          res,
+          200,
+          {
+            token,
+            dispositivoId,
+            usuario: {
+              academiaId: titular.academiaId,
+              nombre: titular.nombre,
+              rol: titular.rol,
+              tutorIdOpcional: titular.tutorId ?? null,
+            },
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
       // A partir de aquí todas las rutas requieren JWT válido
       const sesion = extraerSesion(req, jwtSecret);
       if (!sesion) {
@@ -196,6 +263,17 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           res,
           401,
           { error: 'No autorizado: token JWT ausente, inválido o expirado.' },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      // Un celular desvinculado deja de servir al momento, aunque su token no haya vencido
+      if (sesion.dispositivoId && !(await repo.dispositivoActivo(sesion.dispositivoId))) {
+        responderJson(
+          res,
+          401,
+          { error: 'Este celular fue desvinculado. Vuelve a escanear el código en la computadora.' },
           origenPermitidoCors,
         );
         return;
@@ -329,6 +407,15 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           );
           return;
         }
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: solo dueño y recepción ven el estado completo y el dinero.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
         const resumen = await repo.obtenerResumenAcademia(academiaId);
         if (!resumen) {
           responderJson(res, 404, { error: 'Academia no encontrada.' }, origenPermitidoCors);
@@ -351,6 +438,15 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           );
           return;
         }
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: solo dueño y recepción ven el estado completo y el dinero.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
         const estado = await repo.obtenerSnapshotAcademia(academiaId);
         responderJson(
           res,
@@ -358,6 +454,146 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           { academiaId, snapshot: estado },
           origenPermitidoCors,
         );
+        return;
+      }
+
+      // 7. Lo que le toca ver a cada rol (papá, instructor, recepción, dueño)
+      const matchMiVista = /^\/api\/v1\/academias\/([^/]+)\/mi-vista$/.exec(ruta);
+      if (req.method === 'GET' && matchMiVista) {
+        const academiaId = decodificarSegmentoUrlSeguro(matchMiVista[1]);
+        if (academiaId !== sesion.academiaId) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: aislamiento multi-tenant por academia.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const estado = await repo.obtenerSnapshotAcademia(academiaId);
+        responderJson(
+          res,
+          200,
+          {
+            academiaId,
+            rol: sesion.rol,
+            snapshot: estado ? filtrarSnapshotPorRol(estado, sesion) : null,
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      // 8. Recepción o dueño generan el código para vincular un celular:
+      //    - instructor: QR en la pantalla de la computadora (5 minutos);
+      //    - familia: link por WhatsApp o QR de registro (72 horas).
+      if (req.method === 'POST' && ruta === '/api/v1/dispositivos/codigo') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: solo dueño y recepción vinculan celulares.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const instructorUsuarioId =
+          typeof body.instructorUsuarioId === 'string' ? body.instructorUsuarioId : '';
+        const tutorId = typeof body.tutorId === 'string' ? body.tutorId : '';
+        let titular: TitularVinculacion | null = null;
+        let vigenciaMs = VIGENCIA_QR_INSTRUCTOR_MS;
+
+        if (instructorUsuarioId && !tutorId) {
+          const instructor = await repo.obtenerUsuario(instructorUsuarioId);
+          if (
+            instructor &&
+            instructor.activo &&
+            instructor.rol === 'instructor' &&
+            instructor.academiaId === sesion.academiaId
+          ) {
+            titular = {
+              rol: 'instructor',
+              academiaId: sesion.academiaId,
+              usuarioId: instructor.id,
+              nombre: instructor.nombre,
+            };
+          }
+        } else if (tutorId && !instructorUsuarioId) {
+          const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+          const tutores = Array.isArray(estado?.tutores) ? (estado.tutores as Array<Record<string, unknown>>) : [];
+          const tutor = tutores.find((t) => t && t.id === tutorId);
+          if (tutor) {
+            titular = {
+              rol: 'tutor',
+              academiaId: sesion.academiaId,
+              tutorId,
+              nombre: typeof tutor.nombreCompleto === 'string' ? tutor.nombreCompleto : 'Familia',
+            };
+            vigenciaMs = VIGENCIA_INVITACION_FAMILIA_MS;
+          }
+        }
+
+        if (!titular) {
+          responderJson(
+            res,
+            400,
+            { error: 'Indica un instructor activo o una familia registrada de esta academia.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const codigo = randomBytes(32).toString('base64url');
+        const expiraEnIso = new Date(Date.now() + vigenciaMs).toISOString();
+        await repo.guardarCodigoVinculacion(hashCodigoVinculacion(codigo), titular, sesion.sub, expiraEnIso);
+        responderJson(
+          res,
+          200,
+          {
+            codigo,
+            expiraEnIso,
+            rol: titular.rol,
+            titular: { nombre: titular.nombre, usuarioId: titular.usuarioId ?? null, tutorId: titular.tutorId ?? null },
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      // 9. Celulares vinculados de la academia
+      if (req.method === 'GET' && ruta === '/api/v1/dispositivos') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(res, 403, { error: 'Acceso denegado.' }, origenPermitidoCors);
+          return;
+        }
+        const dispositivos = await repo.listarDispositivos(sesion.academiaId);
+        responderJson(res, 200, { dispositivos }, origenPermitidoCors);
+        return;
+      }
+
+      // 10. Desvincular un celular: su sesión deja de servir al momento
+      const matchDesvincular = /^\/api\/v1\/dispositivos\/([^/]+)\/desvincular$/.exec(ruta);
+      if (req.method === 'POST' && matchDesvincular) {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(res, 403, { error: 'Acceso denegado.' }, origenPermitidoCors);
+          return;
+        }
+        const dispositivoId = decodificarSegmentoUrlSeguro(matchDesvincular[1]);
+        const revocado = await repo.revocarDispositivo(
+          sesion.academiaId,
+          dispositivoId,
+          new Date().toISOString(),
+        );
+        if (!revocado) {
+          responderJson(
+            res,
+            404,
+            { error: 'No encontramos ese celular vinculado en esta academia.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        responderJson(res, 200, { ok: true, dispositivoId }, origenPermitidoCors);
         return;
       }
 

@@ -50,6 +50,36 @@ export interface ResultadoLoteOutbox {
   totalRecibidos: number;
 }
 
+export interface UsuarioBasico {
+  id: string;
+  academiaId: string;
+  nombre: string;
+  rol: RolUsuarioDoyang;
+  activo: boolean;
+}
+
+/** De quién es un código o un celular vinculado: un instructor o una familia (tutor). */
+export interface TitularVinculacion {
+  rol: 'instructor' | 'tutor';
+  academiaId: string;
+  /** Solo instructores: su usuario en usuarios_academia. */
+  usuarioId?: string;
+  /** Solo familias: el tutor del estado de la academia. */
+  tutorId?: string;
+  nombre: string;
+}
+
+export interface DispositivoVinculado {
+  id: string;
+  rol: 'instructor' | 'tutor';
+  usuarioId: string | null;
+  tutorId: string | null;
+  titular: string;
+  nombre: string;
+  vinculadoEnIso: string;
+  revocado: boolean;
+}
+
 export interface RepositorioDoyang {
   readonly motor: 'sqlite' | 'postgres';
   inicializar(): Promise<void>;
@@ -65,6 +95,27 @@ export interface RepositorioDoyang {
   obtenerResumenAcademia(academiaId: string): Promise<ResumenSqlAcademia | null>;
   obtenerSnapshotAcademia(academiaId: string): Promise<Record<string, unknown> | null>;
   verificarTicketPorFolio(academiaId: string, folio: string): Promise<VerificacionTicketPublica>;
+  obtenerUsuario(usuarioId: string): Promise<UsuarioBasico | null>;
+  /** Guarda un código de un solo uso (solo su hash) para vincular un celular. */
+  guardarCodigoVinculacion(
+    hashCodigo: string,
+    titular: TitularVinculacion,
+    creadoPor: string,
+    expiraEnIso: string,
+  ): Promise<void>;
+  /**
+   * Marca el código como usado y crea el celular vinculado en un solo paso.
+   * Devuelve de quién es, o null si no existe, ya se usó o venció.
+   */
+  consumirCodigoVinculacion(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<TitularVinculacion | null>;
+  listarDispositivos(academiaId: string): Promise<DispositivoVinculado[]>;
+  revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean>;
+  dispositivoActivo(dispositivoId: string): Promise<boolean>;
   cerrar(): Promise<void>;
 }
 
@@ -320,6 +371,30 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         actualizado_en_iso TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS codigos_vinculacion (
+        hash_codigo TEXT PRIMARY KEY,
+        academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
+        rol TEXT NOT NULL CHECK (rol IN ('instructor', 'tutor')),
+        usuario_id TEXT REFERENCES usuarios_academia(id) ON DELETE CASCADE,
+        tutor_id TEXT,
+        nombre_titular TEXT NOT NULL,
+        creado_por TEXT NOT NULL,
+        expira_en_iso TEXT NOT NULL,
+        usado_en_iso TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS dispositivos_vinculados (
+        id TEXT PRIMARY KEY,
+        academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
+        rol TEXT NOT NULL CHECK (rol IN ('instructor', 'tutor')),
+        usuario_id TEXT REFERENCES usuarios_academia(id) ON DELETE CASCADE,
+        tutor_id TEXT,
+        nombre_titular TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        vinculado_en_iso TEXT NOT NULL,
+        revocado_en_iso TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS bitacora_auditoria (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         academia_id TEXT NOT NULL,
@@ -394,6 +469,14 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         nombre: 'Laura López',
         rol: 'tutor',
         tutorId: 'tutor-laura',
+        password: 'DemoPassword2026!',
+      },
+      {
+        id: 'instructor-kim',
+        academiaId: 'acad-leones-tkd',
+        correo: 'kim@leones.tkd',
+        nombre: 'Instructor Kim',
+        rol: 'instructor',
         password: 'DemoPassword2026!',
       },
       {
@@ -741,6 +824,160 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     };
   }
 
+  async obtenerUsuario(usuarioId: string): Promise<UsuarioBasico | null> {
+    const fila = this.db
+      .prepare(`SELECT id, academia_id, nombre, rol, activo FROM usuarios_academia WHERE id = ?`)
+      .get(usuarioId) as
+      | { id: string; academia_id: string; nombre: string; rol: RolUsuarioDoyang; activo: number }
+      | undefined;
+    if (!fila) return null;
+    return {
+      id: fila.id,
+      academiaId: fila.academia_id,
+      nombre: fila.nombre,
+      rol: fila.rol,
+      activo: fila.activo === 1,
+    };
+  }
+
+  async guardarCodigoVinculacion(
+    hashCodigo: string,
+    titular: TitularVinculacion,
+    creadoPor: string,
+    expiraEnIso: string,
+  ): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO codigos_vinculacion
+          (hash_codigo, academia_id, rol, usuario_id, tutor_id, nombre_titular, creado_por, expira_en_iso)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        hashCodigo,
+        titular.academiaId,
+        titular.rol,
+        titular.usuarioId ?? null,
+        titular.tutorId ?? null,
+        titular.nombre,
+        creadoPor,
+        expiraEnIso,
+      );
+  }
+
+  async consumirCodigoVinculacion(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<TitularVinculacion | null> {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const marcado = this.db
+        .prepare(
+          `UPDATE codigos_vinculacion SET usado_en_iso = ?
+           WHERE hash_codigo = ? AND usado_en_iso IS NULL AND expira_en_iso > ?`,
+        )
+        .run(ahoraIso, hashCodigo, ahoraIso);
+      if (Number(marcado.changes) !== 1) {
+        this.db.exec('ROLLBACK');
+        return null;
+      }
+      const c = this.db
+        .prepare(
+          `SELECT academia_id, rol, usuario_id, tutor_id, nombre_titular
+           FROM codigos_vinculacion WHERE hash_codigo = ?`,
+        )
+        .get(hashCodigo) as {
+        academia_id: string;
+        rol: 'instructor' | 'tutor';
+        usuario_id: string | null;
+        tutor_id: string | null;
+        nombre_titular: string;
+      };
+      if (c.rol === 'instructor') {
+        const usuario = c.usuario_id ? await this.obtenerUsuario(c.usuario_id) : null;
+        if (!usuario || !usuario.activo || usuario.rol !== 'instructor' || usuario.academiaId !== c.academia_id) {
+          this.db.exec('ROLLBACK');
+          return null;
+        }
+      } else if (!c.tutor_id) {
+        this.db.exec('ROLLBACK');
+        return null;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO dispositivos_vinculados
+            (id, academia_id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en_iso)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(dispositivoId, c.academia_id, c.rol, c.usuario_id, c.tutor_id, c.nombre_titular, nombreDispositivo, ahoraIso);
+      this.db.exec('COMMIT');
+      return {
+        rol: c.rol,
+        academiaId: c.academia_id,
+        usuarioId: c.usuario_id ?? undefined,
+        tutorId: c.tutor_id ?? undefined,
+        nombre: c.nombre_titular,
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // la transacción ya estaba cerrada
+      }
+      throw err;
+    }
+  }
+
+  async listarDispositivos(academiaId: string): Promise<DispositivoVinculado[]> {
+    const filas = this.db
+      .prepare(
+        `SELECT id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en_iso, revocado_en_iso
+         FROM dispositivos_vinculados WHERE academia_id = ? ORDER BY vinculado_en_iso DESC`,
+      )
+      .all(academiaId) as Array<{
+      id: string;
+      rol: 'instructor' | 'tutor';
+      usuario_id: string | null;
+      tutor_id: string | null;
+      nombre_titular: string;
+      nombre: string;
+      vinculado_en_iso: string;
+      revocado_en_iso: string | null;
+    }>;
+    return filas.map((f) => ({
+      id: f.id,
+      rol: f.rol,
+      usuarioId: f.usuario_id,
+      tutorId: f.tutor_id,
+      titular: f.nombre_titular,
+      nombre: f.nombre,
+      vinculadoEnIso: f.vinculado_en_iso,
+      revocado: f.revocado_en_iso !== null,
+    }));
+  }
+
+  async revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean> {
+    const res = this.db
+      .prepare(
+        `UPDATE dispositivos_vinculados SET revocado_en_iso = ?
+         WHERE id = ? AND academia_id = ? AND revocado_en_iso IS NULL`,
+      )
+      .run(ahoraIso, dispositivoId, academiaId);
+    return Number(res.changes) === 1;
+  }
+
+  async dispositivoActivo(dispositivoId: string): Promise<boolean> {
+    const fila = this.db
+      .prepare(
+        `SELECT 1 AS ok FROM dispositivos_vinculados d
+         LEFT JOIN usuarios_academia u ON u.id = d.usuario_id
+         WHERE d.id = ? AND d.revocado_en_iso IS NULL AND (d.usuario_id IS NULL OR u.activo = 1)`,
+      )
+      .get(dispositivoId);
+    return Boolean(fila);
+  }
+
   async cerrar(): Promise<void> {
     this.db.close();
   }
@@ -768,7 +1005,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async inicializar(): Promise<void> {
-    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql
+    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql y sql/002_dispositivos_vinculados.sql
     await this.pool.query('SELECT 1');
   }
 
@@ -1044,6 +1281,156 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       cancelado: Boolean(fila.cancelado),
       codigoVerificacionQr: fila.codigo_verificacion_qr,
     };
+  }
+
+  async obtenerUsuario(usuarioId: string): Promise<UsuarioBasico | null> {
+    const res = await this.pool.query<{
+      id: string;
+      academia_id: string;
+      nombre: string;
+      rol: RolUsuarioDoyang;
+      activo: boolean;
+    }>(`SELECT id, academia_id, nombre, rol, activo FROM usuarios_academia WHERE id = $1`, [usuarioId]);
+    const fila = res.rows[0];
+    if (!fila) return null;
+    return {
+      id: fila.id,
+      academiaId: fila.academia_id,
+      nombre: fila.nombre,
+      rol: fila.rol,
+      activo: Boolean(fila.activo),
+    };
+  }
+
+  async guardarCodigoVinculacion(
+    hashCodigo: string,
+    titular: TitularVinculacion,
+    creadoPor: string,
+    expiraEnIso: string,
+  ): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO codigos_vinculacion
+        (hash_codigo, academia_id, rol, usuario_id, tutor_id, nombre_titular, creado_por, expira_en)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        hashCodigo,
+        titular.academiaId,
+        titular.rol,
+        titular.usuarioId ?? null,
+        titular.tutorId ?? null,
+        titular.nombre,
+        creadoPor,
+        expiraEnIso,
+      ],
+    );
+  }
+
+  async consumirCodigoVinculacion(
+    hashCodigo: string,
+    dispositivoId: string,
+    nombreDispositivo: string,
+    ahoraIso: string,
+  ): Promise<TitularVinculacion | null> {
+    const cliente = await this.pool.connect();
+    try {
+      await cliente.query('BEGIN');
+      const marcado = await cliente.query<{
+        academia_id: string;
+        rol: 'instructor' | 'tutor';
+        usuario_id: string | null;
+        tutor_id: string | null;
+        nombre_titular: string;
+      }>(
+        `UPDATE codigos_vinculacion SET usado_en = $1
+         WHERE hash_codigo = $2 AND usado_en IS NULL AND expira_en > $1
+         RETURNING academia_id, rol, usuario_id, tutor_id, nombre_titular`,
+        [ahoraIso, hashCodigo],
+      );
+      const c = marcado.rows[0];
+      if (!c) {
+        await cliente.query('ROLLBACK');
+        return null;
+      }
+      if (c.rol === 'instructor') {
+        const res = await cliente.query<{ academia_id: string; rol: RolUsuarioDoyang; activo: boolean }>(
+          `SELECT academia_id, rol, activo FROM usuarios_academia WHERE id = $1`,
+          [c.usuario_id],
+        );
+        const u = res.rows[0];
+        if (!u || !u.activo || u.rol !== 'instructor' || u.academia_id !== c.academia_id) {
+          await cliente.query('ROLLBACK');
+          return null;
+        }
+      } else if (!c.tutor_id) {
+        await cliente.query('ROLLBACK');
+        return null;
+      }
+      await cliente.query(
+        `INSERT INTO dispositivos_vinculados
+          (id, academia_id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [dispositivoId, c.academia_id, c.rol, c.usuario_id, c.tutor_id, c.nombre_titular, nombreDispositivo, ahoraIso],
+      );
+      await cliente.query('COMMIT');
+      return {
+        rol: c.rol,
+        academiaId: c.academia_id,
+        usuarioId: c.usuario_id ?? undefined,
+        tutorId: c.tutor_id ?? undefined,
+        nombre: c.nombre_titular,
+      };
+    } catch (err) {
+      await cliente.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      cliente.release();
+    }
+  }
+
+  async listarDispositivos(academiaId: string): Promise<DispositivoVinculado[]> {
+    const res = await this.pool.query<{
+      id: string;
+      rol: 'instructor' | 'tutor';
+      usuario_id: string | null;
+      tutor_id: string | null;
+      nombre_titular: string;
+      nombre: string;
+      vinculado_en: string | Date;
+      revocado_en: string | Date | null;
+    }>(
+      `SELECT id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en, revocado_en
+       FROM dispositivos_vinculados WHERE academia_id = $1 ORDER BY vinculado_en DESC`,
+      [academiaId],
+    );
+    return res.rows.map((f) => ({
+      id: f.id,
+      rol: f.rol,
+      usuarioId: f.usuario_id,
+      tutorId: f.tutor_id,
+      titular: f.nombre_titular,
+      nombre: f.nombre,
+      vinculadoEnIso: new Date(f.vinculado_en).toISOString(),
+      revocado: f.revocado_en !== null,
+    }));
+  }
+
+  async revocarDispositivo(academiaId: string, dispositivoId: string, ahoraIso: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `UPDATE dispositivos_vinculados SET revocado_en = $1
+       WHERE id = $2 AND academia_id = $3 AND revocado_en IS NULL`,
+      [ahoraIso, dispositivoId, academiaId],
+    );
+    return (res.rowCount ?? 0) === 1;
+  }
+
+  async dispositivoActivo(dispositivoId: string): Promise<boolean> {
+    const res = await this.pool.query(
+      `SELECT 1 FROM dispositivos_vinculados d
+       LEFT JOIN usuarios_academia u ON u.id = d.usuario_id
+       WHERE d.id = $1 AND d.revocado_en IS NULL AND (d.usuario_id IS NULL OR u.activo = TRUE)`,
+      [dispositivoId],
+    );
+    return res.rows.length > 0;
   }
 
   async cerrar(): Promise<void> {

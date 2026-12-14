@@ -31,6 +31,12 @@ class EstadoAppDoyang {
   final MotorDoyang motor;
   final bool mostrarInicio;
   final RolUsuario rolActivo;
+
+  /// Rol que fija la sesión del dispositivo (login de recepción, QR del
+  /// instructor o link de la familia). Mientras no sea `null`, la app no deja
+  /// cambiar de rol con botones: para entrar como otra persona hay que usar
+  /// "Cambiar de usuario", que cierra la sesión. `null` = modo demostración.
+  final RolUsuario? rolDeSesion;
   final int seccionRecepcionIndex;
   final int pestanaPadreIndex;
   final String tutorSeleccionadoId;
@@ -50,6 +56,7 @@ class EstadoAppDoyang {
     required this.motor,
     this.mostrarInicio = true,
     required this.rolActivo,
+    this.rolDeSesion,
     required this.seccionRecepcionIndex,
     required this.pestanaPadreIndex,
     required this.tutorSeleccionadoId,
@@ -132,6 +139,8 @@ class EstadoAppDoyang {
     MotorDoyang? motor,
     bool? mostrarInicio,
     RolUsuario? rolActivo,
+    RolUsuario? rolDeSesion,
+    bool limpiarRolDeSesion = false,
     int? seccionRecepcionIndex,
     int? pestanaPadreIndex,
     String? tutorSeleccionadoId,
@@ -153,6 +162,8 @@ class EstadoAppDoyang {
       motor: motor ?? this.motor,
       mostrarInicio: mostrarInicio ?? this.mostrarInicio,
       rolActivo: rolActivo ?? this.rolActivo,
+      rolDeSesion:
+          limpiarRolDeSesion ? null : (rolDeSesion ?? this.rolDeSesion),
       seccionRecepcionIndex:
           seccionRecepcionIndex ?? this.seccionRecepcionIndex,
       pestanaPadreIndex: pestanaPadreIndex ?? this.pestanaPadreIndex,
@@ -266,7 +277,47 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   // ── Navegación y selectores de vista ────────────────────────────────────
 
+  /// Papás e instructores con sesión no ven el tablero del dueño.
+  bool get _sesionSinAccesoAdministrativo =>
+      state.rolDeSesion == RolUsuario.tutor ||
+      state.rolDeSesion == RolUsuario.instructor;
+
+  /// Entra con el rol que dio el servidor (login, QR del instructor o link de
+  /// la familia). Desde aquí ya no hay botones para cambiar de rol.
+  void entrarConRolDeSesion(RolUsuario rol, {String? tutorId}) {
+    var nuevoTutor = state.tutorSeleccionadoId;
+    var nuevoHijo = state.hijoSeleccionadoId;
+    if (rol == RolUsuario.tutor && tutorId != null) {
+      nuevoTutor = tutorId;
+      final hijos = state.motor.hijosDeTutor(tutorId, incluirBloqueados: false);
+      if (hijos.isNotEmpty) nuevoHijo = hijos.first.id;
+    }
+    state = state.copyWith(
+      mostrarInicio: false,
+      rolActivo: rol,
+      rolDeSesion: rol,
+      seccionRecepcionIndex: 0,
+      pestanaPadreIndex: 0,
+      tutorSeleccionadoId: nuevoTutor,
+      hijoSeleccionadoId: nuevoHijo,
+      limpiarAvisoExito: true,
+      limpiarAvisoError: true,
+    );
+  }
+
+  /// "Cambiar de usuario": cierra la sesión y vuelve a la entrada.
+  void cerrarSesion() {
+    state = state.copyWith(
+      mostrarInicio: true,
+      rolActivo: RolUsuario.dueno,
+      limpiarRolDeSesion: true,
+      limpiarAvisoExito: true,
+      limpiarAvisoError: true,
+    );
+  }
+
   void irAInicio() {
+    if (_sesionSinAccesoAdministrativo) return;
     state = state.copyWith(
       mostrarInicio: true,
       limpiarAvisoExito: true,
@@ -288,6 +339,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? tutorId,
     String? alumnoId,
   }) {
+    if (_sesionSinAccesoAdministrativo) return;
     var nuevoTutor = tutorId ?? state.tutorSeleccionadoId;
     var nuevoHijo = alumnoId ?? state.hijoSeleccionadoId;
     if (tutorId != null && alumnoId == null) {
@@ -333,6 +385,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   void cambiarRolActivo(RolUsuario nuevoRol) {
+    // Con sesión, el rol lo decide el servidor, no un botón.
+    final rolSesion = state.rolDeSesion;
+    if (rolSesion != null && nuevoRol != rolSesion) {
+      final esAdmin = rolSesion == RolUsuario.dueno || rolSesion == RolUsuario.recepcion;
+      final pideAdmin = nuevoRol == RolUsuario.dueno || nuevoRol == RolUsuario.recepcion;
+      if (!(esAdmin && pideAdmin)) return;
+    }
     state = state.copyWith(
       rolActivo: nuevoRol,
       limpiarAvisoExito: true,

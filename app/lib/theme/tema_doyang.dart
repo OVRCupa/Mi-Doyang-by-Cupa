@@ -1,48 +1,48 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
-/// Tokens oficiales de color de **Mi Doyang by Cupa**, alineados al estilo
-/// institucional de **OVR CUPA**, **CUPA Scanner** y **CUPA Taekwondo**
-/// (azul marino profundo + azul Chung + sello rojo Hong + acento editable
-/// por academia con validación automática WCAG 2.1 AA).
+/// Tokens oficiales de color de **Mi Doyang by Cupa** (guía de rediseño 2027):
+/// papel cálido, tarjetas blancas con borde arena, azul marino #031D38, rojo
+/// #B20602, estados en verde y ámbar, y acento editable por academia con
+/// validación automática WCAG 2.1 AA.
 ///
 /// Regla de arquitectura: ningún archivo fuera de `lib/theme/` puede usar
 /// constructores crudos de color ni paletas por defecto de Flutter.
 abstract final class ColoresDoyang {
   // Superficies jerarquizadas (evita que todas las tarjetas pesen igual)
-  static const papelDobok = Color(0xFFF3F6FB); // Fondo general suave y descansado
+  static const papelDobok = Color(0xFFF7F5F0); // Fondo papel cálido (guía de rediseño 2027)
   static const superficieTatami = Color(0xFFFFFFFF); // Tarjeta primaria elevada
-  static const superficieAlterna = Color(0xFFECF1F9); // Bloque interno / fila alterna
-  static const superficieDestacadaOscura = Color(0xFF0A192F); // Banda hero / KPI protagonista
-  static const esqueletoCarga = Color(0xFFE2EAF4);
+  static const superficieAlterna = Color(0xFFF1EDE5); // Bloque interno / fila alterna
+  static const superficieDestacadaOscura = Color(0xFF031D38); // Banda hero / KPI protagonista
+  static const esqueletoCarga = Color(0xFFEAE5DB);
 
   // Bordes con jerarquía clara
-  static const bordePiedra = Color(0xFFD7E0EE); // Contorno neutro en reposo
-  static const bordeFuerte = Color(0xFFB8C6DC); // Contorno de controles secundarios
-  static const bordeActivo = Color(0xFF2563EB); // Foco / selección por defecto
+  static const bordePiedra = Color(0xFFDDD6CA); // Contorno neutro en reposo
+  static const bordeFuerte = Color(0xFFC4BAA8); // Contorno de controles secundarios
+  static const bordeActivo = Color(0xFF1F4FD1); // Foco / selección por defecto
 
   // Tintas tipográficas verificadas WCAG AA/AAA
-  static const tintaCinturonNegro = Color(0xFF0B1B33); // Titulares, barra lateral, montos
-  static const azulMarinoMedio = Color(0xFF133263); // Gradiente institucional
-  static const tintaPrincipal = Color(0xFF162235); // Cuerpo primario
-  static const tintaGrafito = Color(0xFF4F5D73); // Etiquetas y metadatos (>= 6.2:1)
+  static const tintaCinturonNegro = Color(0xFF031D38); // Titulares, barra lateral, montos
+  static const azulMarinoMedio = Color(0xFF0B2A4D); // Gradiente institucional
+  static const tintaPrincipal = Color(0xFF151A22); // Cuerpo primario
+  static const tintaGrafito = Color(0xFF4A5260); // Etiquetas y metadatos (>= 7:1 sobre papel)
 
   // Colores semánticos del dojang
-  static const azulChung = Color(0xFF1D58D8); // Acción primaria / Chung
+  static const azulChung = Color(0xFF1F4FD1); // Acción primaria / Chung
   static const azulBrillante = Color(0xFF3B82F6);
-  static const fondoAzulSuave = Color(0xFFE7EFFC);
-  static const selloHong = Color(0xFFB8201E); // Sello coreano / Hong / Alerta
-  static const fondoHongSuave = Color(0xFFFCEBE9);
-  static const jadeAprobado = Color(0xFF147542); // Al corriente / Pagado / Presente
-  static const fondoJadeSuave = Color(0xFFE6F6ED);
-  static const ambarTatami = Color(0xFF8A5208); // Por vencer / Cola local
-  static const fondoAmbarSuave = Color(0xFFFEF3DE);
+  static const fondoAzulSuave = Color(0xFFE8EEFB);
+  static const selloHong = Color(0xFFB20602); // Sello coreano / Hong / Alerta
+  static const fondoHongSuave = Color(0xFFFBEAE9);
+  static const jadeAprobado = Color(0xFF146C43); // Al corriente / Pagado / Presente
+  static const fondoJadeSuave = Color(0xFFE3F2E9);
+  static const ambarTatami = Color(0xFF8A5300); // Por vencer / Cola local
+  static const fondoAmbarSuave = Color(0xFFFFF4DB);
   static const doradoDan = Color(0xFFD4AF37); // Grados Dan / Medalla de oro
   static const plataTorneo = Color(0xFF64748B);
   static const bronceTorneo = Color(0xFF9A5824);
   static const bordeCintaBlanca = Color(0xFF8C97A8);
-  static const sombraSuave = Color(0x120B1B33);
-  static const sombraElevada = Color(0x1F0B1B33);
+  static const sombraSuave = Color(0x10031D38);
+  static const sombraElevada = Color(0x1C031D38);
   static const transparente = Color(0x00000000);
 
   // Tokens oficiales exactos de la suite OVR CUPA (#031D38, #B20602, #111111, #F2F2F2)
@@ -64,31 +64,19 @@ abstract final class ColoresDoyang {
     ('Grafito Negro', '#1E293B'),
   ];
 
-  /// Degradado de encabezado adaptable al color editable de cada academia
-  /// manteniendo contraste alto con texto claro.
+  /// Encabezado sólido. La guía de rediseño 2027 quita los degradados; se
+  /// conserva la firma para no romper las pantallas que lo usan.
   static LinearGradient gradienteEncabezado(String colorPrimarioHex) {
-    final primario = primarioAcademiaAccesible(colorPrimarioHex);
-    final oscuro =
-        Color.lerp(tintaCinturonNegro, primario, 0.25) ?? tintaCinturonNegro;
-    final medio =
-        Color.lerp(azulMarinoMedio, primario, 0.44) ?? azulMarinoMedio;
-    return LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: <Color>[oscuro, medio],
-    );
+    final base =
+        Color.lerp(tintaCinturonNegro, primarioAcademiaAccesible(colorPrimarioHex), 0.18) ??
+            tintaCinturonNegro;
+    return LinearGradient(colors: <Color>[base, base]);
   }
 
-  /// Degradado oscuro sutil para tarjetas protagonistas (ej. Balance Neto en Caja).
+  /// Tarjeta protagonista sólida en azul marino (sin degradado).
   static LinearGradient gradienteProtagonista(String colorPrimarioHex) {
-    final primario = primarioAcademiaAccesible(colorPrimarioHex);
-    final inicio = superficieDestacadaOscura;
-    final fin =
-        Color.lerp(superficieDestacadaOscura, primario, 0.34) ?? azulMarinoMedio;
-    return LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: <Color>[inicio, fin],
+    return const LinearGradient(
+      colors: <Color>[superficieDestacadaOscura, superficieDestacadaOscura],
     );
   }
 
@@ -96,21 +84,21 @@ abstract final class ColoresDoyang {
   static Color desdeHex(String hex) => Color(hexAArgb(hex));
 
   /// Devuelve el color primario de la academia garantizando contraste
-  /// WCAG 2.1 AA (>= 4.5:1) sobre texto claro `#F3F6FB`.
+  /// WCAG 2.1 AA (>= 4.5:1) sobre texto claro `#F7F5F0`.
   static Color primarioAcademiaAccesible(String colorPrimarioHex) {
     final argbAjustado = asegurarContrasteWcagAA(
       hexAArgb(colorPrimarioHex),
-      fondoArgb: 0xFFF3F6FB,
+      fondoArgb: 0xFFF7F5F0,
       minimo: 4.5,
     );
     return Color(argbAjustado);
   }
 
-  /// Devuelve el color de texto (`#0B1B33` o `#FFFFFF`) con mayor contraste
+  /// Devuelve el color de texto (`#031D38` o `#FFFFFF`) con mayor contraste
   /// WCAG sobre el fondo indicado en hexadecimal.
   static Color textoSobreHex(String fondoHex) {
     final argbFondo = hexAArgb(fondoHex);
-    final contrasteNegro = calcularRazonContraste(0xFF0B1B33, argbFondo);
+    final contrasteNegro = calcularRazonContraste(0xFF031D38, argbFondo);
     final contrasteBlanco = calcularRazonContraste(0xFFFFFFFF, argbFondo);
     return contrasteNegro >= contrasteBlanco
         ? tintaCinturonNegro
@@ -140,6 +128,7 @@ abstract final class DimensionesDoyang {
   static const espacioXl = 24.0;
 
   static const objetivoTactilMinimo = 48.0;
+  static const altoBotonPrincipal = 52.0;
   static const altoFilaTactil = 56.0;
   static const altoNavbarEscritorio = 88.0;
   static const anchoMaxDashboard = 1320.0;
@@ -149,7 +138,7 @@ abstract final class DimensionesDoyang {
 
   static const radioInterno = 8.0;
   static const radioBoton = 10.0;
-  static const radioContenedor = 14.0;
+  static const radioContenedor = 16.0;
   static const radioDestacado = 16.0;
   static const radioPastilla = 999.0;
 }
@@ -499,7 +488,7 @@ ThemeData construirTemaDoyang({String colorPrimarioHex = '#1D58D8'}) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(
           DimensionesDoyang.objetivoTactilMinimo,
-          DimensionesDoyang.objetivoTactilMinimo,
+          DimensionesDoyang.altoBotonPrincipal,
         ),
         backgroundColor: primario,
         foregroundColor: ColoresDoyang.superficieTatami,

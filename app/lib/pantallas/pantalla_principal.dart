@@ -27,6 +27,12 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
 
     final esOperadorAdministrativo = estado.rolActivo == RolUsuario.dueno ||
         estado.rolActivo == RolUsuario.recepcion;
+    // Con sesión, cada quien ve solo lo suyo y no hay botones para cambiar de rol.
+    final rolDeSesion = estado.rolDeSesion;
+    final modoDemostracion = rolDeSesion == null;
+    final sesionAdministrativa = rolDeSesion == RolUsuario.dueno ||
+        rolDeSesion == RolUsuario.recepcion;
+    final mostrarChipsAdministrativos = modoDemostracion || sesionAdministrativa;
     final primario = ColoresDoyang.primarioAcademiaAccesible(
       estado.motor.academia.colorPrimarioHex,
     );
@@ -111,6 +117,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                         spacing: 6,
                         runSpacing: 6,
                         children: <Widget>[
+                          if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-inicio'),
                             etiqueta: 'Inicio',
@@ -119,6 +126,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             colorActivo: primario,
                             alTocar: ctrl.irAInicio,
                           ),
+                          if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-recepcion'),
                             etiqueta: 'Recepción',
@@ -132,6 +140,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ctrl.cambiarSeccionRecepcion(0);
                             },
                           ),
+                          if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-integrantes'),
                             etiqueta: 'Integrantes',
@@ -141,6 +150,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             colorActivo: primario,
                             alTocar: () => ctrl.abrirRecepcionSeccion(1),
                           ),
+                          if (modoDemostracion)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-padre'),
                             etiqueta: 'Padres',
@@ -150,6 +160,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             alTocar: () =>
                                 ctrl.cambiarRolActivo(RolUsuario.tutor),
                           ),
+                          if (modoDemostracion)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-instructor'),
                             etiqueta: 'Tatami',
@@ -213,6 +224,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ),
                             ],
                           ),
+                          if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-ajustes'),
                             etiqueta: 'Ajustes',
@@ -222,6 +234,15 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             colorActivo: primario,
                             alTocar: () => ctrl.abrirRecepcionSeccion(5),
                           ),
+                          if (!modoDemostracion)
+                            _ChipSelectorVista(
+                              llave: const Key('selector-cerrar-sesion'),
+                              etiqueta: 'Cambiar de usuario',
+                              icono: Icons.logout_rounded,
+                              activo: false,
+                              colorActivo: primario,
+                              alTocar: ctrl.cerrarSesion,
+                            ),
                         ],
                       );
 

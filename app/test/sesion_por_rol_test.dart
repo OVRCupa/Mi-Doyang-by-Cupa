@@ -1,0 +1,79 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mi_doyang_app/estado/almacen_doyang.dart';
+import 'package:mi_doyang_app/estado/controlador_doyang.dart';
+import 'package:mi_doyang_app/main.dart';
+import 'package:mi_doyang_core/mi_doyang_core.dart';
+
+/// Paso 2 del rediseño 2027: con sesión, el rol lo decide el servidor y no
+/// hay botones para cambiar de rol. Solo "Cambiar de usuario", que cierra la
+/// sesión.
+void main() {
+  Future<ProviderContainer> montar(WidgetTester tester, Size tamano) async {
+    await tester.binding.setSurfaceSize(tamano);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = ProviderContainer(
+      overrides: [
+        almacenDoyangProvider.overrideWithValue(AlmacenMemoriaDoyang()),
+        iniciarEnPantallaInicioProvider.overrideWithValue(false),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const MiDoyangApp()),
+    );
+    await tester.pumpAndSettle();
+    return container;
+  }
+
+  testWidgets('Papá con sesión: no ve botones de recepción ni de tatami', (tester) async {
+    final container = await montar(tester, const Size(360, 800));
+    container
+        .read(controladorDoyangProvider.notifier)
+        .entrarConRolDeSesion(RolUsuario.tutor, tutorId: 'tutor-laura');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('selector-vista-recepcion')), findsNothing);
+    expect(find.byKey(const Key('selector-vista-instructor')), findsNothing);
+    expect(find.byKey(const Key('selector-vista-padre')), findsNothing);
+    expect(find.byKey(const Key('selector-vista-ajustes')), findsNothing);
+    expect(find.byKey(const Key('selector-cerrar-sesion')), findsOneWidget);
+
+    // Aunque algo pida otro rol, la sesión de papá no cambia
+    container.read(controladorDoyangProvider.notifier)
+      ..cambiarRolActivo(RolUsuario.instructor)
+      ..abrirRecepcionSeccion(0)
+      ..irAInicio();
+    await tester.pumpAndSettle();
+    expect(container.read(controladorDoyangProvider).rolActivo, RolUsuario.tutor);
+    expect(container.read(controladorDoyangProvider).mostrarInicio, isFalse);
+  });
+
+  testWidgets('Instructor con sesión: "Cambiar de usuario" cierra la sesión', (tester) async {
+    final container = await montar(tester, const Size(360, 800));
+    final ctrl = container.read(controladorDoyangProvider.notifier);
+    ctrl.entrarConRolDeSesion(RolUsuario.instructor);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('PASE DE LISTA EN TATAMI'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('selector-cerrar-sesion')));
+    await tester.pumpAndSettle();
+    final estado = container.read(controladorDoyangProvider);
+    expect(estado.rolDeSesion, isNull);
+    expect(estado.mostrarInicio, isTrue);
+  });
+
+  testWidgets('Recepción con sesión: ve su caja pero no el portal de papás', (tester) async {
+    final container = await montar(tester, const Size(1366, 768));
+    container
+        .read(controladorDoyangProvider.notifier)
+        .entrarConRolDeSesion(RolUsuario.recepcion);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('selector-vista-recepcion')), findsOneWidget);
+    expect(find.byKey(const Key('selector-vista-padre')), findsNothing);
+    expect(find.byKey(const Key('selector-vista-instructor')), findsNothing);
+    expect(find.byKey(const Key('selector-cerrar-sesion')), findsOneWidget);
+  });
+}
