@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
@@ -161,7 +160,9 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
         const SizedBox(height: 10),
         Expanded(
           child: NotificationListener<ScrollStartNotification>(
-            onNotification: (_) {
+            onNotification: (aviso) {
+              // El desplazamiento dentro de una tarjeta no es un cambio de fila.
+              if (aviso.depth != 0) return false;
               if (_paginas.hasClients && _paginas.position.haveDimensions) {
                 _origen.pagina = (_paginas.page ?? 0).roundToDouble();
               }
@@ -171,6 +172,8 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
               behavior: const _SoloDedo(),
               child: PageView.builder(
                 controller: _paginas,
+                // Sin esto PageView pone su propia física encima y exige media pantalla.
+                pageSnapping: false,
                 physics: _FisicaUnCuarto(origen: _origen),
                 itemCount: filas.length,
                 onPageChanged: (i) => _alCambiarFila(i, filas),
@@ -188,7 +191,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: <Widget>[
-                          for (var i = 0; i < alumnosFilaExamen; i++)
+                          for (var i = 0; i < alumnosPorFilaExamen; i++)
                             Expanded(
                               child: i < alumnosFila.length
                                   ? Transform.translate(
@@ -418,49 +421,69 @@ class _TarjetaCalificacion extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text('${insc.numeroOpcional ?? ''}', style: TipografiaDoyang.marcadorPrincipal()),
-          Text(
-            datos.nombre,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TipografiaDoyang.celda(peso: FontWeight.w700),
-          ),
-          Text(datos.grado.nombre, style: TipografiaDoyang.metadato()),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
+          Row(
             children: <Widget>[
-              for (final v in _valores)
-                ChoiceChip(
-                  label: Text(v.toStringAsFixed(0)),
-                  selected: entero == v,
-                  onSelected: bloqueado ? null : (_) => alCalificar(v),
+              Expanded(
+                child: Text(
+                  '${insc.numeroOpcional ?? ''}',
+                  style: TipografiaDoyang.marcadorPrincipal(),
                 ),
-              ChoiceChip(
-                label: const Text('+½'),
-                tooltip: 'Sumar medio punto',
-                selected: medio,
-                onSelected: bloqueado || falta || entero >= 10
-                    ? null
-                    : (_) => alCalificar(medio ? entero : entero + 0.5),
               ),
+              if (alComentar != null && !bloqueado)
+                IconButton(
+                  onPressed: alComentar,
+                  tooltip: 'Comentario',
+                  icon: const Icon(Icons.edit_note_rounded),
+                ),
             ],
           ),
-          const Spacer(),
-          if (nota != null && nota.isNotEmpty)
-            Text(
-              nota,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TipografiaDoyang.metadato(),
+          // Si no cabe (letra grande o nota larga) se desplaza solo esta parte;
+          // el número y el estado de la calificación siempre quedan a la vista.
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    datos.nombre,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                  ),
+                  Text(datos.grado.nombre, style: TipografiaDoyang.metadato()),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final v in _valores)
+                        ChoiceChip(
+                          label: Text(v.toStringAsFixed(0)),
+                          selected: entero == v,
+                          onSelected: bloqueado ? null : (_) => alCalificar(v),
+                        ),
+                      ChoiceChip(
+                        label: const Text('+½'),
+                        tooltip: 'Sumar medio punto',
+                        selected: medio,
+                        onSelected: bloqueado || falta || entero >= 10
+                            ? null
+                            : (_) => alCalificar(medio ? entero : entero + 0.5),
+                      ),
+                    ],
+                  ),
+                  if (nota != null && nota.isNotEmpty)
+                    Text(
+                      nota,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                ],
+              ),
             ),
-          if (alComentar != null && !bloqueado)
-            TextButton.icon(
-              onPressed: alComentar,
-              icon: const Icon(Icons.edit_note_rounded),
-              label: const Text('Comentario'),
-            ),
+          ),
+          const SizedBox(height: 4),
           Text(
             falta ? 'Falta calificar' : 'Calificado: ${actual.toStringAsFixed(1)}',
             style: TipografiaDoyang.metadato(

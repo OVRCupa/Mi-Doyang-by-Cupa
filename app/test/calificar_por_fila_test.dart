@@ -41,13 +41,22 @@ List<InscripcionExamen> _inscritos() => <InscripcionExamen>[
         ),
     ];
 
-Future<List<String>> _montar(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1280, 800);
+Future<List<String>> _montar(
+  WidgetTester tester, {
+  Size pantalla = const Size(1280, 800),
+  double escalaTexto = 1,
+  void Function(InscripcionExamen, SeccionExamen)? alComentar,
+}) async {
+  tester.view.physicalSize = pantalla;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   final calificados = <String>[];
   await tester.pumpWidget(
     MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(escalaTexto)),
+        child: child!,
+      ),
       home: Scaffold(
         body: CalificarPorFila(
           convocatoria: _convocatoria(),
@@ -55,6 +64,7 @@ Future<List<String>> _montar(WidgetTester tester) async {
           inscripciones: _inscritos(),
           datosDe: (i) => (nombre: 'Alumno ${i.numeroOpcional}', grado: _grado),
           alCalificar: (i, s, v) => calificados.add('${i.numeroOpcional}:${s.clave}:$v'),
+          alComentar: alComentar,
         ),
       ),
     ),
@@ -75,7 +85,7 @@ void main() {
     // Deslizar al otro lado regresa
     await tester.drag(find.text('Alumno 208'), const Offset(500, 0));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 
   testWidgets('el S Pen no mueve la fila', (tester) async {
@@ -98,7 +108,7 @@ void main() {
     }
     await gesto.up();
     await tester.pumpAndSettle();
-    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 
   testWidgets('en la última fila ofrece la siguiente sección desde la fila 1', (tester) async {
@@ -107,11 +117,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Fila 3 · 211 a 212'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Fila 3 de 3'), findsOneWidget);
+    expect(find.textContaining('Bloque 2 · Fila 3 de 3'), findsOneWidget);
 
     await tester.tap(find.text('Pateo · desde la fila 1'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Fila 1 de 3'), findsOneWidget);
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 
   testWidgets('calificar manda la sección y el valor', (tester) async {
@@ -119,5 +129,36 @@ void main() {
     await tester.tap(find.text('9').first);
     await tester.pump();
     expect(calificados, <String>['201:sogui_kisul:9.0']);
+  });
+
+  testWidgets('detener el dedo pasando un cuarto de pantalla cambia de fila', (tester) async {
+    await _montar(tester);
+    final gesto = await tester.startGesture(tester.getCenter(find.text('Alumno 203')));
+    for (var i = 0; i < 20; i++) {
+      await gesto.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesto.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bloque 2 · Fila 2 de 3'), findsOneWidget);
+  });
+
+  testWidgets('con letra al 130% la tarjeta no se desborda y se alcanza el +½', (tester) async {
+    final comentados = <int?>[];
+    await _montar(
+      tester,
+      pantalla: const Size(1200, 640),
+      escalaTexto: 1.3,
+      alComentar: (i, s) => comentados.add(i.numeroOpcional),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('Falta calificar').hitTestable(), findsNWidgets(5));
+    await tester.tap(find.byTooltip('Comentario').first);
+    expect(comentados, <int?>[201]);
+    await tester.ensureVisible(find.text('+½').first);
+    await tester.pumpAndSettle();
+    expect(find.text('+½').first.hitTestable(), findsOneWidget);
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 }
