@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
+import '../servicios/cliente_red_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
+import '../widgets/codigo_qr.dart';
 import 'pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
 
 /// Vista 1 · Escritorio Windows — Recepción, Caja Offline-First y Administración
@@ -1456,6 +1458,12 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     selected: filtro == opcion.$1,
                     onSelected: (_) => ctrl.actualizarFiltroExamenes(opcion.$1),
                   ),
+                OutlinedButton.icon(
+                  key: const Key('examen-qr-sinodal'),
+                  onPressed: () => _mostrarQrSinodal(ctrl, convocatoria),
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: const Text('QR del sinodal'),
+                ),
               ],
             ),
             hijo: Column(
@@ -1485,6 +1493,114 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   ],
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Muestra el QR con el que la tablet del sinodal entra a este examen.
+  Future<void> _mostrarQrSinodal(
+    ControladorDoyang ctrl,
+    ConvocatoriaExamen convocatoria,
+  ) async {
+    final nombre = TextEditingController(text: convocatoria.sinodal);
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('QR del sinodal'),
+        content: TextField(
+          key: const Key('qr-sinodal-nombre'),
+          controller: nombre,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Nombre del sinodal'),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('qr-sinodal-generar'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Generar QR'),
+          ),
+        ],
+      ),
+    );
+    final nombreSinodal = nombre.text.trim();
+    nombre.dispose();
+    if (confirmado != true || !mounted) return;
+
+    QrSinodal? qr;
+    String? error;
+    try {
+      qr = await ctrl.generarQrSinodal(
+        convocatoriaId: convocatoria.id,
+        nombreSinodal: nombreSinodal.isEmpty ? convocatoria.sinodal : nombreSinodal,
+      );
+    } on ErrorRedDoyang catch (e) {
+      error = e.mensaje;
+    } on Object catch (e) {
+      error = 'No se pudo generar el QR: $e';
+    }
+    if (!mounted) return;
+    final listo = qr;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(listo == null ? 'No se pudo generar el QR' : 'Escanéalo con la tablet'),
+        content: SizedBox(
+          width: 420,
+          child: listo == null
+              ? Text(error ?? '', style: TipografiaDoyang.cuerpo())
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Center(
+                      child: CodigoQrDoyang(
+                        key: const Key('qr-sinodal-codigo'),
+                        datos: listo.enlace.aTexto(),
+                        etiquetaAccesible: 'QR del sinodal para ${convocatoria.titulo}',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'En la tablet: abre Mi Doyang, toca "Sinodal" y apunta la cámara '
+                      'aquí. Solo sirve hoy, para este examen, y una sola vez.',
+                      style: TipografiaDoyang.cuerpo(),
+                    ),
+                    if (listo.enlace.soloFuncionaEnEstaComputadora) ...<Widget>[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                          color: ColoresDoyang.fondoAmbarSuave,
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(DimensionesDoyang.radioContenedor),
+                          ),
+                        ),
+                        child: Text(
+                          'Este QR apunta a 127.0.0.1 y la tablet no puede llegar ahí. '
+                          'Abre el servidor con "npm run academia" y abre Mi Doyang con la '
+                          'dirección que muestra (por ejemplo http://192.168.1.20:8097).',
+                          style: TipografiaDoyang.celda(color: ColoresDoyang.ambarTatami),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    SelectableText(
+                      listo.enlace.aTexto(),
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                  ],
+                ),
+        ),
+        actions: <Widget>[
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Listo'),
           ),
         ],
       ),

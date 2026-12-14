@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
+import '../estado/controlador_sinodal.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import 'pantalla_inicio_doyang.dart';
+import 'pantalla_sinodal.dart';
 import 'vista_instructor_android.dart';
 import 'vista_padre_android.dart';
 import 'vista_recepcion_windows.dart';
@@ -21,6 +23,10 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(controladorDoyangProvider);
     final ctrl = ref.read(controladorDoyangProvider.notifier);
+    // La tablet del sinodal tiene su propia pantalla, sin nada de la academia.
+    if (ref.watch(controladorSinodalProvider.select((s) => s.abierto))) {
+      return const PantallaSinodal();
+    }
     if (estado.mostrarInicio) {
       return const PantallaInicioDoyang();
     }

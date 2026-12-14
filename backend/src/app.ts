@@ -448,6 +448,42 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         return;
       }
 
+      // 4b. La computadora trae lo que mandaron celulares y tablets (calificaciones
+      //     del sinodal, asistencias del instructor, pedidos de familias) para
+      //     aplicarlo a su estado. Solo dueño y recepción.
+      if (req.method === 'GET' && ruta === '/api/v1/sync/cambios') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: solo la computadora de la academia trae los cambios.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const desdeTexto = urlObj.searchParams.get('desde') ?? '0';
+        const desde = Number(desdeTexto);
+        if (!Number.isInteger(desde) || desde < 0) {
+          responderJson(
+            res,
+            400,
+            { error: 'El parámetro desde debe ser un número entero mayor o igual a 0.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const limite = 200;
+        const cambios = await repo.listarCambiosParaComputadora(sesion.academiaId, desde, limite);
+        const ultimaSecuencia = cambios.length > 0 ? cambios[cambios.length - 1].secuencia : desde;
+        responderJson(
+          res,
+          200,
+          { cambios, ultimaSecuencia, hayMas: cambios.length === limite },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
       // 5. Resumen financiero y operativo SQL de una academia
       const matchResumen = /^\/api\/v1\/academias\/([^/]+)\/resumen$/.exec(ruta);
       if (req.method === 'GET' && matchResumen) {

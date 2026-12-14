@@ -8,6 +8,7 @@ import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
 import 'gastos.dart';
+import 'sincronizacion.dart';
 import 'torneos.dart';
 
 /// Evento de mutación en la cola local (`outbox`) para sincronización
@@ -163,6 +164,10 @@ class MotorDoyang {
 
   int _secuenciaInterna;
 
+  /// Última secuencia de cambios de tablets y celulares que esta computadora
+  /// ya trajo del servidor. La siguiente vez pide solo lo que llegó después.
+  int ultimaSecuenciaCambiosRemotos;
+
   MotorDoyang({
     required this.academia,
     List<GradoCinta>? grados,
@@ -182,6 +187,7 @@ class MotorDoyang {
     List<EventoOutbox>? colaOutbox,
     List<EntradaBitacoraAuditoria>? bitacoraAuditoria,
     int secuenciaInterna = 100,
+    this.ultimaSecuenciaCambiosRemotos = 0,
   })  : grados = List<GradoCinta>.from(
           grados ?? EscalafonGrados.taekwondoWtMexico(),
         )..sort((a, b) => a.orden.compareTo(b.orden)),
@@ -1942,6 +1948,131 @@ class MotorDoyang {
     return resultado;
   }
 
+  // ===========================================================================
+  // CAMBIOS QUE LLEGAN DE TABLETS Y CELULARES
+  // ===========================================================================
+
+  /// Aplica, en orden, lo que mandaron las tablets y celulares (calificaciones
+  /// y firmas del sinodal, asistencias del instructor). Cada cambio pasa por
+  /// las mismas reglas que si se hiciera en esta computadora; el que no las
+  /// cumple se omite con su motivo. Un cambio ya aplicado no se repite.
+  ResultadoCambiosRemotos aplicarCambiosRemotos(List<CambioRemoto> cambios) {
+    final ordenados = List<CambioRemoto>.from(cambios)
+      ..sort((a, b) => a.secuencia.compareTo(b.secuencia));
+    var aplicados = 0;
+    final omitidos = <CambioOmitido>[];
+    final firmas = <ResultadoFirmaBloque>[];
+
+    for (final cambio in ordenados) {
+      if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
+      try {
+        switch (cambio.tipoOperacion) {
+          case 'EVALUAR_EXAMEN_GRADO':
+            _aplicarEvaluacionRemota(cambio);
+          case 'FIRMAR_BLOQUE_EXAMEN':
+            firmas.add(_aplicarFirmaRemota(cambio));
+          case 'REGISTRAR_ASISTENCIA':
+            _aplicarAsistenciaRemota(cambio);
+          default:
+            throw UnsupportedError(
+              'esta versión todavía no aplica "${cambio.tipoOperacion}"',
+            );
+        }
+        aplicados++;
+      } on Object catch (e) {
+        omitidos.add(
+          CambioOmitido(
+            id: cambio.id,
+            tipoOperacion: cambio.tipoOperacion,
+            motivo: _motivoLegible(e),
+          ),
+        );
+      }
+      ultimaSecuenciaCambiosRemotos = cambio.secuencia;
+    }
+
+    return ResultadoCambiosRemotos(
+      aplicados: aplicados,
+      omitidos: omitidos,
+      firmas: firmas,
+      ultimaSecuencia: ultimaSecuenciaCambiosRemotos,
+    );
+  }
+
+  static String _motivoLegible(Object e) {
+    final texto = e.toString();
+    for (final prefijo in <String>[
+      'Bad state: ',
+      'Invalid argument(s): ',
+      'Unsupported operation: ',
+    ]) {
+      if (texto.startsWith(prefijo)) return texto.substring(prefijo.length);
+    }
+    return texto;
+  }
+
+  /// De la tablet solo se toma la evaluación; lo demás lo decide esta computadora.
+  void _aplicarEvaluacionRemota(CambioRemoto cambio) {
+    final idx = _indiceInscripcionExamen(cambio.entidadId);
+    final insc = inscripcionesExamen[idx];
+    final convocatoriaPayload = cambio.payload['convocatoriaId'];
+    if (convocatoriaPayload != insc.convocatoriaId) {
+      throw StateError('la calificación no corresponde al examen de ese alumno');
+    }
+    final evaluacionJson = cambio.payload['evaluacionOpcional'];
+    if (evaluacionJson is! Map) {
+      throw StateError('la calificación llegó vacía');
+    }
+    if (insc.falto) {
+      throw StateError('${obtenerAlumnoPorId(insc.alumnoId).nombreCompleto} está marcado como ausente');
+    }
+    final minima = convocatoriasExamen[_indiceConvocatoria(insc.convocatoriaId)]
+        .calificacionMinima;
+    final evaluacion = EvaluacionExamen.fromJson(
+      Map<String, dynamic>.from(evaluacionJson),
+    ).copyWith(calificacionMinima: minima);
+    _guardarEvaluacionParcial(idx, evaluacion);
+  }
+
+  ResultadoFirmaBloque _aplicarFirmaRemota(CambioRemoto cambio) {
+    final convocatoriaId = cambio.payload['convocatoriaId'];
+    final bloque = cambio.payload['bloque'];
+    final firmadoPor = cambio.payload['firmadoPor'];
+    final firmadoEnIso = cambio.payload['firmadoEnIso'];
+    if (convocatoriaId is! String ||
+        bloque is! num ||
+        firmadoPor is! String ||
+        firmadoEnIso is! String) {
+      throw StateError('la firma llegó incompleta');
+    }
+    return firmarBloqueExamen(
+      convocatoriaId: convocatoriaId,
+      bloque: bloque.toInt(),
+      firmadoPor: firmadoPor,
+      firmadoEnIso: firmadoEnIso,
+    );
+  }
+
+  void _aplicarAsistenciaRemota(CambioRemoto cambio) {
+    final alumnoId = cambio.payload['alumnoId'];
+    final fechaDiaIso = cambio.payload['fechaDiaIso'];
+    if (alumnoId is! String || fechaDiaIso is! String) {
+      throw StateError('la asistencia llegó incompleta');
+    }
+    final metodoTexto = cambio.payload['metodo'];
+    final metodo = MetodoAsistencia.values.firstWhere(
+      (m) => m.name == metodoTexto,
+      orElse: () => MetodoAsistencia.manual,
+    );
+    registrarAsistencia(
+      alumnoId: alumnoId,
+      fechaDiaIso: fechaDiaIso,
+      metodo: metodo,
+      registradaPorUsuarioId: cambio.usuarioOrigen,
+      registradaEnIso: cambio.payload['registradaEnIso'] as String?,
+    );
+  }
+
   /// Para quien aprobó en un bloque ya firmado pero debía su derecho a examen:
   /// una vez pagado, sube de grado.
   InscripcionExamen promoverPendienteDePagoExamen({
@@ -2997,6 +3128,7 @@ class MotorDoyang {
         'bitacoraAuditoria':
             bitacoraAuditoria.map((b) => b.toJson()).toList(),
         'secuenciaInterna': _secuenciaInterna,
+        'ultimaSecuenciaCambiosRemotos': ultimaSecuenciaCambiosRemotos,
       };
 
   factory MotorDoyang.fromJson(Map<String, dynamic> json) {
@@ -3104,6 +3236,8 @@ class MotorDoyang {
           )
           .toList(),
       secuenciaInterna: (json['secuenciaInterna'] as int?) ?? 100,
+      ultimaSecuenciaCambiosRemotos:
+          (json['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0,
     );
   }
 }

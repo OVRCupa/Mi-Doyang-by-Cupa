@@ -99,6 +99,22 @@ export interface AccesoSinodalConsumido {
   expiraEnIso: string;
 }
 
+/** Lo que un celular o tablet mandó y la computadora todavía tiene que aplicar. */
+export interface CambioParaComputadora {
+  secuencia: number;
+  id: string;
+  tipoOperacion: string;
+  entidadId: string;
+  payload: Record<string, unknown>;
+  rolOrigen: string;
+  usuarioOrigen: string;
+  creadoEnIso: string;
+  recibidoEnIso: string;
+}
+
+/** Roles cuyos cambios la computadora tiene que traer y aplicar. */
+const ROLES_QUE_MANDAN_CAMBIOS = new Set<string>(['instructor', 'sinodal', 'tutor']);
+
 export interface RepositorioDoyang {
   readonly motor: 'sqlite' | 'postgres';
   inicializar(): Promise<void>;
@@ -113,6 +129,15 @@ export interface RepositorioDoyang {
   ): Promise<ResultadoLoteOutbox>;
   obtenerResumenAcademia(academiaId: string): Promise<ResumenSqlAcademia | null>;
   obtenerSnapshotAcademia(academiaId: string): Promise<Record<string, unknown> | null>;
+  /**
+   * Cambios que mandaron celulares y tablets (instructor, sinodal, familia)
+   * después de `desdeSecuencia`, en el orden en que llegaron.
+   */
+  listarCambiosParaComputadora(
+    academiaId: string,
+    desdeSecuencia: number,
+    limite: number,
+  ): Promise<CambioParaComputadora[]>;
   verificarTicketPorFolio(academiaId: string, folio: string): Promise<VerificacionTicketPublica>;
   obtenerUsuario(usuarioId: string): Promise<UsuarioBasico | null>;
   /** Guarda un código de un solo uso (solo su hash) para vincular un celular. */
@@ -448,6 +473,22 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         revocado_en_iso TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS cambios_para_computadora (
+        secuencia INTEGER PRIMARY KEY AUTOINCREMENT,
+        academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
+        evento_id TEXT NOT NULL,
+        tipo_operacion TEXT NOT NULL,
+        entidad_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        rol_origen TEXT NOT NULL,
+        usuario_origen TEXT NOT NULL,
+        creado_en_iso TEXT NOT NULL,
+        recibido_en_iso TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_cambios_para_computadora
+        ON cambios_para_computadora(academia_id, secuencia);
+
       CREATE TABLE IF NOT EXISTS bitacora_auditoria (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         academia_id TEXT NOT NULL,
@@ -637,6 +678,12 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
 
+      const stmtInsertCambio = this.db.prepare(
+        `INSERT INTO cambios_para_computadora
+          (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso, recibido_en_iso)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+
       for (const ev of eventos) {
         const ya = stmtExiste.get(ev.id);
         if (ya) {
@@ -655,6 +702,19 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
           JSON.stringify(ev.payload),
           ahora,
         );
+        if (ROLES_QUE_MANDAN_CAMBIOS.has(rol)) {
+          stmtInsertCambio.run(
+            academiaId,
+            ev.id,
+            ev.tipoOperacion,
+            ev.entidadId,
+            JSON.stringify(ev.payload),
+            rol,
+            usuarioId,
+            ev.creadoEnIso,
+            ahora,
+          );
+        }
         procesadosNuevos++;
       }
 
@@ -696,6 +756,34 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       duplicadosIgnorados,
       totalRecibidos: eventos.length,
     };
+  }
+
+  async listarCambiosParaComputadora(
+    academiaId: string,
+    desdeSecuencia: number,
+    limite: number,
+  ): Promise<CambioParaComputadora[]> {
+    const filas = this.db
+      .prepare(
+        `SELECT secuencia, evento_id, tipo_operacion, entidad_id, payload_json,
+                rol_origen, usuario_origen, creado_en_iso, recibido_en_iso
+         FROM cambios_para_computadora
+         WHERE academia_id = ? AND secuencia > ?
+         ORDER BY secuencia ASC
+         LIMIT ?`,
+      )
+      .all(academiaId, desdeSecuencia, limite) as Array<Record<string, unknown>>;
+    return filas.map((f) => ({
+      secuencia: Number(f.secuencia),
+      id: String(f.evento_id),
+      tipoOperacion: String(f.tipo_operacion),
+      entidadId: String(f.entidad_id),
+      payload: JSON.parse(String(f.payload_json)) as Record<string, unknown>,
+      rolOrigen: String(f.rol_origen),
+      usuarioOrigen: String(f.usuario_origen),
+      creadoEnIso: String(f.creado_en_iso),
+      recibidoEnIso: String(f.recibido_en_iso),
+    }));
   }
 
   private aplicarEfectoRelacionalSqlite(
@@ -1151,7 +1239,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async inicializar(): Promise<void> {
-    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql, sql/002_dispositivos_vinculados.sql y sql/003_accesos_sinodal.sql
+    // Las migraciones de producción se ejecutan con sql/001_esquema_postgres.sql, sql/002_dispositivos_vinculados.sql, sql/003_accesos_sinodal.sql y sql/004_cambios_para_computadora.sql
     await this.pool.query('SELECT 1');
   }
 
@@ -1237,6 +1325,23 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
           continue;
         }
         procesadosNuevos++;
+        if (ROLES_QUE_MANDAN_CAMBIOS.has(rol)) {
+          await cliente.query(
+            `INSERT INTO cambios_para_computadora
+              (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso)
+             VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`,
+            [
+              academiaId,
+              ev.id,
+              ev.tipoOperacion,
+              ev.entidadId,
+              JSON.stringify(ev.payload),
+              rol,
+              usuarioId,
+              ev.creadoEnIso,
+            ],
+          );
+        }
 
         const p = ev.payload;
         if (ev.tipoOperacion === 'ACTUALIZAR_ACADEMIA') {
@@ -1388,6 +1493,43 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       balanceNetoCentavos: cobrado - gastos,
       eventosSincronizadosCount: Number(outRes.rows[0]?.cnt ?? 0),
     };
+  }
+
+  async listarCambiosParaComputadora(
+    academiaId: string,
+    desdeSecuencia: number,
+    limite: number,
+  ): Promise<CambioParaComputadora[]> {
+    const res = await this.pool.query<{
+      secuencia: string | number;
+      evento_id: string;
+      tipo_operacion: string;
+      entidad_id: string;
+      payload_json: Record<string, unknown>;
+      rol_origen: string;
+      usuario_origen: string;
+      creado_en_iso: string;
+      recibido_en: Date | string;
+    }>(
+      `SELECT secuencia, evento_id, tipo_operacion, entidad_id, payload_json,
+              rol_origen, usuario_origen, creado_en_iso, recibido_en
+       FROM cambios_para_computadora
+       WHERE academia_id = $1 AND secuencia > $2
+       ORDER BY secuencia ASC
+       LIMIT $3`,
+      [academiaId, desdeSecuencia, limite],
+    );
+    return res.rows.map((f) => ({
+      secuencia: Number(f.secuencia),
+      id: f.evento_id,
+      tipoOperacion: f.tipo_operacion,
+      entidadId: f.entidad_id,
+      payload: f.payload_json,
+      rolOrigen: f.rol_origen,
+      usuarioOrigen: f.usuario_origen,
+      creadoEnIso: f.creado_en_iso,
+      recibidoEnIso: f.recibido_en instanceof Date ? f.recibido_en.toISOString() : String(f.recibido_en),
+    }));
   }
 
   async obtenerSnapshotAcademia(academiaId: string): Promise<Record<string, unknown> | null> {

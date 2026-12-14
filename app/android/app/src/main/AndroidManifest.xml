@@ -1,11 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- La tablet del sinodal escanea el QR que muestra la computadora. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- usesCleartextTraffic="true": dentro de la academia la tablet habla con
+         la computadora por el Wi-Fi local (http://IP:8097). Regresarlo a "false"
+         en cuanto el servidor tenga HTTPS. -->
     <application
         android:label="Mi Doyang by Cupa"
         android:name="${applicationName}"
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

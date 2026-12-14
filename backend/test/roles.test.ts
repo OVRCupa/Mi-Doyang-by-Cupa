@@ -397,11 +397,138 @@ test('R9 · El sinodal entra con un QR que solo sirve el día del examen', async
     };
     const tablet = lista.dispositivos.find((d) => d.id === vinculo.dispositivoId);
     assert.ok(tablet);
-    assert.equal(tablet.rol, 'sinodal');
-    assert.equal(tablet.titular, 'Mtro. Park');
-    assert.equal(tablet.revocado, false);
+    assert.equal(tablet!.rol, 'sinodal');
+    assert.equal(tablet!.titular, 'Mtro. Park');
+    assert.equal(tablet!.revocado, false);
     assert.equal((await post(ctx.baseUrl, `/api/v1/dispositivos/${vinculo.dispositivoId}/desvincular`, {}, tkRecepcion)).status, 200);
     assert.equal((await get(ctx.baseUrl, `/api/v1/academias/${ACADEMIA}/mi-vista`, vinculo.token)).status, 401);
+  } finally {
+    await ctx.cerrar();
+  }
+});
+
+test('R10 · La computadora trae lo que califica el sinodal, en orden y sin repetir', async () => {
+  const ctx = await levantar();
+  try {
+    const tkRecepcion = token('recepcion-1', 'recepcion');
+    const qr = (await (
+      await post(
+        ctx.baseUrl,
+        '/api/v1/dispositivos/codigo',
+        { sinodalConvocatoriaId: 'conv-1', nombreSinodal: 'Mtro. Park' },
+        tkRecepcion,
+      )
+    ).json()) as { codigo: string };
+    const vinculo = (await (
+      await post(ctx.baseUrl, '/api/v1/dispositivos/vincular', { codigo: qr.codigo, nombreDispositivo: 'Galaxy Tab' })
+    ).json()) as { token: string; dispositivoId: string };
+
+    const evaluacion = { calificaciones: { poomsae: 9.5 }, calificacionMinima: 7, evaluadoEnIso: '2026-12-14T16:00:00Z' };
+    const envio = await post(
+      ctx.baseUrl,
+      '/api/v1/sync/outbox',
+      {
+        academiaId: ACADEMIA,
+        eventos: [
+          {
+            id: `sin-${vinculo.dispositivoId}-1`,
+            tipoOperacion: 'EVALUAR_EXAMEN_GRADO',
+            entidadId: 'ie-1',
+            academiaId: ACADEMIA,
+            payload: { convocatoriaId: 'conv-1', inscripcionId: 'ie-1', evaluacionOpcional: evaluacion },
+          },
+          {
+            id: `sin-${vinculo.dispositivoId}-2`,
+            tipoOperacion: 'FIRMAR_BLOQUE_EXAMEN',
+            entidadId: 'conv-1:1',
+            academiaId: ACADEMIA,
+            payload: { convocatoriaId: 'conv-1', bloque: 1, firmadoPor: 'Mtro. Park', firmadoEnIso: '2026-12-14T17:00:00Z' },
+          },
+        ],
+      },
+      vinculo.token,
+    );
+    assert.equal(envio.status, 200);
+
+    // Lo que sube la propia computadora no regresa como cambio
+    assert.equal(
+      (
+        await post(
+          ctx.baseUrl,
+          '/api/v1/sync/outbox',
+          {
+            academiaId: ACADEMIA,
+            eventos: [
+              {
+                id: 'pc-1',
+                tipoOperacion: 'ACTUALIZAR_ACADEMIA',
+                entidadId: ACADEMIA,
+                academiaId: ACADEMIA,
+                payload: { nombre: 'Doyang Leones TKD' },
+              },
+            ],
+          },
+          token('dueno-1', 'dueno'),
+        )
+      ).status,
+      200,
+    );
+
+    const primera = (await (await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0', tkRecepcion)).json()) as {
+      cambios: Array<{ id: string; tipoOperacion: string; rolOrigen: string; payload: Record<string, unknown>; secuencia: number }>;
+      ultimaSecuencia: number;
+      hayMas: boolean;
+    };
+    assert.deepEqual(
+      primera.cambios.map((c) => c.tipoOperacion),
+      ['EVALUAR_EXAMEN_GRADO', 'FIRMAR_BLOQUE_EXAMEN'],
+    );
+    assert.ok(primera.cambios.every((c) => c.rolOrigen === 'sinodal'));
+    assert.deepEqual(primera.cambios[0].payload.evaluacionOpcional, evaluacion);
+    assert.ok(primera.cambios[0].secuencia < primera.cambios[1].secuencia);
+    assert.equal(primera.ultimaSecuencia, primera.cambios[1].secuencia);
+    assert.equal(primera.hayMas, false);
+
+    // Desde la última secuencia ya no hay nada nuevo
+    const segunda = (await (
+      await get(ctx.baseUrl, `/api/v1/sync/cambios?desde=${primera.ultimaSecuencia}`, tkRecepcion)
+    ).json()) as { cambios: unknown[]; ultimaSecuencia: number };
+    assert.equal(segunda.cambios.length, 0);
+    assert.equal(segunda.ultimaSecuencia, primera.ultimaSecuencia);
+
+    // Reenviar lo mismo (por ejemplo, sin señal) no lo duplica
+    assert.equal(
+      (
+        await post(
+          ctx.baseUrl,
+          '/api/v1/sync/outbox',
+          {
+            academiaId: ACADEMIA,
+            eventos: [
+              {
+                id: `sin-${vinculo.dispositivoId}-1`,
+                tipoOperacion: 'EVALUAR_EXAMEN_GRADO',
+                entidadId: 'ie-1',
+                academiaId: ACADEMIA,
+                payload: { convocatoriaId: 'conv-1', inscripcionId: 'ie-1', evaluacionOpcional: evaluacion },
+              },
+            ],
+          },
+          vinculo.token,
+        )
+      ).status,
+      200,
+    );
+    const tercera = (await (
+      await get(ctx.baseUrl, `/api/v1/sync/cambios?desde=${primera.ultimaSecuencia}`, tkRecepcion)
+    ).json()) as { cambios: unknown[] };
+    assert.equal(tercera.cambios.length, 0);
+
+    // Solo la computadora (dueño o recepción) los trae
+    assert.equal((await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0', vinculo.token)).status, 403);
+    assert.equal((await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0', token('instructor-kim', 'instructor'))).status, 403);
+    assert.equal((await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=-1', tkRecepcion)).status, 400);
+    assert.equal((await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=abc', tkRecepcion)).status, 400);
   } finally {
     await ctx.cerrar();
   }

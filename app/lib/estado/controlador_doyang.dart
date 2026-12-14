@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
+import '../servicios/cliente_red_doyang.dart';
 import '../servicios/servicio_tickets_y_sync.dart';
 import 'almacen_doyang.dart';
 
@@ -12,6 +15,21 @@ final almacenDoyangProvider = Provider<AlmacenDoyang>(
 
 final configBackendDoyangProvider = Provider<ConfigBackendDoyang>(
   (ref) => ConfigBackendDoyang.desdeEntorno(),
+);
+
+final clienteRedDoyangProvider = Provider<ClienteRedDoyang>(
+  (ref) => const ClienteRedDoyang(),
+);
+
+/// La computadora de recepción (Windows) sincroniza sola cada 30 segundos
+/// cuando se compiló con la dirección del servidor (`--dart-define
+/// MI_DOYANG_API_URL=...`). Así le llegan las calificaciones del sinodal sin
+/// apretar nada. Celulares y tablets nunca suben el estado de la academia.
+final sincronizacionAutomaticaProvider = Provider<bool>(
+  (ref) =>
+      const bool.hasEnvironment('MI_DOYANG_API_URL') &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.windows,
 );
 
 /// En la app real siempre arranca en la Pantalla de Inicio amigable.
@@ -194,6 +212,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     final motor = MotorDoyang.demo();
     final iniciarEnInicio = ref.watch(iniciarEnPantallaInicioProvider);
     unawaited(cargarDesdeAlmacen());
+    if (ref.watch(sincronizacionAutomaticaProvider)) {
+      final reloj = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => unawaited(sincronizarConServidorDoyang(silencioso: true)),
+      );
+      ref.onDispose(reloj.cancel);
+    }
     return EstadoAppDoyang(
       motor: motor,
       mostrarInicio: iniciarEnInicio,
@@ -708,24 +733,120 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   /// BUG-008: Candado anti-reentrada `sincronizando` y separación real entre éxito y rechazo HTTP.
-  Future<void> sincronizarConServidorDoyang() async {
+  ///
+  /// Ida y vuelta con el servidor de la academia:
+  /// 1. sube lo que hizo esta computadora y su estado completo;
+  /// 2. trae lo que mandaron tablets y celulares (calificaciones y firmas del
+  ///    sinodal, asistencias) y lo aplica;
+  /// 3. si llegó algo, vuelve a subir el estado para que todos lo vean.
+  ///
+  /// [silencioso]: la vuelta automática de cada 30 segundos solo avisa cuando
+  /// llega algo o cuando el servidor rechaza algo, no cada vez.
+  Future<void> sincronizarConServidorDoyang({bool silencioso = false}) async {
     if (state.sincronizando) return;
-    state = state.copyWith(sincronizando: true);
-    try {
-      final sincronizador = SincronizadorBackendDoyang(
-        config: ref.read(configBackendDoyangProvider),
-      );
-      final res = await sincronizador.sincronizarOutbox(state.motor);
-      state = state.copyWith(sincronizando: false);
-      if (res.huboErrorServidor) {
-        _persistir(error: res.mensaje);
-        return;
+    final config = ref.read(configBackendDoyangProvider);
+    final motor = state.motor;
+    final pendientes = motor.colaOutbox.where((e) => !e.sincronizado).length;
+    if (!config.estaConfigurado) {
+      if (!silencioso) {
+        _persistir(
+          exito: 'Modo local offline: $pendientes operación(es) resguardadas en disco.',
+        );
       }
-      _persistir(exito: res.mensaje);
+      return;
+    }
+    state = state.copyWith(sincronizando: true);
+    final cliente = ref.read(clienteRedDoyangProvider);
+    try {
+      final token = await cliente.iniciarSesionComputadora(config);
+      await cliente.subirEstado(config, token, motor);
+
+      var aplicados = 0;
+      var promovidos = 0;
+      final omitidos = <CambioOmitido>[];
+      var hayMas = true;
+      var vueltas = 0;
+      while (hayMas && vueltas < 20) {
+        vueltas++;
+        final paquete = await cliente.traerCambios(
+          config,
+          token,
+          desde: motor.ultimaSecuenciaCambiosRemotos,
+        );
+        if (paquete.cambios.isEmpty) break;
+        final r = motor.aplicarCambiosRemotos(paquete.cambios);
+        aplicados += r.aplicados;
+        promovidos += r.promovidos;
+        omitidos.addAll(r.omitidos);
+        hayMas = paquete.hayMas;
+      }
+      if (aplicados > 0 || omitidos.isNotEmpty) {
+        await cliente.subirEstado(config, token, motor);
+      }
+      state = state.copyWith(sincronizando: false);
+
+      final resumen = ResultadoCambiosRemotos(
+        aplicados: aplicados,
+        omitidos: omitidos,
+        firmas: const <ResultadoFirmaBloque>[],
+        ultimaSecuencia: motor.ultimaSecuenciaCambiosRemotos,
+      ).resumen;
+      final frasePromovidos = promovidos == 0
+          ? ''
+          : promovidos == 1
+              ? ' 1 alumno subió de grado.'
+              : ' $promovidos alumnos subieron de grado.';
+      if (resumen != null) {
+        if (omitidos.isNotEmpty) {
+          _persistir(error: '$resumen$frasePromovidos');
+        } else {
+          _persistir(exito: '$resumen$frasePromovidos');
+        }
+      } else if (!silencioso) {
+        _persistir(
+          exito: pendientes == 0
+              ? 'Todo está al día con el servidor de la academia.'
+              : 'Sincronizado con el servidor: $pendientes operación(es) enviadas.',
+        );
+      }
+    } on ErrorRedDoyang catch (e) {
+      state = state.copyWith(sincronizando: false);
+      if (silencioso && e.sinConexion) return;
+      _persistir(
+        error: e.sinConexion
+            ? 'Servidor fuera de línea: $pendientes operación(es) seguras en disco local.'
+            : '${e.mensaje} La cola local sigue protegida.',
+      );
     } on Object catch (e) {
       state = state.copyWith(sincronizando: false);
+      if (silencioso) return;
       _persistir(error: 'Error al sincronizar la cola: $e');
     }
+  }
+
+  /// QR para la tablet del sinodal. Primero sube el estado, para que el
+  /// servidor tenga los bloques y números de ese examen.
+  Future<QrSinodal> generarQrSinodal({
+    required String convocatoriaId,
+    required String nombreSinodal,
+  }) async {
+    final config = ref.read(configBackendDoyangProvider);
+    if (!config.estaConfigurado) {
+      throw const ErrorRedDoyang(
+        'Esta computadora no tiene la dirección del servidor de la academia.',
+      );
+    }
+    final cliente = ref.read(clienteRedDoyangProvider);
+    final token = await cliente.iniciarSesionComputadora(config);
+    await cliente.subirEstado(config, token, state.motor);
+    final qr = await cliente.pedirQrSinodal(
+      config,
+      token,
+      convocatoriaId: convocatoriaId,
+      nombreSinodal: nombreSinodal,
+    );
+    _persistir();
+    return qr;
   }
 
   bool registrarNuevoGasto({

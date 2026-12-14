@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
+import '../estado/controlador_sinodal.dart';
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
@@ -190,6 +191,8 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                 ctrl.cambiarRolActivo(RolUsuario.instructor);
                 ctrl.salirDeInicio();
               },
+              alIrASinodal: () =>
+                  ref.read(controladorSinodalProvider.notifier).abrir(),
               alIrAAjustes: () => ctrl.abrirRecepcionSeccion(5),
             ),
 
@@ -964,6 +967,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
   final VoidCallback alIrAIntegrantes;
   final VoidCallback alIrAPadres;
   final VoidCallback alIrATatami;
+  final VoidCallback alIrASinodal;
   final VoidCallback alIrAAjustes;
 
   const _NavbarMinimalistaDoyang({
@@ -974,6 +978,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
     required this.alIrAIntegrantes,
     required this.alIrAPadres,
     required this.alIrATatami,
+    required this.alIrASinodal,
     required this.alIrAAjustes,
   });
 
@@ -1014,6 +1019,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 llave: const Key('inicio-entrar-instructor'),
                 etiqueta: 'Tatami',
                 alTocar: alIrATatami,
+              ),
+              _ItemNavbarMinimal(
+                llave: const Key('inicio-entrar-sinodal'),
+                etiqueta: 'Sinodal',
+                alTocar: alIrASinodal,
               ),
             ],
           );

@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/server.ts",
     "dev": "node --watch src/server.ts",
+    "academia": "node src/server.ts --red-local",
     "test": "node --test test/*.test.ts"
   }
 }
