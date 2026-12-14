@@ -355,6 +355,49 @@ void main() {
       expect(estado(c).motor.ultimaSecuenciaCambiosRemotos, 4);
     });
 
+    test('contestar con otra vuelta en curso no deja la sincronización detenida', () async {
+      servidor.estado = _conGasto('S').aEstadoParaServidor();
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));
+      await ctrl(c).cargado;
+      servidor.alTraerEstado = () => Future<void>.delayed(const Duration(milliseconds: 20));
+      final automatica = ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+      final manual = ctrl(c).sincronizarConServidorDoyang();
+      while (estado(c).choqueDeDatos == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      await ctrl(c).resolverChoque(usarLosDelServidor: true);
+      await Future.wait(<Future<void>>[automatica, manual]);
+      expect(estado(c).choqueDeDatos, isNull);
+      expect(estado(c).sincronizando, isFalse);
+      expect(estado(c).motor.gastos.last.concepto, 'S');
+    });
+
+    test('con los de aquí no entra lo ajeno aunque las dos cuentas coincidan', () async {
+      servidor
+        ..estado = _conGasto('S').aEstadoParaServidor()
+        ..cambios = <CambioRemoto>[
+          CambioRemoto.fromJson(<String, dynamic>{
+            'secuencia': 1,
+            'id': 'ajeno',
+            'tipoOperacion': 'REGISTRAR_ASISTENCIA',
+            'entidadId': 'alumno-mateo',
+            'payload': <String, dynamic>{
+              'alumnoId': 'alumno-mateo',
+              'fechaDiaIso': '2026-12-11',
+              'metodo': 'qr',
+            },
+          }),
+        ];
+      final motor = _conGasto('A')..ligarAServidor('srv-viejo', desde: 1);
+      motor.ultimoCambioRemotoIdOpcional = 'del-viejo';
+      final antes = motor.asistencias.length;
+      final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(motor));
+      await ctrl(c).sincronizarConServidorDoyang();
+      await ctrl(c).resolverChoque(usarLosDelServidor: false);
+      await ctrl(c).sincronizarConServidorDoyang();
+      expect(estado(c).motor.asistencias, hasLength(antes));
+    });
+
     test('lo registrado mientras llegan los datos del servidor no se descarta', () async {
       servidor.estado = _conGasto('S').aEstadoParaServidor();
       final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(_conGasto('A')));

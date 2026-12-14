@@ -977,8 +977,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       }
       return;
     }
-    if (silencioso &&
-        (identical(config, _automaticaEnPausa) || state.choqueDeDatos != null)) {
+    // Con la pregunta en pantalla no se hace nada hasta que la contesten.
+    if (state.choqueDeDatos != null ||
+        (silencioso && identical(config, _automaticaEnPausa))) {
       return;
     }
     final cliente = ref.read(clienteRedDoyangProvider);
@@ -1193,7 +1194,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     await ref.read(almacenDoyangProvider).apartarCopia();
     if (!ref.mounted) return;
     if (jsonEncode(state.motor.toJson()) != aqui) {
-      throw const ErrorRedDoyang(
+      throw StateError(
         'Se registró algo en esta computadora mientras llegaban los datos.',
       );
     }
@@ -1204,8 +1205,26 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// Respuesta de recepción al choque de datos. Lo que se descarta queda en una
   /// copia en esta computadora.
   Future<void> resolverChoque({required bool usarLosDelServidor}) async {
+    if (_resolviendo) return;
+    _resolviendo = true;
+    try {
+      // Pudo contestarse con otra vuelta en curso: se espera, no se ignora.
+      while (_sincronizacionEnCurso != null || state.sincronizando) {
+        await _sincronizacionEnCurso;
+        await Future<void>.delayed(Duration.zero);
+        if (!ref.mounted) return;
+      }
+      await _resolverChoque(usarLosDelServidor);
+    } finally {
+      _resolviendo = false;
+    }
+  }
+
+  bool _resolviendo = false;
+
+  Future<void> _resolverChoque(bool usarLosDelServidor) async {
     final choque = state.choqueDeDatos;
-    if (choque == null || state.sincronizando) return;
+    if (choque == null) return;
     final aqui = jsonEncode(state.motor.toJson());
     state = state.copyWith(sincronizando: true);
     try {

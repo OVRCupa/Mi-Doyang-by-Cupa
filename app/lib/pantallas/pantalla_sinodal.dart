@@ -486,7 +486,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
   }
 
   Future<void> _terminar(ControladorSinodal ctrl) async {
-    final ok = await showDialog<bool>(
+    // `true` = se aceptó perder lo que falta; sin valor = seguir calificando.
+    final perder = await showDialog<bool>(
       context: context,
       // Se sigue enviando mientras el diálogo está abierto: los textos se
       // actualizan para no ofrecer perder algo que ya llegó.
@@ -495,11 +496,18 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
           final pendientes = ref.watch(
             controladorSinodalProvider.select((s) => s.pendientes),
           );
+          final sinLeer = ref.watch(
+            controladorSinodalProvider.select((s) => s.sinLeer),
+          );
           return AlertDialog(
             scrollable: true,
             title: const Text('Terminar en esta tablet'),
             content: Text(
-              pendientes == 0
+              pendientes == 0 && sinLeer > 0
+                  ? '${noEntraron(sinLeer)} a la computadora. Si terminas ahora, se '
+                      'borra la lista. Regresa, toca "Ver cuáles" y revísalo con '
+                      'recepción.'
+                  : pendientes == 0
                   ? 'Todo ya está en la computadora. Se borra el examen de esta tablet.'
                   : '${faltanCambios(pendientes)} por llegar a la computadora. Si '
                       'terminas ahora, se ${pendientes == 1 ? 'pierde' : 'pierden'}. Mejor acércate al Wi-Fi y espera '
@@ -507,13 +515,13 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             ),
             actions: <Widget>[
               TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
+                onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Seguir calificando'),
               ),
-              if (pendientes == 0)
+              if (pendientes == 0 && sinLeer == 0)
                 FilledButton(
                   key: const Key('sinodal-confirmar-terminar'),
-                  onPressed: () => Navigator.of(context).pop(true),
+                  onPressed: () => Navigator.of(context).pop(false),
                   child: const Text('Terminar'),
                 )
               else
@@ -521,18 +529,18 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                   key: const Key('sinodal-terminar-perdiendo'),
                   style: EstilosBotonDoyang.destructivo(),
                   onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Terminar y perder cambios'),
+                  child: Text(
+                    pendientes == 0
+                        ? 'Terminar sin revisar'
+                        : 'Terminar y perder cambios',
+                  ),
                 ),
             ],
           );
         },
       ),
     );
-    if (ok == true) {
-      await ctrl.terminar(
-        perderPendientes: ref.read(controladorSinodalProvider).pendientes > 0,
-      );
-    }
+    if (perder != null) await ctrl.terminar(perderPendientes: perder);
   }
 }
 

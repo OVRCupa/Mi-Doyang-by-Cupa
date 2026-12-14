@@ -39,6 +39,8 @@ final controladorSinodalProvider =
 
 String faltanCambios(int n) => n == 1 ? 'Falta 1 cambio' : 'Faltan $n cambios';
 
+String noEntraron(int n) => n == 1 ? '1 cambio no entró' : '$n cambios no entraron';
+
 class EstadoSinodal {
   /// `true` mientras se muestra la pantalla de escanear o el examen.
   final bool abierto;
@@ -60,6 +62,9 @@ class EstadoSinodal {
   });
 
   int get pendientes => examen?.pendientesDeEnviar ?? 0;
+
+  /// Cambios que la computadora no aceptó y nadie ha revisado.
+  int get sinLeer => examen?.rechazados.length ?? 0;
 
   EstadoSinodal copyWith({
     bool? abierto,
@@ -178,12 +183,13 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
   }
 
   Future<void> _borrarDanado() async {
-    await _borrarArchivos();
+    final borrado = await _borrarArchivos();
     if (!ref.mounted) return;
     state = state.copyWith(
       abierto: true,
-      error: 'El examen guardado en esta tablet se dañó y se borró. Pide un QR '
-          'nuevo y revisa en recepción qué calificaciones llegaron.',
+      error: 'El examen guardado en esta tablet se dañó'
+          '${borrado ? ' y se borró' : ', pero no se pudo borrar: cierra la app y vuelve a abrirla'}. '
+          'Pide un QR nuevo y revisa en recepción qué calificaciones llegaron.',
     );
   }
 
@@ -210,7 +216,7 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     final perdidos = state.pendientes + rechazados;
     await _olvidar(
       perdidos == 0
-          ? 'El examen terminó y todo quedó enviado. Se borró de esta tablet.'
+          ? 'El examen terminó y se borró de esta tablet.'
           : null,
       error: perdidos == 0
           ? null
@@ -397,6 +403,16 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
       actual.sesion = actual.sesion.conServidor(nueva.servidor);
     }
     if (actual.pendientesDeEnviar > 0) await enviarPendientes(silencioso: true);
+    if (!ref.mounted) return false;
+    final sinLeer = state.examen?.rechazados.length ?? 0;
+    if (actual.pendientesDeEnviar == 0 && sinLeer > 0) {
+      state = state.copyWith(
+        cargando: false,
+        error: '${noEntraron(sinLeer)} de "${actual.convocatoria.titulo}". Toca '
+            '"Ver cuáles", revísalo con recepción y vuelve a escanear este mismo QR.',
+      );
+      return false;
+    }
     if (actual.pendientesDeEnviar == 0) return true;
     state = state.copyWith(
       cargando: false,
@@ -588,6 +604,12 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     if (state.pendientes > 0 && !perderPendientes) {
       state = state.copyWith(
         error: '${faltanCambios(state.pendientes)} por mandar a la computadora.',
+      );
+      return false;
+    }
+    if (state.sinLeer > 0 && !perderPendientes) {
+      state = state.copyWith(
+        error: '${noEntraron(state.sinLeer)}. Toca "Ver cuáles" antes de terminar.',
       );
       return false;
     }

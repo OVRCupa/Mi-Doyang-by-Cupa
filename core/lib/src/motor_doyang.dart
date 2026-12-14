@@ -1263,6 +1263,8 @@ class MotorDoyang {
     } else if (identidadServidorOpcional != identidad) {
       volverASecuencia(0);
     }
+    // El id era del otro servidor, aunque los dos vayan en el mismo número.
+    if (identidadServidorOpcional != identidad) ultimoCambioRemotoIdOpcional = null;
     identidadServidorOpcional = identidad;
   }
 
@@ -2263,7 +2265,7 @@ class MotorDoyang {
 
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
-      if (yaRecibidos.contains(cambio.id)) {
+      if (yaRecibidos.contains(_claveDe(cambio))) {
         ultimaSecuenciaCambiosRemotos = cambio.secuencia;
         ultimoCambioRemotoIdOpcional = cambio.id;
         continue;
@@ -2296,7 +2298,7 @@ class MotorDoyang {
       }
       ultimaSecuenciaCambiosRemotos = cambio.secuencia;
       ultimoCambioRemotoIdOpcional = cambio.id;
-      idsCambiosRemotos.add(cambio.id);
+      idsCambiosRemotos.add(_claveDe(cambio));
     }
 
     if (idsCambiosRemotos.length > _maxIdsCambiosRemotos) {
@@ -2316,6 +2318,9 @@ class MotorDoyang {
       ultimaSecuencia: ultimaSecuenciaCambiosRemotos,
     );
   }
+
+  /// Dos personas pueden mandar cambios con el mismo id.
+  static String _claveDe(CambioRemoto c) => '${c.usuarioOrigen}/${c.id}';
 
   static String _motivoLegible(Object e) {
     if (e is! StateError && e is! ArgumentError && e is! UnsupportedError &&
@@ -2389,6 +2394,24 @@ class MotorDoyang {
         if (!sigueIgual) {
           throw StateError('la firma era de un bloque con otros alumnos');
         }
+      }
+      // Quien entró al bloque después no subiría de grado con una firma de
+      // alguien que no lo vio.
+      final faltaVer = inscripcionesExamen.any((i) {
+        if (i.convocatoriaId != convocatoriaId ||
+            i.bloqueOpcional != bloque.toInt() ||
+            i.falto ||
+            alumnos.containsKey(i.id)) {
+          return false;
+        }
+        final alumno = obtenerAlumnoPorId(i.alumnoId);
+        return alumno.activo && !alumno.bloqueadoArco;
+      });
+      if (faltaVer) {
+        throw StateError(
+          'entraron alumnos al bloque $bloque después de que la tablet lo vio: '
+          'hay que calificarlos y firmarlo otra vez',
+        );
       }
     }
     return firmarBloqueExamen(

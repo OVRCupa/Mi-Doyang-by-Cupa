@@ -560,3 +560,27 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-048 · [RESUELTO] · [Severidad: Baja] · Una falla del servidor contaba como contraseña equivocada
 - Qué pasaba: diez errores 500 dejaban fuera a recepción 5 minutos.
 - Prueba que lo demuestra: S23
+
+---
+
+### BUG-049 · [RESUELTO] · [Severidad: Media] · Contestar la pregunta de datos distintos con otra vuelta en curso detenía la sincronización
+- Qué pasaba: la respuesta se ignoraba y la pregunta no volvía a salir; ahora espera su turno.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-050 · [RESUELTO] · [Severidad: Media] · La firma subía de grado a quien entró al bloque después
+- Qué pasaba: se revisaba que siguieran los firmados, no que no hubiera alguien de más.
+- Prueba que lo demuestra: `core/test/sincronizacion_test.dart`
+
+---
+
+### BUG-051 · [RESUELTO] · [Severidad: Media] · Al seguir con los datos de aquí entraban cambios ajenos si las dos cuentas coincidían
+- Qué pasaba: se conservaba el id del servidor anterior.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-052 · [RESUELTO] · [Severidad: Media] · Terminar o escanear otro examen borraba lo rechazado diciendo que todo había llegado
+- Qué pasaba: faltó en BUG-045: solo se cuidaba el borrado automático.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart`

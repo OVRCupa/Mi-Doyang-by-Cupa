@@ -187,4 +187,6 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   5. Cancelar el cobro de un examen no quita la cinta: casi siempre se cancela para corregir el cobro. La app avisa y pide cobrarlo de nuevo.
   6. La calificación mínima queda fija desde la primera firma, para que todos se midan igual.
   7. Si se cambia la fecha del examen, la tablet que ya entró conserva su acceso hasta la hora original; los QR sin usar dejan de servir.
+  8. La firma cubre solo a los alumnos que la tablet vio en ese bloque. Si recepción agregó a alguien después, la firma no entra y la tablet pide repetirla.
+  9. Si el servidor se restaura de un respaldo, los cambios que la computadora ya tenía no se repiten (recuerda los últimos 2000).
 - **Consecuencias:** el tráfico va por `http` dentro del Wi-Fi: no usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS. Con dos computadoras de recepción en el mismo servidor gana la última en subir.

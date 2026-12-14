@@ -631,6 +631,22 @@ void main() {
       expect(motor.convocatoriasExamen.firstWhere((c) => c.id == _conv).bloque(1)!.firmado, isFalse);
     });
 
+    test('la firma no cubre a quien entró al bloque después', () {
+      final (:motor, :insc) = _computadoraLista();
+      final a = abrir(motor, 'A');
+      a.firmarBloque(bloque: 1, ahoraIso: '2026-12-12T18:00:00Z');
+      final alumnos = a.porEnviar.last.payload['alumnos'] as Map;
+      alumnos.remove(insc['mateo']!.id);
+      final r = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r.omitidos.single.motivo, contains('firmarlo otra vez'));
+      // Si ya no está en el examen (faltó), la firma sí entra.
+      motor.marcarPresenciaExamen(inscripcionExamenId: insc['mateo']!.id, presente: false);
+      motor.idsCambiosRemotos.clear();
+      motor.volverASecuencia(0);
+      final r2 = motor.aplicarCambiosRemotos(_comoLosEntregaElServidor(a.porEnviar));
+      expect(r2.omitidos, isEmpty);
+    });
+
     test('un cambio ya recibido no se repite aunque se vuelva a pedir', () {
       final (:motor, :insc) = _computadoraLista();
       final a = abrir(motor, 'A');

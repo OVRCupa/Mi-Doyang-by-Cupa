@@ -128,7 +128,9 @@ export function ponerCambiosRecientes(vista: Fila, cambios: CambioDeTablet[]): F
   for (const c of cambios) {
     if (c.payload.convocatoriaId !== convocatoria.id) continue;
     if (c.tipoOperacion === 'FIRMAR_BLOQUE_EXAMEN') {
-      if (!cubreALosMismos(c.payload.alumnos, inscripciones)) continue;
+      // La vista no trae a quien pidió ARCO: aquí solo cuenta si alguien cambió.
+      const alumnos = esFila(c.payload.alumnos) ? c.payload.alumnos : {};
+      if (inscripciones.some((i) => i.id in alumnos && alumnos[i.id] !== i.alumnoId)) continue;
       bloques = bloques.map((b) =>
         b.numero === c.payload.bloque && !b.firmadoEnIsoOpcional
           ? { ...b, firmadoPorOpcional: c.payload.firmadoPor, firmadoEnIsoOpcional: c.payload.firmadoEnIso }

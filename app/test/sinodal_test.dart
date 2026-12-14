@@ -66,6 +66,7 @@ class _ServidorFalso extends ClienteRedDoyang {
   final MotorDoyang motor;
   bool sinWifi = false;
   bool sinVista = false;
+  String? convocatoriaDeLaSesion;
   bool accesoVencido = false;
   bool seCortaLaRespuesta = false;
   String expiraEnIso = '2099-01-01T00:00:00Z';
@@ -93,7 +94,8 @@ class _ServidorFalso extends ClienteRedDoyang {
         'academiaId': motor.academia.id,
         'nombre': 'Mtro. Park',
         'rol': 'sinodal',
-        'convocatoriaIdOpcional': motor.convocatoriasExamen.first.id,
+        'convocatoriaIdOpcional':
+            convocatoriaDeLaSesion ?? motor.convocatoriasExamen.first.id,
       },
     });
     return (sesion: sesion, vista: await miVista(sesion));
@@ -337,7 +339,7 @@ void main() {
       hora = DateTime.utc(2099, 1, 9);
       expect(await ctrl().borrarSiYaTermino(), isTrue);
       expect(servidor.recibidos, hasLength(1));
-      expect(estado().aviso, contains('todo quedó enviado'));
+      expect(estado().aviso, contains('se borró de esta tablet'));
     });
 
     test('si falla el refresco tras un rechazo, se repite al enviar', () async {
@@ -359,6 +361,13 @@ void main() {
       servidor.rechazar.add('$conv:1');
       ctrl().firmarBloque(1);
       await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(estado().examen!.rechazados, hasLength(1));
+      // Tampoco al terminar ni al escanear otro examen.
+      expect(await ctrl().terminar(), isFalse);
+      expect(estado().error, contains('Ver cuáles'));
+      servidor.convocatoriaDeLaSesion = 'conv-otra';
+      expect(await ctrl().entrarCon(enlace), isFalse);
+      expect(estado().error, contains('vuelve a escanear'));
       expect(estado().examen!.rechazados, hasLength(1));
       hora = DateTime.utc(2099, 1, 2);
       expect(await ctrl().borrarSiYaTermino(), isFalse);
@@ -382,7 +391,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(almacen.datos, isNull);
       expect(otra.read(controladorSinodalProvider).abierto, isTrue);
-      expect(otra.read(controladorSinodalProvider).error, contains('se dañó'));
+      expect(
+        otra.read(controladorSinodalProvider).error,
+        allOf(contains('se dañó'), contains('se borró')),
+      );
     });
 
     test('un guardado que falla se repite; si no se puede borrar, lo dice', () async {
@@ -539,6 +551,28 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('alumnos listos'), findsOneWidget);
       expect(tester.getSize(find.byType(PageView)).height, greaterThan(150));
+    });
+
+    testWidgets('Terminar dice lo que no entró y no lo borra a la primera', (tester) async {
+      await montar(tester, const Size(360, 640), letra: 1.3);
+      servidor.rechazar.add('${estado().examen!.convocatoria.id}:1');
+      ctrl().firmarBloque(1);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sinodal-terminar')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('1 cambio no entró a la computadora'), findsOneWidget);
+      expect(find.byKey(const Key('sinodal-confirmar-terminar')), findsNothing);
+      await tester.tap(find.text('Seguir calificando'));
+      await tester.pumpAndSettle();
+      expect(estado().examen, isNotNull);
+      await tester.tap(find.byKey(const Key('sinodal-terminar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terminar sin revisar'));
+      // Sin dibujar otra vez: aquí la hoja está sola, sin la pantalla que la cambia.
+      await tester.idle();
+      expect(estado().examen, isNull);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('si todos faltaron lo dice y no ofrece firmar', (tester) async {
