@@ -8,6 +8,7 @@ import {
   type EventoRechazado,
   type RepositorioDoyang,
   type TitularVinculacion,
+  PATRON_PREFIJO_APARATO,
 } from './persistence.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol } from './vistas_por_rol.ts';
 import {
@@ -730,6 +731,40 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           },
           origenPermitidoCors,
         );
+        return;
+      }
+
+      // 4c. Cada aparato de recepción (computadora o tablet) pide su prefijo
+      //     para ids y folios. El servidor no repite ninguno en la academia.
+      if (req.method === 'POST' && ruta === '/api/v1/aparatos/prefijo') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(
+            res,
+            403,
+            { error: 'Acceso denegado: solo los aparatos de recepción piden prefijo.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const sugerido = typeof body.sugerido === 'string' ? body.sugerido.trim().toUpperCase() : '';
+        if (!PATRON_PREFIJO_APARATO.test(sugerido)) {
+          responderJson(
+            res,
+            400,
+            { error: 'El prefijo sugerido debe tener de 2 a 12 letras o números.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const prefijo = await repo.reservarPrefijoAparato(
+          sesion.academiaId,
+          sugerido,
+          sesion.sub,
+          new Date().toISOString(),
+          body.yaLoUsaba === true,
+        );
+        responderJson(res, 200, { prefijo }, origenPermitidoCors);
         return;
       }
 

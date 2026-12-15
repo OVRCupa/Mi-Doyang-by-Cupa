@@ -2429,9 +2429,14 @@ class MotorDoyang {
   }
 
   /// Lo que este mismo aparato mandó y el servidor le regresa: ya está aplicado.
+  ///
+  /// Con un prefijo que dio el servidor nadie más lo usa, así que basta el
+  /// prefijo (la cola solo guarda los últimos enviados). Con el de la academia
+  /// otro aparato podría usar el mismo, y se revisa la cola.
   bool _esCambioPropio(CambioRemoto c) =>
-      c.id.startsWith('outbox-$prefijoAparato-') &&
-      colaOutbox.any((e) => e.id == c.id);
+      colaOutbox.any((e) => e.id == c.id) ||
+      (prefijoAparatoOpcional != null &&
+          c.id.startsWith('outbox-$prefijoAparato-'));
 
   static const Set<String> _rolesDeRecepcion = <String>{'dueno', 'recepcion'};
 

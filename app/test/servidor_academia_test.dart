@@ -24,7 +24,11 @@ class _Servidor extends ClienteRedDoyang {
   String identidad = 'srv-1';
   Map<String, dynamic>? estado;
   List<CambioRemoto> cambios = <CambioRemoto>[];
+  /// Veces que se subió el estado completo.
   int subidas = 0;
+
+  /// Envíos de cualquier tipo (con o sin estado).
+  int envios = 0;
   int entradas = 0;
   int? fallarEnSubida;
   ErrorRedDoyang? rechazarEntrada;
@@ -54,6 +58,7 @@ class _Servidor extends ClienteRedDoyang {
     ConfigBackendDoyang config,
     String token, {
     required int desde,
+    bool recepcion = true,
   }) async {
     final lista = cambios.where((c) => c.secuencia > desde).toList();
     return (
@@ -70,15 +75,53 @@ class _Servidor extends ClienteRedDoyang {
   Future<List<RechazoEnvio>> subirEstado(
     ConfigBackendDoyang config,
     String token,
-    MotorDoyang motor,
-  ) async {
-    subidas++;
-    if (subidas == fallarEnSubida) throw const ErrorRedDoyang('Sin red');
-    estado = jsonDecode(jsonEncode(motor.aEstadoParaServidor()))
-        as Map<String, dynamic>;
+    MotorDoyang motor, {
+    bool conEstado = true,
+  }) async {
+    envios++;
+    if (envios == fallarEnSubida) throw const ErrorRedDoyang('Sin red');
+    if (conEstado) {
+      subidas++;
+      estado = jsonDecode(jsonEncode(motor.aEstadoParaServidor()))
+          as Map<String, dynamic>;
+    }
     motor.marcarOutboxSincronizado();
     return const <RechazoEnvio>[];
   }
+
+  /// Prefijos ya repartidos, como el servidor.
+  final Set<String> prefijos = <String>{};
+  final List<({String sugerido, bool yaLoUsaba})> pedidosPrefijo =
+      <({String sugerido, bool yaLoUsaba})>[];
+
+  @override
+  Future<String> pedirPrefijoAparato(
+    ConfigBackendDoyang config,
+    String token, {
+    required String sugerido,
+    required bool yaLoUsaba,
+  }) async {
+    pedidosPrefijo.add((sugerido: sugerido, yaLoUsaba: yaLoUsaba));
+    final base = sugerido.replaceAll(RegExp(r'\d+$'), '');
+    var p = sugerido;
+    for (var n = 2; prefijos.contains(p); n++) {
+      p = '$base$n';
+    }
+    prefijos.add(p);
+    return p;
+  }
+}
+
+/// Un servidor 1.1.0: no reparte prefijos.
+class _ServidorSinPrefijos extends _Servidor {
+  @override
+  Future<String> pedirPrefijoAparato(
+    ConfigBackendDoyang config,
+    String token, {
+    required String sugerido,
+    required bool yaLoUsaba,
+  }) async =>
+      throw const ErrorRedDoyang('Ruta no encontrada.', estado: 404);
 }
 
 /// El sistema no deja abrir el archivo las primeras [fallas] veces.
@@ -132,6 +175,7 @@ void main() {
   ProviderContainer abrir({
     AlmacenMemoriaDoyang? almacen,
     ConfigBackendDoyang config = _config,
+    String Function(MotorDoyang)? prefijoSugerido,
   }) {
     final c = ProviderContainer(
       overrides: [
@@ -140,6 +184,10 @@ void main() {
         puenteLocalProvider.overrideWithValue(null),
         configBackendDoyangProvider.overrideWithValue(config),
         clienteRedDoyangProvider.overrideWithValue(servidor),
+        // Las pruebas corren como Android: por defecto, como la computadora.
+        prefijoSugeridoProvider.overrideWithValue(
+          prefijoSugerido ?? (m) => m.academia.prefijoCaja,
+        ),
       ],
     );
     addTearDown(c.dispose);
@@ -151,6 +199,125 @@ void main() {
   EstadoAppDoyang estado(ProviderContainer c) => c.read(controladorDoyangProvider);
 
   setUp(() => servidor = _Servidor());
+
+  group('Varios aparatos de recepción', () {
+    CambioRemoto comoCambio(EventoOutbox e, int secuencia) =>
+        CambioRemoto.fromJson(<String, dynamic>{
+          'secuencia': secuencia,
+          'id': e.id,
+          'tipoOperacion': e.tipoOperacion,
+          'entidadId': e.entidadId,
+          'payload': jsonDecode(jsonEncode(e.payload)),
+          'rolOrigen': 'recepcion',
+          'usuarioOrigen': 'recepcion-1',
+          'creadoEnIso': e.creadoEnIso,
+        });
+
+    test(
+      'la computadora de siempre conserva su prefijo y lo pide una sola vez',
+      () async {
+        final local = MotorDoyang.demo()..ligarAServidor('srv-1');
+        local.registrarCobro(
+          tutorId: 'tutor-laura',
+          abonosPorCargoId: <String, int>{'cargo-mens-sofia-2026-11': 10000},
+          metodoPago: MetodoPago.efectivo,
+          emitidoEnIso: '2026-12-15T17:30:00Z',
+        );
+        final caja = local.prefijoAparato;
+        final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(local));
+        await ctrl(c).sincronizarConServidorDoyang();
+        await ctrl(c).sincronizarConServidorDoyang();
+        expect(servidor.pedidosPrefijo, hasLength(1));
+        expect(servidor.pedidosPrefijo.single.sugerido, caja);
+        expect(servidor.pedidosPrefijo.single.yaLoUsaba, isTrue);
+        expect(estado(c).motor.prefijoAparatoOpcional, caja);
+      },
+    );
+
+    test(
+      'una tablet nueva trae los datos y recibe su propio prefijo',
+      () async {
+        servidor
+          ..estado = _conGasto('Gasto real').aEstadoParaServidor()
+          ..prefijos.add('CAJA1');
+        final c = abrir(prefijoSugerido: (_) => 'TAB1');
+        await ctrl(c).sincronizarConServidorDoyang();
+        expect(estado(c).motor.gastos.last.concepto, 'Gasto real');
+        expect(estado(c).motor.prefijoAparato, 'TAB1');
+        expect(servidor.pedidosPrefijo.single.yaLoUsaba, isFalse);
+        final ticket = ctrl(c).state.motor.registrarCobro(
+          tutorId: 'tutor-laura',
+          abonosPorCargoId: <String, int>{'cargo-mens-sofia-2026-11': 10000},
+          metodoPago: MetodoPago.efectivo,
+          emitidoEnIso: '2026-12-15T17:30:00Z',
+        );
+        expect(ticket.folio, startsWith('TAB1-'));
+      },
+    );
+
+    test(
+      'lo cobrado en otra caja llega y, si se pagó de más, se avisa',
+      () async {
+        const cargo = 'cargo-mens-sofia-2026-11';
+        final otra = MotorDoyang.fromJson(
+          jsonDecode(jsonEncode(MotorDoyang.demo().aEstadoParaServidor()))
+              as Map<String, dynamic>,
+        )..asignarPrefijoAparato('TAB1');
+        final saldo = otra.cargos
+            .firstWhere((x) => x.id == cargo)
+            .saldoCentavos;
+        otra.registrarCobro(
+          tutorId: 'tutor-laura',
+          abonosPorCargoId: <String, int>{cargo: saldo},
+          metodoPago: MetodoPago.efectivo,
+          emitidoEnIso: '2026-12-15T17:00:00Z',
+        );
+        servidor.cambios = <CambioRemoto>[
+          for (final (i, e) in otra.colaOutbox.indexed) comoCambio(e, i + 1),
+        ];
+        final local = MotorDoyang.demo()..ligarAServidor('srv-1');
+        local.registrarCobro(
+          tutorId: 'tutor-laura',
+          abonosPorCargoId: <String, int>{cargo: saldo},
+          metodoPago: MetodoPago.efectivo,
+          emitidoEnIso: '2026-12-15T17:30:00Z',
+        );
+        final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(local));
+        await ctrl(c).sincronizarConServidorDoyang(silencioso: true);
+        final motor = estado(c).motor;
+        expect(
+          motor.tickets.where((t) => t.folio.startsWith('TAB1-')),
+          hasLength(1),
+        );
+        expect(estado(c).avisoError, contains('de más'));
+        // El estado que queda en el servidor ya trae los dos cobros.
+        final folios = (servidor.estado!['tickets'] as List).map(
+          (t) => t['folio'],
+        );
+        expect(folios.where((f) => '$f'.startsWith('TAB1-')), hasLength(1));
+      },
+    );
+
+    test(
+      'con un servidor de antes (sin prefijos) sigue sincronizando',
+      () async {
+        final viejo = _ServidorSinPrefijos();
+        servidor = viejo;
+        final local = MotorDoyang.demo()..ligarAServidor('srv-1');
+        local.registrarGasto(
+          concepto: 'Agua',
+          categoria: CategoriaGasto.values.first,
+          montoCentavos: 1000,
+          fechaIso: '2026-12-01',
+        );
+        final c = abrir(almacen: AlmacenMemoriaDoyang()..datos = _json(local));
+        await ctrl(c).sincronizarConServidorDoyang();
+        expect(estado(c).avisoError, isNull);
+        expect(viejo.subidas, 1);
+        expect(estado(c).motor.prefijoAparatoOpcional, isNull);
+      },
+    );
+  });
 
   group('Sincronizar sin perder datos', () {
     test('una computadora recién instalada trae los datos, no los borra', () async {

@@ -212,11 +212,16 @@ class ClienteRedDoyang {
   /// Sube lo pendiente y el estado completo, para que el sinodal y los
   /// celulares vean lo último (alumnos, bloques, números). Regresa lo que el
   /// servidor no aceptó, ya apartado de la cola para que no la atore.
+  ///
+  /// [conEstado] en `false` solo manda lo pendiente: así un aparato de
+  /// recepción primero junta lo de los demás y después sube su estado, y no
+  /// tapa con datos viejos lo que otra caja acaba de mandar.
   Future<List<RechazoEnvio>> subirEstado(
     ConfigBackendDoyang config,
     String token,
-    MotorDoyang motor,
-  ) async {
+    MotorDoyang motor, {
+    bool conEstado = true,
+  }) async {
     final fuera = <RechazoEnvio>[];
     final renombrados = <String>{};
     while (true) {
@@ -233,7 +238,7 @@ class ClienteRedDoyang {
           'academiaId': motor.academia.id,
           'permitirParcial': true,
           'eventos': lote.map((e) => e.toJson()).toList(),
-          if (ultimo) 'snapshot': motor.aEstadoParaServidor(),
+          if (ultimo && conEstado) 'snapshot': motor.aEstadoParaServidor(),
         },
       );
       final rechazados = _rechazos(json);
@@ -278,14 +283,20 @@ class ClienteRedDoyang {
   }
 
   /// Lo que mandaron tablets y celulares desde la última vez.
+  ///
+  /// [recepcion]: también lo de las otras computadoras y tablets de recepción
+  /// (cobros, alumnos, cargos, gastos). Lo propio el motor lo reconoce y no lo
+  /// repite.
   Future<PaqueteCambios> traerCambios(
     ConfigBackendDoyang config,
     String token, {
     required int desde,
+    bool recepcion = true,
   }) async {
     final json = await _pedir(
       'GET',
-      '${_base(config.apiUrl)}/api/v1/sync/cambios?desde=$desde',
+      '${_base(config.apiUrl)}/api/v1/sync/cambios?desde=$desde'
+          '${recepcion ? '&recepcion=1' : ''}',
       token: token,
       debeTraer: 'cambios',
     );
@@ -301,6 +312,31 @@ class ClienteRedDoyang {
       secuenciaActual: (json['secuenciaActual'] as num?)?.toInt(),
       idEnDesde: json['idEnDesde'] as String?,
     );
+  }
+
+  /// Prefijo de este aparato para sus ids y folios. El servidor no lo repite
+  /// en la academia: si [sugerido] ya es de otro, da el siguiente libre.
+  ///
+  /// [yaLoUsaba]: este aparato ya emitió folios con [sugerido] (la computadora
+  /// de siempre); sus propios folios no le impiden quedárselo.
+  Future<String> pedirPrefijoAparato(
+    ConfigBackendDoyang config,
+    String token, {
+    required String sugerido,
+    required bool yaLoUsaba,
+  }) async {
+    final json = await _pedir(
+      'POST',
+      '${_base(config.apiUrl)}/api/v1/aparatos/prefijo',
+      token: token,
+      debeTraer: 'prefijo',
+      cuerpo: <String, dynamic>{'sugerido': sugerido, 'yaLoUsaba': yaLoUsaba},
+    );
+    final prefijo = json['prefijo'];
+    if (prefijo is! String || prefijo.isEmpty) {
+      throw const ErrorRedDoyang('El servidor no regresó el prefijo del aparato.');
+    }
+    return prefijo;
   }
 
   /// Pide el código del sinodal. La computadora arma el QR con la dirección

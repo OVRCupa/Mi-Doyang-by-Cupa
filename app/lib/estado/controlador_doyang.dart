@@ -22,13 +22,25 @@ final clienteRedDoyangProvider = Provider<ClienteRedDoyang>(
   (ref) => const ClienteRedDoyang(),
 );
 
-/// La computadora de recepción sincroniza sola cada 30 segundos: así le llegan
-/// las calificaciones del sinodal sin apretar nada. Celulares y tablets nunca
-/// suben el estado de la academia. Las pruebas lo apagan.
+/// Cada aparato de recepción (la computadora o una tablet que hace de
+/// recepción) sincroniza solo cada 30 segundos: así le llegan las
+/// calificaciones del sinodal y lo que cobró otra caja sin apretar nada. Un
+/// celular de familia o de instructor nunca sube el estado de la academia: fuera
+/// de la computadora, la vuelta solo corre con el rol de dueño o recepción. Las
+/// pruebas lo apagan.
 final sincronizacionAutomaticaProvider = Provider<bool>(
-  (ref) => kIsWeb
-      ? ref.watch(puenteLocalProvider) != null
-      : defaultTargetPlatform == TargetPlatform.windows,
+  (ref) => kIsWeb ? ref.watch(puenteLocalProvider) != null : true,
+);
+
+/// Prefijo que este aparato le pide al servidor la primera vez: la computadora
+/// usa el de la caja de la academia y las tablets cuentan aparte.
+final prefijoSugeridoProvider = Provider<String Function(MotorDoyang)>(
+  (ref) => (motor) {
+    final esTablet = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    return esTablet ? 'TAB1' : motor.academia.prefijoCaja;
+  },
 );
 
 /// Esta computadora y el servidor tienen datos distintos y hay que decidir con
@@ -254,7 +266,15 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (ref.watch(sincronizacionAutomaticaProvider)) {
       final reloj = Timer.periodic(
         const Duration(seconds: 30),
-        (_) => unawaited(sincronizarConServidorDoyang(silencioso: true)),
+        (_) {
+          // La computadora siempre (como antes); un celular o tablet solo
+          // mientras hace de recepción.
+          final siempre =
+              kIsWeb || defaultTargetPlatform == TargetPlatform.windows;
+          if (siempre || _esRecepcion(state.rolActivo)) {
+            unawaited(sincronizarConServidorDoyang(silencioso: true));
+          }
+        },
       );
       ref.onDispose(reloj.cancel);
     }
@@ -999,7 +1019,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       if (!await _mismoServidor(cliente, config, token)) return;
       if (state.faltaElegirDatos) state = state.copyWith(faltaElegirDatos: false);
       final motor = state.motor;
-      rechazos.addAll(await cliente.subirEstado(config, token, motor));
+      await _asegurarPrefijo(cliente, config, token);
+      // Primero lo pendiente, luego lo de los demás y al final el estado ya junto.
+      rechazos.addAll(
+        await cliente.subirEstado(config, token, motor, conEstado: false),
+      );
       for (var vuelta = 0; vuelta < 100; vuelta++) {
         final paquete = await cliente.traerCambios(
           config,
@@ -1013,12 +1037,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           omitidos: <CambioOmitido>[...resultado.omitidos, ...r.omitidos],
           firmas: <ResultadoFirmaBloque>[...resultado.firmas, ...r.firmas],
           ultimaSecuencia: r.ultimaSecuencia,
+          avisos: <String>[...resultado.avisos, ...r.avisos],
         );
         if (!paquete.hayMas) break;
       }
-      if (resultado.resumen != null) {
-        rechazos.addAll(await cliente.subirEstado(config, token, motor));
-      }
+      rechazos.addAll(await cliente.subirEstado(config, token, motor));
     } on ErrorRedDoyang catch (e) {
       // Lo que ya se aplicó se avisa abajo aunque lo último haya fallado.
       if (e.estado == 401) _automaticaEnPausa = config;
@@ -1056,6 +1079,39 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       await _guardarEnDisco();
       // Para que la pantalla deje de decir que falta subir lo que ya subió.
       if (ref.mounted && pendientes > 0) state = state.copyWith();
+    }
+  }
+
+  static bool _esRecepcion(RolUsuario rol) =>
+      rol == RolUsuario.dueno || rol == RolUsuario.recepcion;
+
+  /// La primera vez que este aparato se junta con el servidor pide su propio
+  /// prefijo, para que sus folios nunca choquen con los de otra caja. Un
+  /// servidor de antes (sin prefijos) se deja como estaba.
+  Future<void> _asegurarPrefijo(
+    ClienteRedDoyang cliente,
+    ConfigBackendDoyang config,
+    String token,
+  ) async {
+    final motor = state.motor;
+    if (motor.prefijoAparatoOpcional != null) return;
+    final sugerido = ref.read(prefijoSugeridoProvider)(motor).trim().toUpperCase();
+    // Con la cola de envíos se sabe si este aparato ya emitió con ese prefijo:
+    // los datos traídos del servidor llegan con la cola vacía.
+    final yaLoUsaba = motor.colaOutbox.any(
+      (e) => e.id.startsWith('outbox-$sugerido-'),
+    );
+    try {
+      final prefijo = await cliente.pedirPrefijoAparato(
+        config,
+        token,
+        sugerido: sugerido,
+        yaLoUsaba: yaLoUsaba,
+      );
+      if (!identical(state.motor, motor)) return;
+      motor.asignarPrefijoAparato(prefijo);
+    } on ErrorRedDoyang catch (e) {
+      if (e.estado != 404) rethrow;
     }
   }
 
