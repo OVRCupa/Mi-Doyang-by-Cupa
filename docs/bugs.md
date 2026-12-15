@@ -729,4 +729,9 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-077 · [RESUELTO] · [Severidad: Crítica] · Confirmar "Aprobar sin calificar" borraba las notas del sinodal
 - Qué pasaba: si las notas llegaban de la tablet con la pregunta abierta, al confirmar se borraban y el alumno subía de cinta. Lo encontraron las revisiones antes de publicar.
 - Prueba que lo demuestra: `app/test/widget_test.dart`
+---
+
+### BUG-078 · [RESUELTO] · [Severidad: Alta] · La pantalla se recorría al calificar después de firmar un bloque
+- Qué pasaba: el aviso "Bloque 1 firmado" empujaba las tarjetas y desaparecía con la primera nota del bloque 2. Todo subía un renglón y el siguiente toque podía poner otra calificación. El aviso de cambio de fila también movía los botones.
+- Prueba que lo demuestra: `app/test/sinodal_test.dart` y `app/test/calificar_por_fila_test.dart`
 
