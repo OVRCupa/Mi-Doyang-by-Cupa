@@ -422,7 +422,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         : estado.motor.cargosPendientesTutor(tutor.id);
     final totalPendienteCentavos =
         cargosPendientes.fold<int>(0, (s, c) => s + c.saldoCentavos);
-    final corte = estado.motor.calcularCorteCaja();
+    final corte = estado.motor.calcularCorteCaja(fechaDiaIso: hoyIso());
     final ticketActual = estado.ticketActual;
 
     final panelCobro = Column(

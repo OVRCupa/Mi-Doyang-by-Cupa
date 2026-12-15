@@ -22,6 +22,9 @@ const _config = ConfigBackendDoyang(
 /// Servidor sin red: guarda un estado y entrega cambios de tablets.
 class _Servidor extends ClienteRedDoyang {
   String identidad = 'srv-1';
+
+  /// Como un servidor de antes: no dice cuándo se quitaron los de ejemplo.
+  bool sinComienzo = false;
   Map<String, dynamic>? estado;
   List<CambioRemoto> cambios = <CambioRemoto>[];
   /// Veces que se subió el estado completo.
@@ -65,7 +68,7 @@ class _Servidor extends ClienteRedDoyang {
       cambios: lista,
       ultimaSecuencia: lista.isEmpty ? desde : lista.last.secuencia,
       hayMas: false,
-      identidadServidor: estado?['empezadoEnIsoOpcional'] == null
+      identidadServidor: sinComienzo || estado?['empezadoEnIsoOpcional'] == null
           ? identidad
           : '$identidad#${estado!['empezadoEnIsoOpcional']}',
       secuenciaActual: cambios.isEmpty ? 0 : cambios.last.secuencia,
@@ -366,6 +369,51 @@ void main() {
       await ctrl(tablet).sincronizarConServidorDoyang(silencioso: true);
       expect(estado(tablet).choqueDeDatos, isNotNull);
       expect(servidor.subidas, subidas);
+    });
+
+    CambioRemoto alta(Alumno a, int n) => CambioRemoto(
+          secuencia: n,
+          id: 'outbox-TAB1-9$n',
+          tipoOperacion: 'REGISTRAR_ALUMNO',
+          entidadId: a.id,
+          payload: a.toJson(),
+          rolOrigen: 'dueno',
+          usuarioOrigen: 'x',
+          creadoEnIso: '2026-12-15T10:00:00Z',
+        );
+
+    test('un servidor sin actualizar no hace perder lo que llega después', () async {
+      servidor.sinComienzo = true;
+      final pc = abrir();
+      ctrl(pc).generarMensualidadesFamiliaSeleccionada(periodo: '2026-12');
+      await ctrl(pc).sincronizarConServidorDoyang();
+      final alumno = estado(pc).motor.alumnos.first;
+      servidor.cambios = <CambioRemoto>[alta(alumno, 1)];
+      await ctrl(pc).empezarSinDatosDeEjemplo('Real');
+      await ctrl(pc).sincronizarConServidorDoyang();
+      expect(estado(pc).motor.alumnos, isEmpty);
+      servidor.cambios = <CambioRemoto>[...servidor.cambios, alta(alumno, 2)];
+      await ctrl(pc).sincronizarConServidorDoyang();
+      expect(estado(pc).motor.alumnos, hasLength(1));
+    });
+
+    test('generar el QR justo después de empezar no regresa lo de ejemplo', () async {
+      final pc = abrir();
+      ctrl(pc).generarMensualidadesFamiliaSeleccionada(periodo: '2026-12');
+      await ctrl(pc).sincronizarConServidorDoyang();
+      servidor.cambios = <CambioRemoto>[alta(estado(pc).motor.alumnos.first, 1)];
+      await ctrl(pc).empezarSinDatosDeEjemplo('Real');
+      final examen = ctrl(pc)
+          .crearExamen(titulo: 'Examen', fechaIso: hoyIso(), sinodal: 'Park')
+          .id!;
+      try {
+        await ctrl(pc).generarQrSinodal(convocatoriaId: examen, nombreSinodal: 'Park');
+      } on Object {
+        // El servidor de mentira no da QR; importa lo que subió antes.
+      }
+      expect(servidor.estado!['alumnos'], isEmpty);
+      await ctrl(pc).sincronizarConServidorDoyang();
+      expect(estado(pc).motor.alumnos, isEmpty);
     });
 
     test('si falla el disco no dice que quedó listo', () async {

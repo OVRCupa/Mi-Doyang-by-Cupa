@@ -354,7 +354,6 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
         cargando: false,
         abierto: true,
         examen: examen,
-        aviso: 'Listo, ${sesion.nombre}. Ya puedes calificar.',
       );
       _accesoVencido = _faltaRefrescar = false;
       _guardar();

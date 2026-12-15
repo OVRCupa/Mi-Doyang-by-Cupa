@@ -685,3 +685,20 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ### BUG-069 · [ABIERTO] · [Severidad: Baja] · El servidor ignora sin avisar un ticket con folio repetido
 - Qué pasa: si llegaran dos tickets con el mismo folio, solo guarda el primero. La app ya no repite folios (BUG-060), así que hoy no se alcanza.
+
+---
+
+### BUG-070 · [RESUELTO] · [Severidad: Alta] · "Corte de caja del día" sumaba todos los días
+- Qué pasaba: la pantalla pedía el corte sin fecha, así que mostraba todo lo cobrado desde el principio.
+- Prueba que lo demuestra: `app/test/cazador_jueves_test.dart`
+
+---
+
+### BUG-071 · [RESUELTO] · [Severidad: Crítica] · Con un servidor sin actualizar se perdían calificaciones
+- Qué pasaba: tras quitar el ejemplo, la computadora seguía saltando los cambios que llegaban. Lo encontró la revisión antes de publicar.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart`
+
+---
+
+### BUG-072 · [RESUELTO] · [Severidad: Baja] · La pantalla del sinodal se recorría con la primera calificación
+- Qué pasaba: al calificar desaparecía el aviso de bienvenida y todo subía, justo cuando el sinodal iba a tocar el siguiente número.

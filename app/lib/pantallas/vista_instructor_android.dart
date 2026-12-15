@@ -287,13 +287,12 @@ class _VistaInstructorAndroidState
     }
 
     final vigente = estado.motor.examenVigente(hoyIso())!;
-    final elegido =
-        convocatorias.where((c) => c.id == _examenElegidoId).firstOrNull;
-    final convocatoria = elegido ?? vigente;
     // Solo se ofrece elegir si hay más de un examen ese mismo día.
-    final delMismoDia = convocatorias
-        .where((c) => c.fechaIso == convocatoria.fechaIso)
-        .toList();
+    final delMismoDia =
+        convocatorias.where((c) => c.fechaIso == vigente.fechaIso).toList();
+    final elegido =
+        delMismoDia.where((c) => c.id == _examenElegidoId).firstOrNull;
+    final convocatoria = elegido ?? vigente;
     final inscripciones = estado.motor.inscripcionesExamen
         .where(
           (i) =>

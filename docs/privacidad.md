@@ -249,10 +249,20 @@ En cumplimiento de la LFPDPPP 2025, si ocurre una vulneración de seguridad (pé
 
 ---
 
+### Pendiente antes de usar alumnos reales
+
+- El aviso de la academia debe decir quién es el responsable, su domicilio y contacto
+  ARCO, que los datos se guardan en la computadora de recepción y que el sinodal ve
+  nombre, cinta y calificaciones. Se entrega **antes** de capturar.
+- Falta agregar al inventario: grupo y horario, motivo de la excepción al inscribir y
+  notas del sinodal.
+- Verificar con un abogado que los artículos citados sean los de la ley de 2025.
+- El parentesco siempre se guarda como "Tutor legal", y la baja ARCO no pide confirmar.
+
 ## 10. Checklist antes de publicar (Paso 7 de `privacidad-mx`)
 
 - [x] **Inventario de datos completo y sin datos innecesarios** (documentado en la Sección 3; excluidos CURP, tarjetas/CVV y biométricos).
-- [x] **Aviso integral publicado y simplificado en el registro** (redactados en `legal/aviso-privacidad-integral.md` y `legal/aviso-privacidad-simplificado.md`; pendiente alojar en URL pública antes de C4).
+- [ ] **Aviso integral publicado y simplificado en el registro** (redactados, sin publicar en `legal/aviso-privacidad-integral.md` y `legal/aviso-privacidad-simplificado.md`; pendiente alojar en URL pública antes de C4).
 - [x] **Consentimientos separados:** sensibles de salud (expreso y por escrito, casilla desmarcada), financieros (no se guardan tarjetas; solo folios contables), menores (declaración de patria potestad/tutor con trazabilidad), fotos y marketing (opcionales, casillas desmarcadas por defecto).
 - [ ] **Exportar (JSON/PDF) y eliminar/bloquear datos de una persona funciona en código** (diseñado como requisito obligatorio en Sección 6.3; debe verificarse en pruebas de integración antes de C3/C4).
 - [ ] **Medio ARCO activo y responsable designado** (plantilla lista; falta definir el correo oficial definitivo de CUPA y los datos de cada Academia al configurar su cuenta).

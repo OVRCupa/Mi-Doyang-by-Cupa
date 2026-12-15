@@ -736,7 +736,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         // no es retirarlo.
         tutor = base.copyWith(
           consentimiento: base.consentimiento.copyWith(
-            declaracionPatriaPotestad: declaracionPatriaPotestad,
+            declaracionPatriaPotestad: declaracionPatriaPotestad ||
+                base.consentimiento.declaracionPatriaPotestad,
             aceptoAvisoIntegral: aceptoAvisoIntegral,
             consentimientoSaludExpreso: consentimientoSaludExpreso ||
                 base.consentimiento.consentimientoSaludExpreso,
@@ -1065,11 +1066,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           desde: motor.ultimaSecuenciaCambiosRemotos,
         );
         if (paquete.cambios.isEmpty) break;
-        if (_servidorConLoDeEjemplo) {
-          motor.saltarCambiosRemotos(paquete.cambios);
-          if (!paquete.hayMas) break;
-          continue;
-        }
         final r = motor.aplicarCambiosRemotos(paquete.cambios);
         resultado = ResultadoCambiosRemotos(
           aplicados: resultado.aplicados + r.aplicados,
@@ -1176,7 +1172,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String token,
   ) async {
     final motor = state.motor;
-    _servidorConLoDeEjemplo = false;
     final paquete = await cliente.traerCambios(
       config,
       token,
@@ -1190,8 +1185,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             _comienzoDe(identidad) == motor.empezadoEnIsoOpcional);
     if (identidad.isNotEmpty && esElMismo) {
       motor.identidadServidorOpcional = identidad;
-      _servidorConLoDeEjemplo =
-          motor.empezadoEnIsoOpcional != null && _comienzoDe(identidad) == null;
       final actual = paquete.secuenciaActual;
       final local = motor.ultimaSecuenciaCambiosRemotos;
       final ultimoId = motor.ultimoCambioRemotoIdOpcional;
@@ -1206,6 +1199,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         );
       } else {
         motor.ultimoCambioRemotoIdOpcional ??= paquete.idEnDesde;
+      }
+      if (_comienzoDe(identidad) == null) {
+        await _saltarLoDeEjemplo(cliente, config, token);
       }
       return true;
     }
@@ -1242,9 +1238,32 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     return false;
   }
 
-  /// Aquí ya se quitaron los datos de ejemplo y el servidor todavía los tiene:
-  /// lo que traiga de otros aparatos es de antes y no se aplica.
-  bool _servidorConLoDeEjemplo = false;
+  /// Si aquí ya se quitaron los datos de ejemplo y el servidor todavía los
+  /// tiene, los cambios que guarda son de antes: se dan por vistos sin aplicar.
+  /// Se mira el estado y no la identidad, porque un servidor sin actualizar
+  /// nunca la cambia y se perderían calificaciones.
+  Future<void> _saltarLoDeEjemplo(
+    ClienteRedDoyang cliente,
+    ConfigBackendDoyang config,
+    String token,
+  ) async {
+    final motor = state.motor;
+    if (motor.empezadoEnIsoOpcional == null) return;
+    final remoto = await cliente.traerEstado(config, token, motor.academia.id);
+    if (remoto == null ||
+        remoto['empezadoEnIsoOpcional'] == motor.empezadoEnIsoOpcional) {
+      return;
+    }
+    for (var hayMas = true; hayMas;) {
+      final paquete = await cliente.traerCambios(
+        config,
+        token,
+        desde: motor.ultimaSecuenciaCambiosRemotos,
+      );
+      motor.saltarCambiosRemotos(paquete.cambios);
+      hayMas = paquete.hayMas && paquete.cambios.isNotEmpty;
+    }
+  }
 
   static String _baseDe(String identidad) => identidad.split('#').first;
 

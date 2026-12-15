@@ -51,6 +51,8 @@ seguir. No se juntan: los que no se elijan quedan en una copia.
 
 ## El día del examen
 
+Paso a paso para quien opera: `guia-examen-tablet.md`.
+
 1. En la computadora, **Exámenes y Cintas**: crear el examen con **Nuevo examen**
    (o revisar su fecha), inscribir a los alumnos, acomodar a los
    alumnos en sus bloques y, al imprimir las pegatinas, **Fijar números**. Luego

@@ -1,0 +1,43 @@
+# Guía para hacer un examen con la tablet
+
+## Un día antes: ensayo con el mismo equipo
+
+1. Instala Mi Doyang en la computadora y el APK en la tablet.
+2. Conecta las dos al **mismo Wi-Fi**, uno propio y con contraseña. No hace falta internet.
+3. Revisa que las dos tengan bien la fecha y la hora.
+4. En la computadora: **Ajustes → Empezar con mi academia**. Quita los alumnos de
+   ejemplo y guarda una copia antes.
+5. Haz un examen de prueba con fecha de hoy y un alumno inventado, de principio a fin.
+
+**Con alumnos reales:** antes de capturar a alguien, entrega el aviso de privacidad de
+tu academia al padre o tutor. No escribas datos de salud.
+
+## Preparar el examen (computadora)
+
+1. **Alumnos**: da de alta a cada alumno. Las fechas van así: `15/08/2016`.
+2. **Exámenes y Cintas → Nuevo examen**: nombre, fecha y sinodal.
+3. **Inscribir a examen** a cada alumno. Si le falta un requisito, solo el dueño
+   puede autorizarlo y debe escribir el motivo.
+4. **Cobrar examen**. Quien no haya pagado no sube de cinta, aunque apruebe.
+5. Crea los bloques, acomoda a los alumnos y fija los números.
+
+## El día del examen
+
+1. Abre Mi Doyang en la computadora y **déjala abierta**. Evita que se suspenda.
+2. **QR del sinodal** → escribe su nombre → **Generar QR**. Si la app pregunta, permite
+   tablets en este Wi-Fi. Si Windows pregunta, acepta solo **redes privadas**.
+3. En la tablet: **Sinodal** y apunta al QR. No uses "Conectar servidor".
+4. Elige el bloque, califica y toca **Firmar bloque**.
+5. En menos de un minuto, la computadora muestra quién subió de cinta.
+6. Al terminar: **Terminar en esta tablet**.
+
+## Si algo falla
+
+| Qué pasa | Qué hacer |
+|---|---|
+| La cámara no lee el QR | Escribe en la tablet el enlace que aparece debajo del QR |
+| La tablet no encuentra la computadora | Revisa que estén en el mismo Wi-Fi, que no sea el de invitados y que Windows haya permitido redes privadas |
+| Se va el Wi-Fi | Sigue calificando: se guarda en la tablet y se manda al volver |
+| Aprobó y no subió de cinta | Revisa que el examen esté pagado |
+| El QR no sirve | Genera otro: cada uno vale para una tablet y solo el día del examen |
+| Nada funciona | Califica en papel y captura después en la computadora |

@@ -467,6 +467,17 @@ void main() {
     expect(find.textContaining('REGISTRO CANCELADO'), findsNothing);
   });
 
+  testWidgets('el corte del día solo suma lo de hoy', (t) async {
+    final c = abrir();
+    await ctrl(c).cargado;
+    ctrl(c).cambiarSeccionRecepcion(0);
+    final motor = estado(c).motor;
+    // El ejemplo trae un cobro de noviembre, que no es de hoy.
+    expect(motor.calcularCorteCaja().totalCobradoCentavos, greaterThan(0));
+    await montar(t, c);
+    expect(find.text('0 / 0'), findsOneWidget);
+  });
+
   test('reabrir a medias conserva examen, bloques, inscripcion y numero', () async {
     final c = abrir();
     await ctrl(c).cargado;
