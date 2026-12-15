@@ -1,6 +1,10 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Servidor central, Fase 2a (varios aparatos de recepción):**
+  - Cada aparato (computadora o tablet de recepción) tiene su propio prefijo para ids y folios (`asignarPrefijoAparato`), así dos cajas sin internet nunca repiten folio. Sin prefijo propio se usa el de la caja de la academia, como antes. El prefijo no viaja al servidor.
+  - El núcleo aplica lo que llega de otro aparato de recepción: tutores, alumnos, cargos, tickets, cancelaciones de ticket, gastos y asistencias. Lo pagado de cada cargo se vuelve a sumar de los tickets vigentes, así un abono nunca se pierde; si dos cajas cobraron lo mismo, se guardan los dos tickets y se avisa del pago de más. En datos de alumnos y tutores gana el último cambio, salvo que este aparato tenga uno más nuevo sin subir.
+  - El servidor guarda en su registro también lo que manda recepción y lo entrega con `GET /sync/cambios?recepcion=1`. Sin ese parámetro responde igual que antes, para no afectar a la app 1.1.0.
 - **Servidor central en la nube, Fase 1:**
   - El servidor ya funciona con Postgres de verdad: se agregó el paquete `pg`, que faltaba, y las pruebas del backend pasan en los dos motores: 46 en SQLite y 47 en Postgres (la de migraciones solo corre con `MI_DOYANG_TEST_DATABASE_URL`).
   - Al arrancar con Postgres aplica solo las migraciones que falten; también con `npm run migrar`.
