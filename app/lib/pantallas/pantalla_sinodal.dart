@@ -163,6 +163,10 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
             TextField(
               key: const Key('sinodal-enlace'),
               controller: _enlace,
+              // El autocorrector cambia letras del enlace y deja de servir.
+              autocorrect: false,
+              enableSuggestions: false,
+              keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 hintText: 'midoyang://entrar?servidor=...',
               ),

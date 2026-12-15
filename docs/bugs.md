@@ -608,3 +608,9 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-056 · [RESUELTO] · [Severidad: Media] · Recepción podía autorizar excepciones de examen como si fuera el dueño
 - Qué pasaba: la app no decía qué rol lo pedía.
 - Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-057 · [RESUELTO] · [Severidad: Media] · Escribir el enlace del QR en la tablet no servía
+- Qué pasaba: el autocorrector de Android cambiaba letras del enlace y la app decía que el código no era de Mi Doyang.
+- Cómo se comprobó: a mano, en un emulador Android.
