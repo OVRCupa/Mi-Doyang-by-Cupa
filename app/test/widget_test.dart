@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/almacen_doyang.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/main.dart';
+import 'package:mi_doyang_app/pantallas/pantalla_sinodal.dart';
 import 'package:mi_doyang_app/theme/belt_widget.dart';
 import 'package:mi_doyang_app/theme/logo_mi_doyang.dart';
 import 'package:mi_doyang_app/theme/ticket_termico_widget.dart';
@@ -389,6 +390,114 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Asistencias: 0 de'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Android: Tatami abre Modo Sinodal directo y Portal Padres permite registrar nuevo ingreso desde pestaña Inscripción (360x800 @ 130%)',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(_crearAppPrueba(escalaTexto: 1.3));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MiDoyangApp)),
+      );
+      final alumnosIniciales =
+          container.read(controladorDoyangProvider).motor.alumnosActivos.length;
+
+      // 1. En Portal Padres, abrir 5.ª pestaña Inscripción y registrar un nuevo ingreso
+      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('nav-padre-inscripcion')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+        find.byKey(const Key('input-inscripcion-nombre')),
+        'Renata',
+      );
+      await tester.enterText(
+        find.byKey(const Key('input-inscripcion-apellidos')),
+        'Hernández López',
+      );
+      await tester.enterText(
+        find.byKey(const Key('input-inscripcion-nacimiento')),
+        '20/05/2019',
+      );
+
+      final btnRegistrar =
+          find.byKey(const Key('btn-registrar-nuevo-ingreso-padre'));
+      await tester.fling(
+        find.byKey(const Key('scroll-contenido-padre')),
+        const Offset(0, -600),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('fin-inscripcion-padre')));
+      await tester.pumpAndSettle();
+      await tester.tap(btnRegistrar);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        container.read(controladorDoyangProvider).motor.alumnosActivos.length,
+        equals(alumnosIniciales + 1),
+      );
+
+      // 2. En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
+      await tester.tap(find.byKey(const Key('selector-vista-instructor')));
+      await tester.pumpAndSettle();
+      final btnSinodal = find.byKey(const Key('btn-abrir-sinodal-tatami'));
+      await tester.ensureVisible(btnSinodal);
+      await tester.tap(btnSinodal);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PantallaSinodal), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Integrantes y Familias permite importar alumnos de forma masiva desde formato Excel CSV',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(_crearAppPrueba());
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MiDoyangApp)),
+      );
+      final alumnosIniciales =
+          container.read(controladorDoyangProvider).motor.alumnosActivos.length;
+
+      await tester.tap(find.byKey(const Key('nav-recepcion-1')));
+      await tester.pumpAndSettle();
+
+      final btnImportar = find.byKey(const Key('btn-importar-excel-alumnos'));
+      await tester.ensureVisible(btnImportar);
+      await tester.tap(btnImportar);
+      await tester.pumpAndSettle();
+
+      const csv =
+          'nombre_alumno,apellidos_alumno,fecha_nacimiento,rama,grado,grupo_horario,nombre_tutor,telefono_whatsapp,correo_tutor,parentesco,patria_potestad,aviso_privacidad,tipo_sangre,alergias,consentimiento_salud\n'
+          'Diego,Vega Solís,12/04/2016,varonil,10.º Kup,Infantil,Ana Solís,5544332211,ana@ejemplo.com,Madre,SI,SI,,,NO\n'
+          'Lucía,Vega Solís,18/09/2018,femenil,10.º Kup,Infantil,Ana Solís,5544332211,ana@ejemplo.com,Madre,SI,SI,,,NO\n';
+
+      await tester.enterText(
+        find.byKey(const Key('input-importar-excel-csv')),
+        csv,
+      );
+      await tester.tap(find.byKey(const Key('btn-confirmar-importar-excel')));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        container.read(controladorDoyangProvider).motor.alumnosActivos.length,
+        equals(alumnosIniciales + 2),
+      );
     },
   );
 }

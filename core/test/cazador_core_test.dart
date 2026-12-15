@@ -1565,5 +1565,31 @@ void main() {
         expect(restaurado.ingresosEstimadosNetosCentavos, equals(146000));
       },
     );
+
+    test(
+      'Importador Excel CSV · genera plantilla UTF-8 BOM, agrupa hermanos, soporta punto y coma y reporta errores por fila sin abortar válidas',
+      () {
+        final motor = MotorDoyang.demo();
+        final plantilla = generarPlantillaExcelCsvAlumnos();
+        expect(plantilla.startsWith('\uFEFF'), isTrue);
+
+        final resPlantilla = importarAlumnosDesdeCsv(motor, plantilla);
+        expect(resPlantilla.alumnosRegistrados, equals(2));
+        expect(resPlantilla.familiasCreadas, equals(1));
+        expect(resPlantilla.tuvoErrores, isFalse);
+
+        // Formato Excel en español con ';' y una fila inválida (menor sin patria_potestad=SI)
+        const csvPuntoYComa =
+            'nombre_alumno;apellidos_alumno;fecha_nacimiento;rama;grado;grupo_horario;nombre_tutor;telefono_whatsapp;correo_tutor;parentesco;patria_potestad;aviso_privacidad;tipo_sangre;alergias;consentimiento_salud\n'
+            'Camila;Ríos Luna;2017-05-12;femenil;9.º Kup;Infantil;Pedro Ríos;5599887766;pedro@ejemplo.com;Padre;NO;SI;;;NO\n'
+            'Mateo;Ríos Luna;2015-09-20;varonil;8.º Kup;Cadetes;Pedro Ríos;5599887766;pedro@ejemplo.com;Padre;SI;SI;A+;;SI\n';
+
+        final resMixto = importarAlumnosDesdeCsv(motor, csvPuntoYComa);
+        expect(resMixto.alumnosRegistrados, equals(1));
+        expect(resMixto.familiasCreadas, equals(1));
+        expect(resMixto.errores.length, equals(1));
+        expect(resMixto.errores.first.numeroFila, equals(2));
+      },
+    );
   });
 }

@@ -195,6 +195,18 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             alTocar: () =>
                                 ctrl.cambiarRolActivo(RolUsuario.instructor),
                           ),
+                          if (modoDemostracion ||
+                              estado.rolActivo == RolUsuario.instructor)
+                            _ChipSelectorVista(
+                              llave: const Key('selector-vista-sinodal'),
+                              etiqueta: 'Sinodal',
+                              icono: Icons.qr_code_scanner_rounded,
+                              activo: false,
+                              colorActivo: primario,
+                              alTocar: () => ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .abrir(),
+                            ),
                         ],
                       );
 
@@ -261,6 +273,25 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             colorActivo: primario,
                             alTocar: () => ctrl.abrirRecepcionSeccion(5),
                           ),
+                          if (esEscritorio && !conectada && mostrarChipsAdministrativos)
+                            _ChipSelectorVista(
+                              llave: const Key('btn-abrir-login-servidor'),
+                              etiqueta: 'Iniciar sesión',
+                              icono: Icons.login_rounded,
+                              activo: false,
+                              colorActivo: primario,
+                              alTocar: () => mostrarDialogoConexion(context),
+                            ),
+                          if (esEscritorio && conectada && mostrarChipsAdministrativos)
+                            _ChipSelectorVista(
+                              llave: const Key('btn-enlazar-dispositivo-qr'),
+                              etiqueta: 'Enlazar QR',
+                              icono: Icons.qr_code_2_rounded,
+                              activo: false,
+                              colorActivo: primario,
+                              alTocar: () =>
+                                  mostrarDialogoEnlazarDispositivo(context),
+                            ),
                           if (!modoDemostracion)
                             _ChipSelectorVista(
                               llave: const Key('selector-cerrar-sesion'),

@@ -27,6 +27,37 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
   bool _responsivaTorneoAceptada = true;
   ModalidadTorneo _modalidadTorneo = ModalidadTorneo.kyorugi;
 
+  // Estado de la pestaña Inscripción (Nuevo ingreso)
+  bool _usarFamiliaActual = true;
+  final _regTutorCtrl = TextEditingController();
+  final _regWhatsappCtrl = TextEditingController();
+  final _regCorreoCtrl = TextEditingController();
+  final _regNombreAlumnoCtrl = TextEditingController();
+  final _regApellidosAlumnoCtrl = TextEditingController();
+  final _regNacimientoCtrl = TextEditingController();
+  final _regGrupoCtrl = TextEditingController(text: 'Infantil Principiantes');
+  final _regSangreCtrl = TextEditingController();
+  final _regAlergiasCtrl = TextEditingController();
+  SexoRama _regRama = SexoRama.varonil;
+  String? _regGradoId;
+  bool _regPatriaPotestad = true;
+  bool _regAvisoPrivacidad = true;
+  bool _regConsentimientoSalud = false;
+
+  @override
+  void dispose() {
+    _regTutorCtrl.dispose();
+    _regWhatsappCtrl.dispose();
+    _regCorreoCtrl.dispose();
+    _regNombreAlumnoCtrl.dispose();
+    _regApellidosAlumnoCtrl.dispose();
+    _regNacimientoCtrl.dispose();
+    _regGrupoCtrl.dispose();
+    _regSangreCtrl.dispose();
+    _regAlergiasCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final estado = ref.watch(controladorDoyangProvider);
@@ -125,6 +156,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
         // Cuerpo desplazable de la pestaña activa
         Expanded(
           child: SingleChildScrollView(
+            key: const Key('scroll-contenido-padre'),
             padding: const EdgeInsets.all(12),
             child: _construirContenidoPestana(estado, ctrl, tutor, hijo),
           ),
@@ -173,6 +205,14 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                 activo: estado.pestanaPadreIndex == 3,
                 alTocar: () => ctrl.cambiarPestanaPadre(3),
               ),
+              _BotonDestinoInferior(
+                llave: const Key('nav-padre-inscripcion'),
+                etiqueta: 'Inscripción',
+                iconoInactivo: Icons.person_add_alt_outlined,
+                iconoActivo: Icons.person_add_alt_rounded,
+                activo: estado.pestanaPadreIndex == 4,
+                alTocar: () => ctrl.cambiarPestanaPadre(4),
+              ),
             ],
           ),
         ),
@@ -195,6 +235,8 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
         return _construirPestanaGradosYEventos(estado, ctrl, hijo);
       case 3:
         return _construirPestanaTiendaEquipo(estado, ctrl, hijo);
+      case 4:
+        return _construirPestanaInscripcion(estado, ctrl, tutor);
       default:
         return _construirPestanaInicioHijo(estado, ctrl, tutor, hijo);
     }
@@ -934,6 +976,250 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  // ── PESTAÑA 4: INSCRIPCIÓN / NUEVO INGRESO DE ALUMNO ────────────────────
+
+  Widget _construirPestanaInscripcion(
+    EstadoAppDoyang estado,
+    ControladorDoyang ctrl,
+    TutorFamilia tutor,
+  ) {
+    final grados = estado.motor.grados;
+    final gradoSeleccionado = grados.any((g) => g.id == _regGradoId)
+        ? _regGradoId!
+        : (grados.isNotEmpty ? grados.first.id : 'grado-10-kup');
+    final tieneTutorActual = tutor.id.isNotEmpty && !tutor.bloqueadoArco;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+          _ContenedorSeccionMovil(
+            titulo: 'Inscripción · Nuevo ingreso',
+            subtitulo:
+                'Registra los datos del alumno y del padre o tutor para darlo de alta en ${estado.motor.academia.nombre}.',
+            hijo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (tieneTutorActual) ...<Widget>[
+                  SwitchListTile.adaptive(
+                    key: const Key('switch-inscripcion-familia-actual'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Agregar a mi familia actual (${tutor.nombreCompleto})',
+                      style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'Desactívalo si deseas registrar una familia distinta.',
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                    value: _usarFamiliaActual,
+                    onChanged: (v) => setState(() => _usarFamiliaActual = v),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (!tieneTutorActual || !_usarFamiliaActual) ...<Widget>[
+                  TextField(
+                    key: const Key('input-inscripcion-tutor'),
+                    controller: _regTutorCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nombre completo del padre o tutor',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('input-inscripcion-whatsapp'),
+                    controller: _regWhatsappCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Teléfono WhatsApp (10 dígitos)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('input-inscripcion-correo'),
+                    controller: _regCorreoCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Correo electrónico (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                TextField(
+                  key: const Key('input-inscripcion-nombre'),
+                  controller: _regNombreAlumnoCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nombre(s) del alumno',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('input-inscripcion-apellidos'),
+                  controller: _regApellidosAlumnoCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Apellidos del alumno',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('input-inscripcion-nacimiento'),
+                  controller: _regNacimientoCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Fecha de nacimiento (DD/MM/AAAA)',
+                    hintText: '15/08/2016',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<SexoRama>(
+                  initialValue: _regRama,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Rama'),
+                  items: const <DropdownMenuItem<SexoRama>>[
+                    DropdownMenuItem<SexoRama>(
+                      value: SexoRama.varonil,
+                      child: Text('Varonil'),
+                    ),
+                    DropdownMenuItem<SexoRama>(
+                      value: SexoRama.femenil,
+                      child: Text('Femenil'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _regRama = v);
+                  },
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: gradoSeleccionado,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cinta / Grado inicial',
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    for (final g in grados)
+                      DropdownMenuItem<String>(
+                        value: g.id,
+                        child: Text(
+                          '${g.codigo} · ${g.nombre}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _regGradoId = v),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('input-inscripcion-grupo'),
+                  controller: _regGrupoCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Grupo / Horario preferido',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _regPatriaPotestad,
+                  onChanged: (v) =>
+                      setState(() => _regPatriaPotestad = v ?? false),
+                  title: Text(
+                    '[Obligatorio menores] Declaro ejercer la patria potestad o tutela legal del alumno.',
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _regAvisoPrivacidad,
+                  onChanged: (v) =>
+                      setState(() => _regAvisoPrivacidad = v ?? false),
+                  title: Text(
+                    '[Obligatorio] Acepto el Aviso de Privacidad Integral (LFPDPPP 2025).',
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _regConsentimientoSalud,
+                  onChanged: (v) =>
+                      setState(() => _regConsentimientoSalud = v ?? false),
+                  title: Text(
+                    '[Opcional] Autorizo guardar tipo de sangre y alergias para emergencias en tatami.',
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                ),
+                if (_regConsentimientoSalud) ...<Widget>[
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const Key('input-inscripcion-sangre'),
+                    controller: _regSangreCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tipo de sangre (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('input-inscripcion-alergias'),
+                    controller: _regAlergiasCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Alergias o cuidados médicos (opcional)',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  key: const Key('btn-registrar-nuevo-ingreso-padre'),
+                  onPressed: () {
+                    final usarActual = tieneTutorActual && _usarFamiliaActual;
+                    final ok = ctrl.registrarFamiliaYAlumno(
+                      tutorExistenteId: usarActual ? tutor.id : null,
+                      nombreTutor:
+                          usarActual ? tutor.nombreCompleto : _regTutorCtrl.text,
+                      telefonoWhatsapp: usarActual
+                          ? tutor.telefonoWhatsapp
+                          : _regWhatsappCtrl.text,
+                      correoTutor:
+                          usarActual ? tutor.correo : _regCorreoCtrl.text,
+                      parentesco: usarActual ? tutor.parentesco : 'Madre / Padre',
+                      declaracionPatriaPotestad: _regPatriaPotestad,
+                      aceptoAvisoIntegral: _regAvisoPrivacidad,
+                      consentimientoSaludExpreso: _regConsentimientoSalud,
+                      consentimientoFotoInterna: false,
+                      consentimientoPromociones: false,
+                      nombreAlumno: _regNombreAlumnoCtrl.text,
+                      apellidosAlumno: _regApellidosAlumnoCtrl.text,
+                      fechaNacimientoIso: _regNacimientoCtrl.text,
+                      sexoRama: _regRama,
+                      gradoActualId: gradoSeleccionado,
+                      horarioGrupo: _regGrupoCtrl.text.trim().isEmpty
+                          ? 'General'
+                          : _regGrupoCtrl.text.trim(),
+                      fechaUltimoGradoIso: hoyIso(),
+                      tipoSangreOpcional:
+                          _regConsentimientoSalud ? _regSangreCtrl.text : null,
+                      alergiasCuidadosOpcional:
+                          _regConsentimientoSalud ? _regAlergiasCtrl.text : null,
+                    );
+                    if (ok) {
+                      _regNombreAlumnoCtrl.clear();
+                      _regApellidosAlumnoCtrl.clear();
+                      _regNacimientoCtrl.clear();
+                      _regSangreCtrl.clear();
+                      _regAlergiasCtrl.clear();
+                      ctrl.cambiarPestanaPadre(0);
+                    }
+                  },
+                  icon: const Icon(Icons.how_to_reg_rounded),
+                  label: const Text('Registrar nuevo ingreso'),
+                ),
+                const SizedBox(
+                  key: Key('fin-inscripcion-padre'),
+                  height: 32,
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

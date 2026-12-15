@@ -995,6 +995,68 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  /// Inicia sesión en este dispositivo escaneando o pegando el código QR
+  /// generado desde otra cuenta con sesión iniciada.
+  Future<String?> conectarConQr(
+    String textoQr, {
+    String nombreDispositivo = 'Dispositivo Mi Doyang',
+  }) async {
+    final limpio = textoQr.trim();
+    if (limpio.isEmpty) {
+      return 'Escanea el código QR o pega el enlace de vinculación.';
+    }
+    final enlace = EnlaceEntrada.leer(limpio) ??
+        EnlaceEntrada(
+          servidor: ConfigBackendDoyang.servidorFijoPorDefecto,
+          codigo: limpio,
+        );
+    final anterior = ref.read(conexionServidorProvider);
+    try {
+      final res = await ref
+          .read(clienteRedDoyangProvider)
+          .vincularDispositivoConQr(
+            enlace,
+            nombreDispositivo: nombreDispositivo,
+          );
+      final mal = ref
+          .read(conexionServidorProvider.notifier)
+          .establecerSesionPorQr(
+            direccion: enlace.servidor,
+            tokenJwt: res.token,
+          );
+      if (mal != null) {
+        ref.read(conexionServidorProvider.notifier).regresarA(anterior);
+        return mal;
+      }
+      _automaticaEnPausa = null;
+      unawaited(sincronizarConServidorDoyang());
+      return null;
+    } on Object catch (e) {
+      ref.read(conexionServidorProvider.notifier).regresarA(anterior);
+      return mensajeDeError(e);
+    }
+  }
+
+  /// Genera un código QR de un solo uso desde una cuenta ya iniciada para
+  /// enlazar otro dispositivo (celular, tablet o computadora).
+  Future<({EnlaceEntrada enlace, String expiraEnIso, String rol})>
+      generarQrDispositivo({String rolDestino = 'recepcion'}) async {
+    await ref.read(conexionServidorProvider.notifier).lista;
+    final config = ref.read(conexionServidorProvider);
+    if (!config.estaConfigurado) {
+      throw const ErrorRedDoyang(
+        'Inicia sesión primero con tu correo y contraseña para poder generar un QR.',
+      );
+    }
+    final cliente = ref.read(clienteRedDoyangProvider);
+    final token = await cliente.iniciarSesionComputadora(config);
+    return cliente.pedirQrDispositivo(
+      config,
+      token,
+      rolDestino: rolDestino,
+    );
+  }
+
   /// BUG-008: Candado anti-reentrada `sincronizando` y separación real entre éxito y rechazo HTTP.
   ///
   /// Ida y vuelta con el servidor de la academia:
@@ -1993,6 +2055,45 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       textoExportado: csv,
     );
     return csv;
+  }
+
+  String generarPlantillaExcelCsv() {
+    final csv = generarPlantillaExcelCsvAlumnos();
+    _persistir(
+      exito:
+          'Formato Excel (.csv) generado. Ábrelo en Excel, llena tus alumnos y pégalo en Importar.',
+      textoExportado: csv,
+    );
+    return csv;
+  }
+
+  ResultadoImportacionCsv? importarAlumnosExcelCsv(String contenidoCsv) {
+    try {
+      final resultado = importarAlumnosDesdeCsv(
+        state.motor,
+        contenidoCsv,
+        rolActor: state.rolActivo,
+      );
+      final resumenErrores = resultado.tuvoErrores
+          ? ' (${resultado.errores.length} fila(s) con error: ${resultado.errores.first})'
+          : '';
+      if (resultado.alumnosRegistrados > 0) {
+        _persistir(
+          exito:
+              'Se importaron ${resultado.alumnosRegistrados} alumno(s) y ${resultado.familiasCreadas} familia(s) desde Excel.$resumenErrores',
+        );
+      } else {
+        _persistir(
+          error: resultado.tuvoErrores
+              ? 'No se importó ningún alumno: ${resultado.errores.first}'
+              : 'No se encontraron filas de alumnos para importar.',
+        );
+      }
+      return resultado;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return null;
+    }
   }
 
   Future<void> exportarTicketImprimible(TicketPago ticket) async {

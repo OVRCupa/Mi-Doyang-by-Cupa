@@ -1,9 +1,13 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../servicios/cliente_red_doyang.dart';
+import '../servicios/servicio_tickets_y_sync.dart';
 import '../theme/tema_doyang.dart';
 import 'codigo_qr.dart';
 
@@ -12,7 +16,14 @@ Future<void> mostrarDialogoConexion(BuildContext context) => showDialog<void>(
       builder: (context) => const DialogoConexion(),
     );
 
-/// Dirección, correo y contraseña del servidor de la academia.
+Future<void> mostrarDialogoEnlazarDispositivo(BuildContext context) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => const DialogoEnlazarDispositivo(),
+    );
+
+/// Inicio de sesión con correo/contraseña o con código QR, con el servidor
+/// central de la academia preconfigurado por defecto.
 class DialogoConexion extends ConsumerStatefulWidget {
   const DialogoConexion({super.key});
 
@@ -24,23 +35,48 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
   late final TextEditingController _direccion;
   late final TextEditingController _correo;
   final _password = TextEditingController();
+  final _enlaceQr = TextEditingController();
   bool _probando = false;
+  bool _mostrarDireccion = false;
+  bool _modoQr = false;
+  MobileScannerController? _camara;
   String? _error;
+
+  bool get _soportaCamara =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
     super.initState();
     final actual = ref.read(conexionServidorProvider);
-    _direccion = TextEditingController(text: actual.apiUrl);
+    final urlInicial = actual.apiUrl.trim().isNotEmpty
+        ? actual.apiUrl
+        : ConfigBackendDoyang.servidorFijoPorDefecto;
+    _direccion = TextEditingController(text: urlInicial);
     _correo = TextEditingController(text: actual.correo);
   }
 
   @override
   void dispose() {
+    _camara?.dispose();
     _direccion.dispose();
     _correo.dispose();
     _password.dispose();
+    _enlaceQr.dispose();
     super.dispose();
+  }
+
+  void _alternarModoQr(bool activo) {
+    setState(() {
+      _modoQr = activo;
+      _error = null;
+      if (activo && _soportaCamara && _camara == null) {
+        _camara = MobileScannerController(
+          detectionSpeed: DetectionSpeed.noDuplicates,
+          formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
+        );
+      }
+    });
   }
 
   Future<void> _conectar() async {
@@ -66,31 +102,89 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
     });
   }
 
+  Future<void> _conectarConQr([String? codigoLeido]) async {
+    if (_probando) return;
+    final texto = (codigoLeido ?? _enlaceQr.text).trim();
+    setState(() {
+      _probando = true;
+      _error = null;
+    });
+    final error = await ref
+        .read(controladorDoyangProvider.notifier)
+        .conectarConQr(texto);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      _probando = false;
+      _error = error;
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Conectar con el servidor'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'La dirección aparece en la computadora donde está prendido el '
-                'servidor de la academia.',
-                style: TipografiaDoyang.cuerpo(),
-              ),
-              const SizedBox(height: DimensionesDoyang.espacioMd),
+  Widget build(BuildContext context) {
+    final hostCorto = Uri.tryParse(_direccion.text.trim())?.host ?? '';
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Iniciar sesión'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Servidor: ${hostCorto.isEmpty ? ConfigBackendDoyang.servidorFijoPorDefecto : hostCorto}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('btn-cambiar-servidor-login'),
+                  onPressed: () =>
+                      setState(() => _mostrarDireccion = !_mostrarDireccion),
+                  child: Text(_mostrarDireccion ? 'Ocultar' : 'Cambiar'),
+                ),
+              ],
+            ),
+            if (_mostrarDireccion) ...<Widget>[
+              const SizedBox(height: 6),
               TextField(
                 key: const Key('conexion-direccion'),
                 controller: _direccion,
                 decoration: const InputDecoration(
-                  labelText: 'Dirección',
-                  hintText: '192.168.1.20:8097',
+                  labelText: 'Dirección del servidor',
+                  hintText: ConfigBackendDoyang.servidorFijoPorDefecto,
                 ),
               ),
-              const SizedBox(height: DimensionesDoyang.espacioMd),
+            ],
+            const SizedBox(height: DimensionesDoyang.espacioMd),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  key: const Key('btn-login-con-correo'),
+                  label: const Text('Correo y contraseña'),
+                  selected: !_modoQr,
+                  onSelected: (_) => _alternarModoQr(false),
+                ),
+                ChoiceChip(
+                  key: const Key('btn-login-con-qr'),
+                  label: const Text('Iniciar con QR'),
+                  selected: _modoQr,
+                  onSelected: (_) => _alternarModoQr(true),
+                ),
+              ],
+            ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
+            if (!_modoQr) ...<Widget>[
               TextField(
                 key: const Key('conexion-correo'),
                 controller: _correo,
@@ -108,31 +202,76 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
                 ),
                 onSubmitted: (_) => _conectar(),
               ),
-              if (_error != null) ...<Widget>[
-                const SizedBox(height: DimensionesDoyang.espacioMd),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _error!,
-                    style: TipografiaDoyang.celda(color: ColoresDoyang.selloHong),
+            ] else ...<Widget>[
+              if (_soportaCamara && _camara != null) ...<Widget>[
+                SizedBox(
+                  height: 200,
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(DimensionesDoyang.radioBoton),
+                    ),
+                    child: MobileScanner(
+                      controller: _camara!,
+                      onDetect: (captura) {
+                        for (final b in captura.barcodes) {
+                          final v = b.rawValue;
+                          if (v != null && v.trim().isNotEmpty) {
+                            _conectarConQr(v);
+                            break;
+                          }
+                        }
+                      },
+                    ),
                   ),
                 ),
+                const SizedBox(height: DimensionesDoyang.espacioMd),
               ],
+              TextField(
+                key: const Key('conexion-qr-enlace'),
+                controller: _enlaceQr,
+                decoration: const InputDecoration(
+                  labelText: 'Enlace o código QR de enlace',
+                  hintText: 'Pega aquí el enlace generado en el otro dispositivo',
+                ),
+                onSubmitted: (_) => _conectarConQr(),
+              ),
             ],
+            if (_error != null) ...<Widget>[
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: TipografiaDoyang.celda(color: ColoresDoyang.selloHong),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: _modoQr
+              ? const Key('btn-confirmar-login-qr')
+              : const Key('conexion-conectar'),
+          onPressed: _probando
+              ? null
+              : () => _modoQr ? _conectarConQr() : _conectar(),
+          child: Text(
+            _probando
+                ? 'Conectando…'
+                : _modoQr
+                    ? 'Vincular con QR'
+                    : 'Iniciar sesión',
           ),
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            key: const Key('conexion-conectar'),
-            onPressed: _probando ? null : _conectar,
-            child: Text(_probando ? 'Conectando…' : 'Conectar'),
-          ),
-        ],
-      );
+      ],
+    );
+  }
 }
 
 /// Esta computadora y el servidor tienen datos distintos: con cuáles seguir.
@@ -358,6 +497,144 @@ class _DialogoQrSinodalState extends ConsumerState<DialogoQrSinodal> {
             onPressed: _trabajando ? null : () => _generar(abrirWifi: true),
             child: const Text('Permitir tablets en este Wi-Fi'),
           ),
+      ],
+    );
+  }
+}
+
+/// Permite a una cuenta con sesión iniciada generar un código QR de un solo uso
+/// para enlazar otro dispositivo (celular, tablet o computadora).
+class DialogoEnlazarDispositivo extends ConsumerStatefulWidget {
+  const DialogoEnlazarDispositivo({super.key});
+
+  @override
+  ConsumerState<DialogoEnlazarDispositivo> createState() =>
+      _DialogoEnlazarDispositivoState();
+}
+
+class _DialogoEnlazarDispositivoState
+    extends ConsumerState<DialogoEnlazarDispositivo> {
+  String _rolDestino = 'recepcion';
+  bool _generando = false;
+  String? _error;
+  ({EnlaceEntrada enlace, String expiraEnIso, String rol})? _qr;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _generar());
+  }
+
+  Future<void> _generar() async {
+    if (_generando) return;
+    setState(() {
+      _generando = true;
+      _error = null;
+    });
+    try {
+      final res = await ref
+          .read(controladorDoyangProvider.notifier)
+          .generarQrDispositivo(rolDestino: _rolDestino);
+      if (!mounted) return;
+      setState(() {
+        _qr = res;
+        _generando = false;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = mensajeDeError(e);
+        _generando = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enlaceTexto = _qr?.enlace.aTexto() ?? '';
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Enlazar otro dispositivo (QR)'),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Escanea este código desde tu otro celular, tablet o computadora '
+              'en "Iniciar sesión → Iniciar con QR".',
+              style: TipografiaDoyang.cuerpo(),
+            ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  label: const Text('Recepción / Caja'),
+                  selected: _rolDestino == 'recepcion',
+                  onSelected: (_) {
+                    setState(() => _rolDestino = 'recepcion');
+                    _generar();
+                  },
+                ),
+                ChoiceChip(
+                  label: const Text('Dueño (acceso total)'),
+                  selected: _rolDestino == 'dueno',
+                  onSelected: (_) {
+                    setState(() => _rolDestino = 'dueno');
+                    _generar();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
+            if (_generando)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Text(
+                _error!,
+                style: TipografiaDoyang.celda(color: ColoresDoyang.selloHong),
+              )
+            else if (_qr != null) ...<Widget>[
+              Center(
+                child: CodigoQrDoyang(
+                  key: const Key('qr-dispositivo-codigo'),
+                  datos: enlaceTexto,
+                  tamano: 210,
+                ),
+              ),
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+              SelectableText(
+                enlaceTexto,
+                style: TipografiaDoyang.metadato(),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: enlaceTexto));
+                },
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copiar enlace QR'),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cerrar'),
+        ),
+        FilledButton(
+          key: const Key('btn-regenerar-qr-dispositivo'),
+          onPressed: _generando ? null : _generar,
+          child: const Text('Nuevo QR'),
+        ),
       ],
     );
   }

@@ -481,7 +481,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         }
         const token = firmarJwtDoyang(
           {
-            sub: titular.rol === 'instructor' ? (titular.usuarioId as string) : `tutor:${titular.tutorId}`,
+            sub: titular.rol === 'tutor' ? `tutor:${titular.tutorId}` : (titular.usuarioId as string),
             academiaId: titular.academiaId,
             rol: titular.rol,
             nombre: titular.nombre,
@@ -985,6 +985,21 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
               nombre: typeof tutor.nombreCompleto === 'string' ? tutor.nombreCompleto : 'Familia',
             };
             vigenciaMs = VIGENCIA_INVITACION_FAMILIA_MS;
+          }
+        } else if (body.tipo === 'dispositivo' && !instructorUsuarioId && !tutorId) {
+          const rolDestino =
+            sesion.rol === 'dueno' && body.rolDestino === 'dueno'
+              ? 'dueno'
+              : sesion.rol === 'dueno' || sesion.rol === 'recepcion'
+                ? 'recepcion'
+                : null;
+          if (rolDestino) {
+            titular = {
+              rol: rolDestino,
+              academiaId: sesion.academiaId,
+              usuarioId: sesion.sub,
+              nombre: sesion.nombre,
+            };
           }
         }
 

@@ -197,7 +197,10 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
           children: <Widget>[
             Expanded(
               child: Text(
-                firmado
+                // Aquí y no en un renglón aparte, para no recorrer los botones.
+                _aviso != null
+                    ? _aviso!
+                    : firmado
                     ? 'Bloque firmado: las calificaciones ya no cambian.'
                     : filas.length == 1
                     ? 'Toca un número para calificar.'
@@ -290,15 +293,6 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
             ),
           ),
         ),
-        if (_aviso != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              _aviso!,
-              textAlign: TextAlign.center,
-              style: TipografiaDoyang.celda(peso: FontWeight.w600),
-            ),
-          ),
         const SizedBox(height: 10),
         // Botones para quien prefiera no deslizar
         Wrap(

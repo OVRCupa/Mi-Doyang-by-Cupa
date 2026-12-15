@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
+import '../estado/controlador_sinodal.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
@@ -121,54 +122,85 @@ class _VistaInstructorAndroidState
                   ),
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    _submodoIndex == 0
-                        ? FilledButton.icon(
-                            style: EstilosBotonDoyang.pastillaSeleccion(
-                              activo: true,
-                              primario: primario,
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      _submodoIndex == 0
+                          ? FilledButton.icon(
+                              style: EstilosBotonDoyang.pastillaSeleccion(
+                                activo: true,
+                                primario: primario,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _submodoIndex = 0),
+                              icon: const Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Asistencia'),
+                            )
+                          : OutlinedButton.icon(
+                              style: EstilosBotonDoyang.pastillaSeleccion(
+                                activo: false,
+                                primario: primario,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _submodoIndex = 0),
+                              icon: const Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Asistencia'),
                             ),
-                            onPressed: () => setState(() => _submodoIndex = 0),
-                            icon: const Icon(Icons.qr_code_scanner_rounded,
-                                size: 18),
-                            label: const Text('Asistencia en clase'),
-                          )
-                        : OutlinedButton.icon(
-                            style: EstilosBotonDoyang.pastillaSeleccion(
-                              activo: false,
-                              primario: primario,
+                      const SizedBox(width: 8),
+                      _submodoIndex == 1
+                          ? FilledButton.icon(
+                              key: const Key('btn-modo-evaluar-tatami'),
+                              style: EstilosBotonDoyang.pastillaSeleccion(
+                                activo: true,
+                                primario: primario,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _submodoIndex = 1),
+                              icon: const Icon(
+                                Icons.fact_check_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Evaluar examen'),
+                            )
+                          : OutlinedButton.icon(
+                              key: const Key('btn-modo-evaluar-tatami'),
+                              style: EstilosBotonDoyang.pastillaSeleccion(
+                                activo: false,
+                                primario: primario,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _submodoIndex = 1),
+                              icon: const Icon(
+                                Icons.fact_check_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Evaluar examen'),
                             ),
-                            onPressed: () => setState(() => _submodoIndex = 0),
-                            icon: const Icon(Icons.qr_code_scanner_rounded,
-                                size: 18),
-                            label: const Text('Asistencia en clase'),
-                          ),
-                    _submodoIndex == 1
-                        ? FilledButton.icon(
-                            key: const Key('btn-modo-evaluar-tatami'),
-                            style: EstilosBotonDoyang.pastillaSeleccion(
-                              activo: true,
-                              primario: primario,
-                            ),
-                            onPressed: () => setState(() => _submodoIndex = 1),
-                            icon: const Icon(Icons.fact_check_rounded, size: 18),
-                            label: const Text('Evaluar examen'),
-                          )
-                        : OutlinedButton.icon(
-                            key: const Key('btn-modo-evaluar-tatami'),
-                            style: EstilosBotonDoyang.pastillaSeleccion(
-                              activo: false,
-                              primario: primario,
-                            ),
-                            onPressed: () => setState(() => _submodoIndex = 1),
-                            icon:
-                                const Icon(Icons.fact_check_outlined, size: 18),
-                            label: const Text('Evaluar examen'),
-                          ),
-                  ],
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: const Key('btn-abrir-sinodal-tatami'),
+                        style: EstilosBotonDoyang.pastillaSeleccion(
+                          activo: false,
+                          primario: primario,
+                        ),
+                        onPressed: () => ref
+                            .read(controladorSinodalProvider.notifier)
+                            .abrir(),
+                        icon: const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 18,
+                        ),
+                        label: const Text('Sinodal'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

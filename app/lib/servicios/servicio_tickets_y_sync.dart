@@ -6,6 +6,10 @@ import 'servicio_tickets_y_sync_web.dart'
 /// Configuración de conexión al backend propio **Node.js / TypeScript + SQL**
 /// de **Mi Doyang by Cupa** (`D-04`, homologado con `OVR-CUPA-V2`).
 class ConfigBackendDoyang {
+  /// Dirección fija por defecto del servidor central de la academia en la nube.
+  static const String servidorFijoPorDefecto =
+      'https://mi-doyang-api.onrender.com';
+
   final String apiUrl;
   final String correo;
   final String password;

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
@@ -1496,8 +1497,66 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          _TarjetaSeccion(
+            titulo: 'Alta masiva desde Excel (.csv)',
+            subtitulo:
+                'Descarga o copia el formato oficial, llénalo en Excel y pega las filas para registrar decenas de alumnos en un solo paso',
+            hijo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    OutlinedButton.icon(
+                      key: const Key('btn-descargar-plantilla-excel'),
+                      onPressed: () async {
+                        final csv = ctrl.generarPlantillaExcelCsv();
+                        await Clipboard.setData(ClipboardData(text: csv));
+                      },
+                      icon: const Icon(Icons.table_view_outlined),
+                      label: const Text('Copiar formato Excel (.csv)'),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('btn-importar-excel-alumnos'),
+                      onPressed: () => _abrirDialogoImportarExcel(ctrl),
+                      icon: const Icon(Icons.upload_file_rounded),
+                      label: const Text('Importar alumnos desde Excel'),
+                    ),
+                  ],
+                ),
+                if (estado.textoExportadoReciente != null) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: ColoresDoyang.papelDobok,
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(DimensionesDoyang.radioBoton),
+                      ),
+                      border: Border.all(color: ColoresDoyang.bordePiedra),
+                    ),
+                    child: SelectableText(
+                      estado.textoExportadoReciente!,
+                      style: TipografiaDoyang.ticketMonoespaciado(
+                        compacto: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  Future<void> _abrirDialogoImportarExcel(ControladorDoyang ctrl) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _DialogoImportarExcel(ctrl: ctrl),
     );
   }
 
@@ -3387,5 +3446,69 @@ String _etiquetaEstadoEquipo(EstadoEntregaEquipo estado) {
       return 'Pagado y Entregado';
     case EstadoEntregaEquipo.cancelado:
       return 'Cancelado';
+  }
+}
+
+class _DialogoImportarExcel extends StatefulWidget {
+  final ControladorDoyang ctrl;
+
+  const _DialogoImportarExcel({required this.ctrl});
+
+  @override
+  State<_DialogoImportarExcel> createState() => _DialogoImportarExcelState();
+}
+
+class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
+  final _csvCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _csvCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Importar alumnos desde Excel (.csv)'),
+      content: SizedBox(
+        width: 540,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Pega aquí las filas copiadas de tu formato Excel (.csv) incluyendo el encabezado. Soporta coma (,) y punto y coma (;).',
+              style: TipografiaDoyang.metadato(),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('input-importar-excel-csv'),
+              controller: _csvCtrl,
+              minLines: 6,
+              maxLines: 10,
+              decoration: const InputDecoration(
+                labelText: 'Contenido CSV de Excel',
+                alignLabelWithHint: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('btn-confirmar-importar-excel'),
+          onPressed: () {
+            widget.ctrl.importarAlumnosExcelCsv(_csvCtrl.text);
+            Navigator.of(context).pop();
+          },
+          child: const Text('Importar alumnos'),
+        ),
+      ],
+    );
   }
 }

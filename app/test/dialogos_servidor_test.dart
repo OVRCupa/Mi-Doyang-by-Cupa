@@ -133,6 +133,11 @@ void main() {
 
   testWidgets('conexión: el error se queda a la vista y al conectar se cierra', (tester) async {
     await abrir(tester, mostrarDialogoConexion);
+    await tocar(tester, 'btn-cambiar-servidor-login');
+    await tester.enterText(
+      find.byKey(const Key('conexion-direccion')),
+      '',
+    );
     await tocar(tester, 'conexion-conectar');
     expect(find.text('Escribe la dirección del servidor.'), findsOneWidget);
     await tester.enterText(

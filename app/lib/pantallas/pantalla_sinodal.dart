@@ -233,6 +233,52 @@ class _Mensaje extends StatelessWidget {
       );
 }
 
+/// Los avisos toman el lugar de los datos del examen, sin empujar las tarjetas:
+/// si la pantalla se recorre mientras el sinodal toca, pone otra calificación.
+class _RenglonDeAvisos extends StatelessWidget {
+  final String sinAvisos;
+  final String? aviso;
+  final String? error;
+
+  const _RenglonDeAvisos({required this.sinAvisos, this.aviso, this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    final mensaje = error ?? aviso;
+    final esError = error != null;
+    return Semantics(
+      liveRegion: mensaje != null,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DimensionesDoyang.espacioSm,
+          vertical: DimensionesDoyang.espacioXs,
+        ),
+        decoration: mensaje == null
+            ? null
+            : BoxDecoration(
+                color: esError
+                    ? ColoresDoyang.fondoHongSuave
+                    : ColoresDoyang.fondoJadeSuave,
+                borderRadius: const BorderRadius.all(
+                  Radius.circular(DimensionesDoyang.radioBoton),
+                ),
+              ),
+        child: Text(
+          mensaje ?? sinAvisos,
+          style: mensaje == null
+              ? TipografiaDoyang.metadato()
+              : TipografiaDoyang.metadato(
+                  color: esError
+                      ? ColoresDoyang.selloHong
+                      : ColoresDoyang.jadeAprobado,
+                  peso: FontWeight.w700,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
 // ── 2. Calificar ───────────────────────────────────────────────────────────
 
 class PantallaExamenSinodal extends ConsumerStatefulWidget {
@@ -305,17 +351,12 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
           encabezado: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(
-                '${convocatoria.titulo} · ${examen.academiaNombre} · Sinodal: ${examen.sesion.nombre}',
-                style: TipografiaDoyang.metadato(),
+              _RenglonDeAvisos(
+                sinAvisos:
+                    '${convocatoria.titulo} · ${examen.academiaNombre} · Sinodal: ${examen.sesion.nombre}',
+                aviso: estado.aviso,
+                error: estado.error,
               ),
-              if (estado.error != null) ...<Widget>[
-                const SizedBox(height: DimensionesDoyang.espacioSm),
-                _Mensaje(texto: estado.error!, esError: true),
-              ] else if (estado.aviso != null) ...<Widget>[
-                const SizedBox(height: DimensionesDoyang.espacioSm),
-                _Mensaje(texto: estado.aviso!),
-              ],
               if (examen.rechazados.isNotEmpty) ...<Widget>[
                 const SizedBox(height: DimensionesDoyang.espacioSm),
                 _AvisoRechazados(

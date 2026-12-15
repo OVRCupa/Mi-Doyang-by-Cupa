@@ -94,6 +94,31 @@ class ConexionServidor extends Notifier<ConfigBackendDoyang> {
     return null;
   }
 
+  /// Guarda una sesión obtenida al escanear un código QR de enlace.
+  String? establecerSesionPorQr({
+    required String direccion,
+    required String tokenJwt,
+    String correo = '',
+  }) {
+    final apiUrl = normalizarDireccion(direccion);
+    if (apiUrl == null) {
+      return 'La dirección del servidor en el QR no es válida.';
+    }
+    if (tokenJwt.trim().isEmpty) {
+      return 'El servidor no regresó una sesión válida.';
+    }
+    state = ConfigBackendDoyang(
+      apiUrl: apiUrl,
+      correo: correo.trim(),
+      tokenJwt: tokenJwt.trim(),
+    );
+    ref.read(almacenConexionProvider).guardar(<String, dynamic>{
+      'apiUrl': apiUrl,
+      'correo': correo.trim(),
+    }).catchError((Object _) {});
+    return null;
+  }
+
   /// La conexión nueva no funcionó: se queda la que había.
   void regresarA(ConfigBackendDoyang anterior) {
     state = anterior;

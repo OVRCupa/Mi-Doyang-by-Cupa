@@ -373,4 +373,57 @@ class ClienteRedDoyang {
       direcciones: direcciones,
     );
   }
+
+  /// Canjea un código QR generado por una cuenta con sesión iniciada para
+  /// enlazar este dispositivo (tablet, celular o PC) sin escribir contraseña.
+  Future<({String token, String rol, String nombre, String academiaId})>
+      vincularDispositivoConQr(
+    EnlaceEntrada enlace, {
+    String nombreDispositivo = 'Dispositivo Mi Doyang',
+  }) async {
+    final json = await _pedir(
+      'POST',
+      '${_base(enlace.servidor)}/api/v1/dispositivos/vincular',
+      debeTraer: 'token',
+      cuerpo: <String, dynamic>{
+        'codigo': enlace.codigo,
+        'nombreDispositivo': nombreDispositivo,
+      },
+    );
+    final usuario = Map<String, dynamic>.from(
+      json['usuario'] as Map? ?? const <String, dynamic>{},
+    );
+    return (
+      token: '${json['token'] ?? ''}',
+      rol: '${usuario['rol'] ?? 'recepcion'}',
+      nombre: '${usuario['nombre'] ?? ''}',
+      academiaId: '${usuario['academiaId'] ?? ''}',
+    );
+  }
+
+  /// Genera un código QR de un solo uso para enlazar otro dispositivo
+  /// (tablet, celular o PC) desde una cuenta con sesión iniciada.
+  Future<({EnlaceEntrada enlace, String expiraEnIso, String rol})>
+      pedirQrDispositivo(
+    ConfigBackendDoyang config,
+    String token, {
+    String rolDestino = 'recepcion',
+  }) async {
+    final json = await _pedir(
+      'POST',
+      '${_base(config.apiUrl)}/api/v1/dispositivos/codigo',
+      token: token,
+      debeTraer: 'codigo',
+      cuerpo: <String, dynamic>{
+        'tipo': 'dispositivo',
+        'rolDestino': rolDestino,
+      },
+    );
+    final codigo = '${json['codigo'] ?? ''}';
+    return (
+      enlace: EnlaceEntrada(servidor: config.apiUrl, codigo: codigo),
+      expiraEnIso: '${json['expiraEnIso'] ?? ''}',
+      rol: '${json['rol'] ?? rolDestino}',
+    );
+  }
 }

@@ -7,6 +7,7 @@ import '../estado/controlador_sinodal.dart';
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/dialogos_servidor.dart';
 
 /// Convierte un monto escrito en pesos MXN (soportando coma decimal `"450,50"`
 /// o separador de miles `"1,250.50"`) a centavos enteros seguros, rechazando
@@ -1034,6 +1035,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.end,
             children: <Widget>[
+              if (sincronizando || pendientesOutbox > 0)
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
@@ -1060,6 +1062,33 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              OutlinedButton.icon(
+                key: const Key('inicio-sesion-o-qr'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ColoresDoyang.superficieTatami,
+                  side: BorderSide(
+                    color: ColoresDoyang.superficieTatami.withValues(alpha: 0.35),
+                  ),
+                ),
+                onPressed: () {
+                  final conectada = ProviderScope.containerOf(context)
+                      .read(conexionServidorProvider)
+                      .estaConfigurado;
+                  if (conectada) {
+                    mostrarDialogoEnlazarDispositivo(context);
+                  } else {
+                    mostrarDialogoConexion(context);
+                  }
+                },
+                icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+                label: Text(
+                  ProviderScope.containerOf(context)
+                          .read(conexionServidorProvider)
+                          .estaConfigurado
+                      ? 'Enlazar QR'
+                      : 'Iniciar sesión',
+                ),
               ),
               Semantics(
                 button: true,
