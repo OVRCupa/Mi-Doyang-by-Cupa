@@ -1,0 +1,19 @@
+# Servidor central de Mi Doyang en Render (plan gratis para pruebas).
+# La base Postgres vive en Neon: su dato de conexión se pega en DATABASE_URL
+# cuando Render lo pida. Guía: backend/README.md, "Prueba gratis".
+services:
+  - type: web
+    name: mi-doyang-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: MI_DOYANG_JWT_SECRET
+        generateValue: true
+      - key: MI_DOYANG_PROXIES_CONFIANZA
+        value: "1"

@@ -1,6 +1,13 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Servidor central en la nube, Fase 1:**
+  - El servidor ya funciona con Postgres de verdad: se agregó el paquete `pg`, que faltaba, y las pruebas del backend pasan en los dos motores: 46 en SQLite y 47 en Postgres (la de migraciones solo corre con `MI_DOYANG_TEST_DATABASE_URL`).
+  - Al arrancar con Postgres aplica solo las migraciones que falten; también con `npm run migrar`.
+  - Las cuentas de demostración también existen en Postgres para desarrollo; en la red siguen prohibidas.
+  - Con Postgres la clave de sesiones es obligatoria, y detrás del proxy de la nube se usa la dirección real de cada aparato para frenar a quien prueba contraseñas (`MI_DOYANG_PROXIES_CONFIANZA`).
+  - Arreglo: una tablet que mandaba más de 1 MB se quedaba esperando en vez de recibir el aviso de "demasiado grande".
+  - `Dockerfile` para desplegar el servidor y guía en `backend/README.md`.
 
 ## [1.1.0] · 2026-12-14
 - **Puerta de calidad:** pasan código, cazador de bugs, seguridad y diseño, sin hallazgos críticos ni altos abiertos. Pruebas: core 88, backend 42, escritorio 3 y app 101. Sin probar: tablet real por Wi-Fi y Postgres. No usar con alumnos reales hasta cerrar HTTPS local y los pendientes legales.

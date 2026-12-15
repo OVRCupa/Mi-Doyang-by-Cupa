@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { crearRepoPrueba, MOTOR_PRUEBA } from './repo_prueba.ts';
 import { crearServidorHttpDoyang } from '../src/app.ts';
 import { firmarJwtDoyang } from '../src/auth.ts';
 import {
@@ -12,7 +13,7 @@ import {
 const SECRETO_TEST = 'test-secret-mi-doyang-by-cupa-2026-seguro';
 
 async function levantarServidorPrueba() {
-  const repo = new RepositorioSqliteDoyang(':memory:');
+  const repo = await crearRepoPrueba();
   await repo.inicializar();
   await repo.sembrarDemoDesarrollo();
   const server = crearServidorHttpDoyang({ repo, jwtSecret: SECRETO_TEST });
@@ -35,7 +36,7 @@ test('1 · Healthcheck y login JWT devuelven motor sqlite y sesión válida', as
     assert.equal(healthRes.status, 200);
     const health = (await healthRes.json()) as { ok: boolean; motor: string };
     assert.equal(health.ok, true);
-    assert.equal(health.motor, 'sqlite');
+    assert.equal(health.motor, MOTOR_PRUEBA);
 
     const loginRes = await fetch(`${ctx.baseUrl}/api/v1/auth/login`, {
       method: 'POST',

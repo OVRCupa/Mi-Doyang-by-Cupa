@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
+import { crearRepoPrueba } from './repo_prueba.ts';
 import { crearServidorHttpDoyang } from '../src/app.ts';
 import { firmarJwtDoyang } from '../src/auth.ts';
 import { RepositorioSqliteDoyang } from '../src/persistence.ts';
@@ -88,7 +89,7 @@ function ids(lista: unknown): string[] {
 }
 
 async function levantar() {
-  const repo = new RepositorioSqliteDoyang(':memory:');
+  const repo = await crearRepoPrueba();
   await repo.inicializar();
   await repo.sembrarDemoDesarrollo();
   const server = crearServidorHttpDoyang({ repo, jwtSecret: SECRETO_TEST });

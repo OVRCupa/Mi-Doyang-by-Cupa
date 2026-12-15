@@ -12,6 +12,10 @@
     "dev": "node --watch src/server.ts",
     "academia": "node src/server.ts --red-local",
     "crear-dueno": "node src/crear_dueno.ts",
+    "migrar": "node src/migrar.ts",
     "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }
