@@ -611,8 +611,9 @@ ThemeData construirTemaDoyang({String colorPrimarioHex = '#1D58D8'}) {
         side: BorderSide(color: ColoresDoyang.bordePiedra),
       ),
     ),
-    dialogTheme: const DialogThemeData(
+    dialogTheme: DialogThemeData(
       backgroundColor: ColoresDoyang.superficieTatami,
+      titleTextStyle: TipografiaDoyang.tituloSeccion(),
     ),
   );
 }

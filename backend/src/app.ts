@@ -55,6 +55,17 @@ export function ipDelCliente(req: IncomingMessage, proxiesDeConfianza = 0): stri
 }
 
 const LIMITE_BODY_BYTES = 1024 * 1024; // 1 MB máximo por petición
+/**
+ * Identidad del servidor más el momento en que la academia quitó los datos de
+ * ejemplo. Al cambiar, los otros aparatos dejan de subir los suyos y preguntan
+ * con cuáles seguir.
+ */
+async function identidadConComienzo(repo: RepositorioDoyang, academiaId: string): Promise<string> {
+  const identidad = await repo.obtenerIdentidad();
+  const comienzo = (await repo.obtenerSnapshotAcademia(academiaId))?.empezadoEnIsoOpcional;
+  return typeof comienzo === 'string' && comienzo ? `${identidad}#${comienzo}` : identidad;
+}
+
 // La computadora sube el estado completo de la academia: con años de asistencias
 // y cobros pasa de 1 MB. Solo aplica con sesión de dueño o recepción.
 const LIMITE_ESTADO_BYTES = 64 * 1024 * 1024;
@@ -725,7 +736,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             cambios,
             ultimaSecuencia,
             hayMas: cambios.length === limite,
-            identidadServidor: await repo.obtenerIdentidad(),
+            identidadServidor: await identidadConComienzo(repo, sesion.academiaId),
             secuenciaActual: await repo.obtenerSecuenciaCambios(sesion.academiaId),
             idEnDesde: await repo.obtenerIdDeCambio(sesion.academiaId, desde),
           },

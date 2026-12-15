@@ -507,7 +507,9 @@ class _DialogoDatosExamen extends StatefulWidget {
 
 class _DialogoDatosExamenState extends State<_DialogoDatosExamen> {
   late final _titulo = TextEditingController(text: widget.convocatoria.titulo);
-  late final _fecha = TextEditingController(text: widget.convocatoria.fechaIso);
+  late final _fecha = TextEditingController(
+    text: diaParaEscribir(widget.convocatoria.fechaIso),
+  );
   late final _sinodal = TextEditingController(text: widget.convocatoria.sinodal);
   String? _error;
 
@@ -554,8 +556,8 @@ class _DialogoDatosExamenState extends State<_DialogoDatosExamen> {
                 controller: _fecha,
                 keyboardType: TextInputType.datetime,
                 decoration: const InputDecoration(
-                  labelText: 'Fecha (año-mes-día)',
-                  hintText: '2027-03-20',
+                  labelText: 'Fecha (día/mes/año)',
+                  hintText: '20/03/2027',
                   helperText: 'El QR del sinodal solo funciona ese día.',
                 ),
               ),

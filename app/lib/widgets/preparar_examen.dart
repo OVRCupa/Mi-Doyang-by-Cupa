@@ -75,8 +75,8 @@ class _DialogoNuevoExamenState extends State<_DialogoNuevoExamen> {
                 controller: _fecha,
                 keyboardType: TextInputType.datetime,
                 decoration: const InputDecoration(
-                  labelText: 'Fecha (año-mes-día)',
-                  hintText: '2027-03-20',
+                  labelText: 'Fecha (día/mes/año)',
+                  hintText: '20/03/2027',
                   helperText: 'El QR del sinodal solo funciona ese día.',
                 ),
               ),
@@ -216,7 +216,7 @@ class _DialogoInscribirState extends State<_DialogoInscribir> {
                   decoration: const InputDecoration(
                     labelText: 'Por qué presenta el examen',
                     hintText: 'Ya cumplía antes de usar Mi Doyang',
-                    helperText: 'Queda registrado en la bitácora.',
+                    helperText: 'Queda en la bitácora. No escribas datos de salud.',
                   ),
                 ),
               ],
@@ -228,7 +228,8 @@ class _DialogoInscribirState extends State<_DialogoInscribir> {
                 value: _autorizado,
                 onChanged: (v) => setState(() => _autorizado = v ?? false),
                 title: Text(
-                  'El padre o tutor (o el alumno, si es adulto) autorizó este examen.',
+                  'El padre o tutor (o el alumno, si es adulto) autorizó este examen y '
+                  'que el sinodal vea su nombre, cinta y calificaciones.',
                   style: TipografiaDoyang.celda(peso: FontWeight.w600),
                 ),
               ),
@@ -257,6 +258,7 @@ Future<void> empezarConMiAcademia(
 ) =>
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => _DialogoEmpezar(ctrl: ctrl),
     );
 
@@ -297,8 +299,12 @@ class _DialogoEmpezarState extends State<_DialogoEmpezar> {
     }
   }
 
+  // A medias no se puede cerrar: no se sabría si ya se quitó todo.
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_trabajando, child: _dialogo(context));
+
+  Widget _dialogo(BuildContext context) => AlertDialog(
         scrollable: true,
         title: const Text('Empezar con mi academia'),
         content: SizedBox(
@@ -308,10 +314,10 @@ class _DialogoEmpezarState extends State<_DialogoEmpezar> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'Se quitan TODOS los alumnos, cobros, gastos, exámenes, torneos y '
+                'Se quitan todos los alumnos, cobros, gastos, exámenes, torneos y '
                 'equipo que hay ahora, también los que hayas agregado para probar. '
                 'Se conservan las cintas y las tarifas. Queda una copia de lo '
-                'anterior en esta computadora.',
+                'anterior en este equipo.',
                 style: TipografiaDoyang.cuerpo(),
               ),
               const SizedBox(height: DimensionesDoyang.espacioMd),
@@ -337,7 +343,7 @@ class _DialogoEmpezarState extends State<_DialogoEmpezar> {
             key: const Key('empezar-confirmar'),
             style: EstilosBotonDoyang.destructivo(),
             onPressed: _trabajando ? null : _empezar,
-            child: const Text('Quitar todo y empezar'),
+            child: Text(_trabajando ? 'Quitando datos…' : 'Quitar todo y empezar'),
           ),
         ],
       );

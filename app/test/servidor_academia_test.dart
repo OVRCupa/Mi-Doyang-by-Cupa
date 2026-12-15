@@ -65,7 +65,9 @@ class _Servidor extends ClienteRedDoyang {
       cambios: lista,
       ultimaSecuencia: lista.isEmpty ? desde : lista.last.secuencia,
       hayMas: false,
-      identidadServidor: identidad,
+      identidadServidor: estado?['empezadoEnIsoOpcional'] == null
+          ? identidad
+          : '$identidad#${estado!['empezadoEnIsoOpcional']}',
       secuenciaActual: cambios.isEmpty ? 0 : cambios.last.secuencia,
       idEnDesde: cambios.where((c) => c.secuencia == desde).firstOrNull?.id,
     );
@@ -122,6 +124,16 @@ class _ServidorSinPrefijos extends _Servidor {
     required bool yaLoUsaba,
   }) async =>
       throw const ErrorRedDoyang('Ruta no encontrada.', estado: 404);
+}
+
+class _AlmacenQueNoGuarda extends AlmacenMemoriaDoyang {
+  bool lleno = false;
+
+  @override
+  Future<void> guardar(Map<String, dynamic> datos) async {
+    if (lleno) throw const FileSystemException('disco lleno');
+    await super.guardar(datos);
+  }
 }
 
 /// El sistema no deja abrir el archivo las primeras [fallas] veces.
@@ -317,6 +329,56 @@ void main() {
         expect(estado(c).motor.prefijoAparatoOpcional, isNull);
       },
     );
+  });
+
+  group('Empezar sin datos de ejemplo con servidor', () {
+    test('lo de ejemplo no regresa, y otro aparato tiene que elegir', () async {
+      final pc = abrir();
+      final tablet = abrir(prefijoSugerido: (_) => 'TAB1');
+      ctrl(pc).generarMensualidadesFamiliaSeleccionada(periodo: '2026-12');
+      await ctrl(pc).sincronizarConServidorDoyang();
+      await ctrl(tablet).sincronizarConServidorDoyang();
+      final alumno = estado(tablet).motor.alumnos.first;
+      servidor.cambios = <CambioRemoto>[
+        CambioRemoto(
+          secuencia: 1,
+          id: 'outbox-TAB1-900',
+          tipoOperacion: 'REGISTRAR_ALUMNO',
+          entidadId: alumno.id,
+          payload: alumno.toJson(),
+          rolOrigen: 'dueno',
+          usuarioOrigen: 'x',
+          creadoEnIso: DateTime.now()
+              .toUtc()
+              .subtract(const Duration(minutes: 1))
+              .toIso8601String(),
+        ),
+      ];
+      expect(await ctrl(pc).empezarSinDatosDeEjemplo('Real'), isNull);
+      for (var i = 0; i < 3; i++) {
+        await ctrl(pc).sincronizarConServidorDoyang();
+        expect(estado(pc).choqueDeDatos, isNull);
+        expect(estado(pc).motor.alumnos, isEmpty);
+      }
+      expect(servidor.estado!['alumnos'], isEmpty);
+      // La tablet ya no sube los de ejemplo: pregunta.
+      final subidas = servidor.subidas;
+      await ctrl(tablet).sincronizarConServidorDoyang(silencioso: true);
+      expect(estado(tablet).choqueDeDatos, isNotNull);
+      expect(servidor.subidas, subidas);
+    });
+
+    test('si falla el disco no dice que quedó listo', () async {
+      final almacen = _AlmacenQueNoGuarda();
+      final c = abrir(almacen: almacen);
+      await ctrl(c).cargado;
+      almacen.lleno = true;
+      await ctrl(c).empezarSinDatosDeEjemplo('Real');
+      expect(estado(c).avisoError, contains('No se pudo guardar'));
+      expect(estado(c).avisoExito, isNull);
+      almacen.lleno = false;
+      c.dispose();
+    });
   });
 
   group('Sincronizar sin perder datos', () {

@@ -193,6 +193,14 @@ class MotorDoyang {
   /// el suyo. Es de este aparato: no viaja al servidor.
   String? prefijoAparatoOpcional;
 
+  /// Cuándo se quitaron los datos de ejemplo. Marca un antes y un después: lo
+  /// registrado antes en otro aparato ya no se aplica aquí.
+  String? empezadoEnIsoOpcional;
+
+  /// Último consecutivo usado por prefijo y año (`CAJA1-2026-`) cuyos tickets
+  /// ya no están. Un folio emitido nunca se repite.
+  final Map<String, int> foliosUsados;
+
   static final RegExp _patronPrefijo = RegExp(r'^[A-Z0-9]{2,12}$');
 
   static const int _maxCambiosOmitidos = 200;
@@ -222,7 +230,10 @@ class MotorDoyang {
     this.identidadServidorOpcional,
     List<CambioOmitido>? cambiosOmitidos,
     this.prefijoAparatoOpcional,
-  })  : idsCambiosRemotos =
+    this.empezadoEnIsoOpcional,
+    Map<String, int>? foliosUsados,
+  })  : foliosUsados = Map<String, int>.from(foliosUsados ?? const <String, int>{}),
+        idsCambiosRemotos =
             List<String>.from(idsCambiosRemotos ?? const <String>[]),
         cambiosOmitidos =
             List<CambioOmitido>.from(cambiosOmitidos ?? const <CambioOmitido>[]),
@@ -282,6 +293,10 @@ class MotorDoyang {
     prefijoAparatoOpcional = limpio;
   }
 
+  /// Id para un tutor o alumno nuevo. Lleva el prefijo de este aparato: dos que
+  /// dan de alta a la vez no se pisan.
+  String nuevoIdDeFamilia(String tipo) => _siguienteId(tipo);
+
   String _siguienteId(String prefijo) {
     _secuenciaInterna++;
     return '$prefijo-$prefijoAparato-$_secuenciaInterna';
@@ -291,7 +306,7 @@ class MotorDoyang {
   /// sus propios folios: los de otros aparatos llevan otro prefijo.
   int _siguienteConsecutivoFolio(String anio) {
     final inicio = '$prefijoAparato-$anio-';
-    var mayor = 0;
+    var mayor = foliosUsados[inicio] ?? 0;
     for (final t in tickets) {
       if (!t.folio.startsWith(inicio)) continue;
       final n = int.tryParse(t.folio.substring(inicio.length)) ?? 0;
@@ -374,7 +389,8 @@ class MotorDoyang {
   };
 
   /// Quita todo lo registrado para empezar con la academia de verdad. Conserva
-  /// cintas, tarifas, el consecutivo de ids y hasta dónde va con el servidor.
+  /// cintas, tarifas, los consecutivos de ids y folios, y hasta dónde va con el
+  /// servidor.
   void empezarSinDatosDeEjemplo({required String nombreAcademia}) {
     if (!tieneDatosDeEjemplo) {
       throw StateError('Los datos de ejemplo ya se habían quitado.');
@@ -387,6 +403,13 @@ class MotorDoyang {
       limpiarRfc: true,
       nominaMensualSueldosCentavos: 0,
     );
+    for (final t in tickets) {
+      final corte = t.folio.lastIndexOf('-') + 1;
+      final n = int.tryParse(t.folio.substring(corte)) ?? 0;
+      final inicio = t.folio.substring(0, corte);
+      if (n > (foliosUsados[inicio] ?? 0)) foliosUsados[inicio] = n;
+    }
+    empezadoEnIsoOpcional = ahoraIso();
     for (final lista in <List<Object?>>[
       tutores,
       alumnos,
@@ -1623,9 +1646,9 @@ class MotorDoyang {
     if (titulo.trim().isEmpty || sinodal.trim().isEmpty) {
       throw ArgumentError('Escribe el nombre del examen y del sinodal.');
     }
-    final dia = fechaIso.trim();
-    if (!esDiaIso(dia)) {
-      throw ArgumentError('Escribe la fecha así: 2027-03-20 (año-mes-día).');
+    final dia = diaDeTexto(fechaIso);
+    if (dia == null) {
+      throw ArgumentError('Escribe la fecha así: 20/03/2027 (día/mes/año).');
     }
     return (titulo: titulo.trim(), fechaIso: dia, sinodal: sinodal.trim());
   }
@@ -2423,7 +2446,9 @@ class MotorDoyang {
 
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
-      if (yaRecibidos.contains(_claveDe(cambio)) || _esCambioPropio(cambio)) {
+      if (yaRecibidos.contains(_claveDe(cambio)) ||
+          _esCambioPropio(cambio) ||
+          _esDeAntesDeEmpezar(cambio)) {
         ultimaSecuenciaCambiosRemotos = cambio.secuencia;
         ultimoCambioRemotoIdOpcional = cambio.id;
         continue;
@@ -2536,6 +2561,13 @@ class MotorDoyang {
   /// Con un prefijo que dio el servidor nadie más lo usa, así que basta el
   /// prefijo (la cola solo guarda los últimos enviados). Con el de la academia
   /// otro aparato podría usar el mismo, y se revisa la cola.
+  /// Se registró cuando todavía estaban los datos de ejemplo.
+  bool _esDeAntesDeEmpezar(CambioRemoto c) {
+    final empezado = DateTime.tryParse(empezadoEnIsoOpcional ?? '');
+    final creado = DateTime.tryParse(c.creadoEnIso);
+    return empezado != null && creado != null && creado.isBefore(empezado);
+  }
+
   bool _esCambioPropio(CambioRemoto c) =>
       colaOutbox.any((e) => e.id == c.id) ||
       (prefijoAparatoOpcional != null &&
@@ -3893,6 +3925,8 @@ class MotorDoyang {
         'identidadServidorOpcional': identidadServidorOpcional,
         'cambiosOmitidos': cambiosOmitidos.map((c) => c.toJson()).toList(),
         'prefijoAparatoOpcional': prefijoAparatoOpcional,
+        'empezadoEnIsoOpcional': empezadoEnIsoOpcional,
+        'foliosUsados': Map<String, int>.from(foliosUsados),
       };
 
   /// Lo que se sube al servidor: todo menos la cola de envíos, que ya viaja
@@ -4021,6 +4055,9 @@ class MotorDoyang {
           )
           .toList(),
       prefijoAparatoOpcional: json['prefijoAparatoOpcional'] as String?,
+      empezadoEnIsoOpcional: json['empezadoEnIsoOpcional'] as String?,
+      foliosUsados: (json['foliosUsados'] as Map<dynamic, dynamic>?)
+          ?.map((k, v) => MapEntry('$k', (v as num).toInt())),
     );
   }
 }

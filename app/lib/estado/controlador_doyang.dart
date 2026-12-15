@@ -666,22 +666,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   // ── M2 · Alta de Familias, Alumnos, Privacidad LFPDPPP 2025 y Asistencia ─
 
-  String _generarTutorIdUnico() {
-    var n = state.motor.tutores.length + 1;
-    while (state.motor.tutores.any((t) => t.id == 'tutor-$n')) {
-      n++;
-    }
-    return 'tutor-$n';
-  }
-
-  String _generarAlumnoIdUnico() {
-    var n = state.motor.alumnos.length + 1;
-    while (state.motor.alumnos.any((a) => a.id == 'alumno-$n')) {
-      n++;
-    }
-    return 'alumno-$n';
-  }
-
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
     required String telefonoWhatsapp,
@@ -706,19 +690,26 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }) {
     try {
       final motor = state.motor;
-      final nacimiento = fechaNacimientoIso.trim();
-      final ultimoGrado = fechaUltimoGradoIso.trim();
-      if (!esDiaIso(nacimiento) || nacimiento.compareTo(hoyIso()) > 0) {
+      final nacimiento = diaDeTexto(fechaNacimientoIso);
+      final ultimoGrado = diaDeTexto(fechaUltimoGradoIso);
+      if (nacimiento == null) {
         throw ArgumentError(
-          'Escribe la fecha de nacimiento así: 2016-08-15 (año-mes-día).',
+          'Escribe la fecha de nacimiento así: 15/08/2016 (día/mes/año).',
         );
       }
-      if (!esDiaIso(ultimoGrado) ||
-          ultimoGrado.compareTo(hoyIso()) > 0 ||
-          ultimoGrado.compareTo(nacimiento) < 0) {
+      if (ultimoGrado == null) {
         throw ArgumentError(
-          'Escribe desde cuándo tiene su cinta así: 2026-06-15 (año-mes-día).',
+          'Escribe desde cuándo tiene su cinta así: 15/06/2026 (día/mes/año).',
         );
+      }
+      if (nacimiento.compareTo(hoyIso()) > 0) {
+        throw ArgumentError('La fecha de nacimiento todavía no llega. Revisa el año.');
+      }
+      if (ultimoGrado.compareTo(hoyIso()) > 0) {
+        throw ArgumentError('La fecha de su cinta todavía no llega. Revisa el año.');
+      }
+      if (ultimoGrado.compareTo(nacimiento) < 0) {
+        throw ArgumentError('La fecha de su cinta es anterior a su nacimiento.');
       }
       if (gradoActualId == null || sexoRama == null) {
         throw ArgumentError('Elige la cinta actual y la rama del alumno.');
@@ -734,17 +725,31 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       late final TutorFamilia tutor;
       if (tutorExistenteId != null && tutorExistenteId.isNotEmpty) {
         final base = motor.obtenerTutorPorId(tutorExistenteId);
+        final escribioSalud = (tipoSangreOpcional ?? '').trim().isNotEmpty ||
+            (alergiasCuidadosOpcional ?? '').trim().isNotEmpty;
+        if (escribioSalud && !consentimientoSaludExpreso) {
+          throw ArgumentError(
+            'Marca el consentimiento de salud de este alumno o deja vacíos esos datos.',
+          );
+        }
+        // Lo que ya autorizó por sus otros hijos se conserva: no marcarlo aquí
+        // no es retirarlo.
         tutor = base.copyWith(
           consentimiento: base.consentimiento.copyWith(
             declaracionPatriaPotestad: declaracionPatriaPotestad,
             aceptoAvisoIntegral: aceptoAvisoIntegral,
-            consentimientoSaludExpreso: consentimientoSaludExpreso,
-            consentimientoFotoInterna: consentimientoFotoInterna,
-            consentimientoPromociones: consentimientoPromociones,
+            consentimientoSaludExpreso: consentimientoSaludExpreso ||
+                base.consentimiento.consentimientoSaludExpreso,
+            consentimientoFotoInterna: consentimientoFotoInterna ||
+                base.consentimiento.consentimientoFotoInterna,
+            consentimientoPromociones: consentimientoPromociones ||
+                base.consentimiento.consentimientoPromociones,
+            versionAviso: _versionAviso,
+            registradoEnIso: ahoraIso(),
           ),
         );
       } else {
-        final nuevoTutorId = _generarTutorIdUnico();
+        final nuevoTutorId = motor.nuevoIdDeFamilia('tutor');
         tutor = TutorFamilia(
           id: nuevoTutorId,
           academiaId: motor.academia.id,
@@ -759,13 +764,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             consentimientoSaludExpreso: consentimientoSaludExpreso,
             consentimientoFotoInterna: consentimientoFotoInterna,
             consentimientoPromociones: consentimientoPromociones,
-            versionAviso: 'v2026.1-LFPDPPP',
+            versionAviso: _versionAviso,
             registradoEnIso: ahoraIso(),
           ),
         );
       }
 
-      final nuevoAlumnoId = _generarAlumnoIdUnico();
+      final nuevoAlumnoId = motor.nuevoIdDeFamilia('alumno');
       final alumno = Alumno(
         id: nuevoAlumnoId,
         academiaId: motor.academia.id,
@@ -1172,7 +1177,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       desde: motor.ultimaSecuenciaCambiosRemotos,
     );
     final identidad = paquete.identidadServidor;
-    if (identidad.isNotEmpty && identidad == motor.identidadServidorOpcional) {
+    // La identidad cambia cuando alguien empieza sin datos de ejemplo. Si fue
+    // este equipo, sigue siendo su servidor; los demás tienen que elegir.
+    final esElMismo = identidad == motor.identidadServidorOpcional ||
+        (_baseDe(identidad) == _baseDe(motor.identidadServidorOpcional ?? '') &&
+            _comienzoDe(identidad) == motor.empezadoEnIsoOpcional);
+    if (identidad.isNotEmpty && esElMismo) {
+      motor.identidadServidorOpcional = identidad;
       final actual = paquete.secuenciaActual;
       final local = motor.ultimaSecuenciaCambiosRemotos;
       final ultimoId = motor.ultimoCambioRemotoIdOpcional;
@@ -1222,6 +1233,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
     return false;
   }
+
+  static String _baseDe(String identidad) => identidad.split('#').first;
+
+  static String? _comienzoDe(String identidad) =>
+      identidad.contains('#') ? identidad.substring(identidad.indexOf('#') + 1) : null;
 
   static int _secuenciaDe(Map<String, dynamic>? estado) =>
       (estado?['ultimaSecuenciaCambiosRemotos'] as num?)?.toInt() ?? 0;
@@ -1538,20 +1554,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   String _ahoraIso() => ahoraIso();
 
+  static const _versionAviso = 'v2026.1-LFPDPPP';
+
   /// Crea un examen. Regresa su id, o qué hay que corregir.
   ({String? id, String? error}) crearExamen({
     required String titulo,
     required String fechaIso,
     required String sinodal,
   }) {
-    final fecha = fechaIso.trim();
-    if (esDiaIso(fecha) && fecha.compareTo(hoyIso()) < 0) {
+    final fecha = diaDeTexto(fechaIso);
+    if (fecha != null && fecha.compareTo(hoyIso()) < 0) {
       return (id: null, error: 'Esa fecha ya pasó. Elige hoy o una posterior.');
     }
     try {
       final examen = state.motor.crearExamen(
         titulo: titulo,
-        fechaIso: fecha,
+        fechaIso: fechaIso,
         sinodal: sinodal,
       );
       _persistir(exito: 'Examen creado. Ahora inscribe a los alumnos.');
@@ -1571,6 +1589,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (!await _listoParaGuardar() || !ref.mounted) {
       return 'Todavía no se abren los datos guardados. Inténtalo de nuevo.';
     }
+    final candado = Completer<void>();
     try {
       // Una vuelta con el servidor a medias podría regresar lo que se quita.
       while (_sincronizacionEnCurso != null) {
@@ -1578,12 +1597,16 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         await Future<void>.delayed(Duration.zero);
         if (!ref.mounted) return null;
       }
+      // Ninguna vuelta nueva empieza con los datos a medio quitar.
+      _sincronizacionEnCurso = candado.future;
       await ref.read(almacenDoyangProvider).apartarCopia();
       if (!ref.mounted) return null;
       state.motor.empezarSinDatosDeEjemplo(nombreAcademia: nombreAcademia);
       _ponerMotor(state.motor);
       await _guardarEnDisco();
       if (!ref.mounted) return null;
+      // Si no se pudo guardar, ese aviso es el que importa.
+      if (state.avisoError?.startsWith(_noSeGuardo) ?? false) return null;
       state = state.copyWith(
         avisoExito: 'Listo: ${state.motor.academia.nombre} empieza sin datos de ejemplo.',
         limpiarAvisoError: true,
@@ -1591,6 +1614,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       return null;
     } on Object catch (e) {
       return mensajeDeError(e);
+    } finally {
+      if (identical(_sincronizacionEnCurso, candado.future)) {
+        _sincronizacionEnCurso = null;
+      }
+      candado.complete();
     }
   }
 
@@ -1649,10 +1677,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String sinodal,
   }) {
     final hoy = hoyIso();
-    final fecha = fechaIso.trim();
+    final fecha = diaDeTexto(fechaIso);
     final esLaMisma = state.motor.convocatoriasExamen
         .any((c) => c.id == convocatoriaId && c.fechaIso == fecha);
-    if (!esLaMisma && fecha.compareTo(hoy) < 0 && DateTime.tryParse(fecha) != null) {
+    if (!esLaMisma && fecha != null && fecha.compareTo(hoy) < 0) {
       return 'Esa fecha ya pasó. Elige hoy o una posterior.';
     }
     try {

@@ -13,15 +13,15 @@ Future<void> llenarAlta(
     ('input-alta-correo-tutor', 'tutor@ejemplo.mx'),
     ('input-alta-nombre-alumno', nombre),
     ('input-alta-apellidos-alumno', apellidos),
-    ('input-alta-nacimiento-alumno', '2016-08-15'),
+    ('input-alta-nacimiento-alumno', '15/08/2016'),
     ('input-alta-fecha-cinta', '2026-06-15'),
     ('input-alta-horario', 'Infantil 17:00'),
   ]) {
     await tester.ensureVisible(find.byKey(Key(campo)));
     await tester.enterText(find.byKey(Key(campo)), texto);
   }
-  await _elegir(tester, const ValueKey<String>('input-alta-cinta-'), find.textContaining('10.º Kup'));
-  await _elegir(tester, const ValueKey<String>('input-alta-rama-'), find.text('Femenil'));
+  await _elegir(tester, const ValueKey<String>('input-alta-cinta-0'), find.textContaining('10.º Kup'));
+  await _elegir(tester, const ValueKey<String>('input-alta-rama-0'), find.text('Femenil'));
 }
 
 Future<void> _elegir(WidgetTester tester, Key campo, Finder opcion) async {

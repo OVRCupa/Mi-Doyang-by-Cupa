@@ -614,3 +614,33 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-057 · [RESUELTO] · [Severidad: Media] · Escribir el enlace del QR en la tablet no servía
 - Qué pasaba: el autocorrector de Android cambiaba letras del enlace y la app decía que el código no era de Mi Doyang.
 - Cómo se comprobó: a mano, en un emulador Android.
+
+---
+
+### BUG-058 · [RESUELTO] · [Severidad: Alta] · Los datos de ejemplo podían regresar desde otro aparato de recepción
+- Qué pasaba: el otro aparato los volvía a subir y el servidor no distinguía el antes y el después.
+- Prueba que lo demuestra: `app/test/servidor_academia_test.dart` y S17 en `backend/test/seguridad.test.ts`
+
+---
+
+### BUG-059 · [RESUELTO] · [Severidad: Alta] · Dos aparatos que daban de alta alumnos a la vez se pisaban
+- Qué pasaba: los ids no llevaban el prefijo del aparato.
+- Prueba que lo demuestra: `core/test/varios_aparatos_test.dart` cubre los ids con prefijo; el alta ya usa el mismo generador
+
+---
+
+### BUG-060 · [RESUELTO] · [Severidad: Alta] · Un cobro real podía repetir el folio de uno de práctica
+- Qué pasaba: el folio se calculaba con los tickets que quedaban, y el servidor descartaba el segundo sin avisar.
+- Prueba que lo demuestra: `core/test/dia_examen_test.dart`
+
+---
+
+### BUG-061 · [RESUELTO] · [Severidad: Media] · El recibo imprimía la fecha en UTC
+- Qué pasaba: un cobro de las 18:30 salía con el día siguiente.
+- Prueba que lo demuestra: `core/test/dia_examen_test.dart`
+
+---
+
+### BUG-062 · [RESUELTO] · [Severidad: Media] · Dar de alta a un hermano retiraba permisos y dejaba la fecha vieja
+- Qué pasaba: las casillas vacías reemplazaban lo que la familia ya había autorizado.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`

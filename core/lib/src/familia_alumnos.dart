@@ -392,6 +392,21 @@ bool esDiaIso(String texto) {
   return fecha != null && fecha.toIso8601String().substring(0, 10) == texto;
 }
 
+/// Día `AAAA-MM-DD` de lo que alguien escribió: `15/08/2016` o `2016-08-15`.
+/// `null` si no es una fecha que exista.
+String? diaDeTexto(String texto) {
+  final limpio = texto.trim();
+  if (esDiaIso(limpio)) return limpio;
+  final m = RegExp(r'^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$').firstMatch(limpio);
+  if (m == null) return null;
+  final dia = '${m[3]}-${m[2]!.padLeft(2, '0')}-${m[1]!.padLeft(2, '0')}';
+  return esDiaIso(dia) ? dia : null;
+}
+
+/// `2016-08-15` como se escribe en México: `15/08/2016`.
+String diaParaEscribir(String diaIso) =>
+    esDiaIso(diaIso) ? diaIso.split('-').reversed.join('/') : diaIso;
+
 /// Limpia los campos sensibles de salud de un [Alumno] cuando el tutor no ha
 /// otorgado o ha revocado `consentimientoSaludExpreso`.
 Alumno limpiarDatosSaludSinConsentimiento({

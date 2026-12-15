@@ -53,6 +53,10 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   String? _gradoAltaId;
   SexoRama? _ramaAlta;
 
+  /// Cambia al limpiar el alta, para que cinta y rama se vacíen. No cambia al
+  /// elegir: el foco del teclado se perdería.
+  int _vueltaAlta = 0;
+
   /// Examen que se eligió ver. Sin elegir, se ve el que toca.
   String? _examenElegidoId;
   final TextEditingController _tipoSangreCtrl = TextEditingController();
@@ -1024,6 +1028,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         _clasesCintaCtrl.clear();
         _gradoAltaId = null;
         _ramaAlta = null;
+        _vueltaAlta++;
         _tipoSangreCtrl.clear();
         _alergiasCtrl.clear();
         // Cada familia acepta por su cuenta: nada queda marcado de la anterior.
@@ -1071,7 +1076,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                 const SizedBox(height: 12),
                 if (alumnosFiltrados.isEmpty)
                   Text(
-                    'Ningún alumno coincide con el filtro actual.',
+                    estado.motor.alumnos.isEmpty
+                        ? 'Aún no hay alumnos. Registra al primero aquí abajo.'
+                        : 'Ningún alumno coincide con el filtro actual.',
                     style: TipografiaDoyang.celda(
                       color: ColoresDoyang.tintaGrafito,
                     ),
@@ -1220,8 +1227,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                             TextField(
                               key: const Key('input-alta-telefono-tutor'),
                               controller: _telefonoTutorCtrl,
+                              keyboardType: TextInputType.phone,
                               decoration: const InputDecoration(
-                                labelText: 'WhatsApp Tutor',
+                                labelText: 'WhatsApp del tutor (10 dígitos)',
                               ),
                             ),
                             TextField(
@@ -1250,15 +1258,16 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                       TextField(
                         key: const Key('input-alta-nacimiento-alumno'),
                         controller: _fechaNacAlumnoCtrl,
+                        keyboardType: TextInputType.datetime,
                         decoration: const InputDecoration(
-                          labelText: 'Nacimiento (año-mes-día)',
-                          hintText: '2016-08-15',
+                          labelText: 'Nacimiento (día/mes/año)',
+                          hintText: '15/08/2016',
                         ),
                       ),
                     ];
                     final camposCinta = <Widget>[
                       DropdownButtonFormField<String>(
-                        key: ValueKey<String>('input-alta-cinta-${_gradoAltaId ?? ''}'),
+                        key: ValueKey<String>('input-alta-cinta-$_vueltaAlta'),
                         initialValue: _gradoAltaId,
                         isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Cinta actual'),
@@ -1277,9 +1286,10 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                       TextField(
                         key: const Key('input-alta-fecha-cinta'),
                         controller: _fechaCintaCtrl,
+                        keyboardType: TextInputType.datetime,
                         decoration: const InputDecoration(
-                          labelText: 'La tiene desde (año-mes-día)',
-                          hintText: '2026-06-15',
+                          labelText: 'La tiene desde (día/mes/año)',
+                          hintText: '15/06/2026',
                         ),
                       ),
                       TextField(
@@ -1294,7 +1304,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     ];
                     final camposGrupo = <Widget>[
                       DropdownButtonFormField<SexoRama>(
-                        key: ValueKey<String>('input-alta-rama-${_ramaAlta?.name ?? ''}'),
+                        key: ValueKey<String>('input-alta-rama-$_vueltaAlta'),
                         initialValue: _ramaAlta,
                         isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Rama'),
@@ -1314,7 +1324,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         key: const Key('input-alta-horario'),
                         controller: _horarioAlumnoCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Grupo y horario',
+                          labelText: 'Grupo y horario (opcional)',
                           hintText: 'Infantil 17:00',
                         ),
                       ),
@@ -1565,7 +1575,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                 for (final c in examenes)
                   ChoiceChip(
                     key: Key('examen-elegir-${c.id}'),
-                    label: Text('${c.titulo} · ${fechaLegible(c.fechaIso)}'),
+                    label: Text('${fechaLegible(c.fechaIso)} · ${c.titulo}'),
                     selected: c.id == convocatoria.id,
                     onSelected: (_) => setState(() => _examenElegidoId = c.id),
                   ),
@@ -1594,7 +1604,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   ('todos', 'Todos (${todosActivos.length})'),
                   ('elegibles', 'Elegibles'),
                   ('inscritos', 'Inscritos'),
-                  ('pendientes_pago', 'Pendientes pago'),
+                  ('pendientes_pago', 'Pendientes de pago'),
                 ])
                   ChoiceChip(
                     key: Key('filtro-examen-${opcion.$1}'),

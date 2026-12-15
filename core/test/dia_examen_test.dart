@@ -346,7 +346,7 @@ void main() {
           fechaIso: fecha,
           sinodal: 'Park',
         );
-    for (final mala in <String>['', '20/03/2027', '2027-02-31', '2027-3-2']) {
+    for (final mala in <String>['', '20/03/27', '2027-02-31', '2027-3-2']) {
       expect(() => cambiar(mala), throwsArgumentError, reason: mala);
     }
     cambiar('2027-03-20');
@@ -371,13 +371,26 @@ void main() {
       for (final (t, f, s) in <(String, String, String)>[
         ('', '2027-03-20', 'Kim'),
         ('Examen', '2027-02-31', 'Kim'),
-        ('Examen', '20/03/2027', 'Kim'),
+        ('Examen', '31/02/2027', 'Kim'),
+        ('Examen', '3/20/2027', 'Kim'),
         ('Examen', '2027-03-20', ' '),
       ]) {
         final m = motor();
         expect(() => m.crearExamen(titulo: t, fechaIso: f, sinodal: s), throwsArgumentError);
         expect(m.convocatoriasExamen, hasLength(1));
       }
+    });
+
+    test('las fechas se pueden escribir como en México', () {
+      expect(diaDeTexto(' 5/8/2016 '), '2016-08-05');
+      expect(diaDeTexto('15-08-2016'), '2016-08-15');
+      expect(diaDeTexto('2016-08-15'), '2016-08-15');
+      expect(diaDeTexto('15/08/16'), isNull);
+      expect(diaParaEscribir('2016-08-15'), '15/08/2016');
+      expect(
+        motor().crearExamen(titulo: 'E', fechaIso: '20/03/2027', sinodal: 'K').fechaIso,
+        '2027-03-20',
+      );
     });
 
     test('el que toca es el más próximo; si ya pasaron todos, el último', () {
@@ -404,6 +417,39 @@ void main() {
       expect(m.bitacoraAuditoria.single.accion, 'QUITAR_DATOS_DE_EJEMPLO');
       expect(MotorDoyang.fromJson(m.toJson()).tieneDatosDeEjemplo, isFalse);
       expect(() => m.empezarSinDatosDeEjemplo(nombreAcademia: 'X'), throwsStateError);
+    });
+
+    test('un folio de práctica no se vuelve a usar y el recibo lleva la hora local', () {
+      final m = motor();
+      TicketPago cobrar() {
+        final cargo = m.cargos.firstWhere((c) => c.saldoCentavos > 0);
+        return m.registrarCobro(
+          tutorId: cargo.tutorId,
+          abonosPorCargoId: <String, int>{cargo.id: cargo.saldoCentavos},
+          metodoPago: MetodoPago.efectivo,
+          emitidoEnIso: DateTime(2026, 12, 17, 18, 30).toUtc().toIso8601String(),
+        );
+      }
+
+      final practica = cobrar();
+      expect(practica.renderizarTicketTermico(), contains('Fecha: 17/12/2026 18:30'));
+      final tutor = m.tutores.first;
+      final alumno = m.alumnos.firstWhere((a) => a.tutorId == tutor.id);
+      m.empezarSinDatosDeEjemplo(nombreAcademia: 'Real');
+      final m2 = MotorDoyang.fromJson(m.toJson());
+      m2.tutores.add(tutor);
+      m2.alumnos.add(alumno);
+      m2.generarMensualidadesFamilia(tutorId: tutor.id, periodo: '2026-12');
+      final real = m2.registrarCobro(
+        tutorId: tutor.id,
+        abonosPorCargoId: <String, int>{
+          m2.cargos.first.id: m2.cargos.first.saldoCentavos,
+        },
+        metodoPago: MetodoPago.efectivo,
+        emitidoEnIso: '2026-12-17T20:00:00Z',
+      );
+      expect(real.folio, isNot(practica.folio));
+      expect(real.folio.compareTo(practica.folio), greaterThan(0));
     });
 
     test('con nombre vacío no borra nada', () {

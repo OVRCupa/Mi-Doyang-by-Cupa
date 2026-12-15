@@ -454,3 +454,12 @@ test('S16 · En la red no se puede arrancar con cuentas de demostración ni con 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+con('S17 · Al quitar los datos de ejemplo cambia la identidad, para que otro aparato no los regrese', async (c) => {
+  const identidad = async () => (await c.pedir('GET', '/sync/cambios?desde=0', c.dueno)).json.identidadServidor;
+  const antes = await identidad();
+  const snapshot = { ...(await c.repo.obtenerSnapshotAcademia(ACADEMIA)), empezadoEnIsoOpcional: '2026-12-17T10:00:00.000Z' };
+  const r = await c.subir(c.dueno, [], { snapshot });
+  assert.equal(r.status, 200);
+  assert.equal(await identidad(), `${antes}#2026-12-17T10:00:00.000Z`);
+});

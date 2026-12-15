@@ -196,5 +196,8 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
 - **Decisión:**
   1. "Empezar con mi academia" vacía todo, incluso los tickets de prueba. Solo funciona mientras sigan los alumnos de ejemplo y antes aparta una copia. Es la única excepción a que un ticket no se borra: son cobros de práctica.
   2. Solo el dueño inscribe a quien no cumple los requisitos; se pide el motivo y queda en la bitácora.
+     La app de recepción no pide contraseña para el rol de dueño: quien use esa
+     computadora puede autorizar. Falta un control real.
   3. La autorización del padre o tutor se confirma en cada inscripción, y ninguna casilla de consentimiento viene marcada.
+  4. Al quitar el ejemplo cambia la identidad del servidor para los demás aparatos: dejan de subir y preguntan con qué datos seguir.
 - **Consecuencias:** inscribir toma dos toques más por alumno.

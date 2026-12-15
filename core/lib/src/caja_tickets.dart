@@ -3,6 +3,15 @@ import 'dart:math' as math;
 import 'academia.dart';
 import 'familia_alumnos.dart';
 
+/// `17/12/2026 18:30`, en la hora de la academia. Las horas se guardan en UTC.
+String _fechaDeRecibo(String iso) {
+  final fecha = DateTime.tryParse(iso)?.toLocal();
+  if (fecha == null) return iso;
+  String dos(int n) => n.toString().padLeft(2, '0');
+  return '${dos(fecha.day)}/${dos(fecha.month)}/${fecha.year} '
+      '${dos(fecha.hour)}:${dos(fecha.minute)}';
+}
+
 /// M3 · Tipos de cargo posibles en el estado de cuenta familiar.
 enum TipoCargo {
   mensualidad,
@@ -443,7 +452,7 @@ class TicketPago {
     }
     salida.add(separador);
     agregarEnvuelto('Folio: $folio');
-    agregarEnvuelto('Fecha: $emitidoEnIso');
+    agregarEnvuelto('Fecha: ${_fechaDeRecibo(emitidoEnIso)}');
     agregarEnvuelto(
       'Alumno(s): ${alumnosUnicos.isEmpty ? "General" : alumnosUnicos}',
     );

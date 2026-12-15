@@ -101,7 +101,7 @@ void main() {
     await tester.enterText(k('nuevo-examen-fecha'), '2026-01-05');
     await tocar(tester, k('nuevo-examen-crear'));
     expect(find.textContaining('ya pasó'), findsOneWidget);
-    await tester.enterText(k('nuevo-examen-fecha'), hoy);
+    await tester.enterText(k('nuevo-examen-fecha'), diaParaEscribir(hoy));
     await tocar(tester, k('nuevo-examen-crear'));
     final examen = estado().motor.convocatoriasExamen.single;
     expect(examen.titulo, 'Examen de prueba');
@@ -170,6 +170,38 @@ void main() {
     expect(await ctrl().empezarSinDatosDeEjemplo('Otra'), contains('ya se habían quitado'));
   });
 
+  test('dar de alta a un hermano no retira permisos y anota la fecha', () async {
+    await ctrl().cargado;
+    final antes = estado().motor.tutores.first.consentimiento;
+    bool alta({String? alergias}) => ctrl().registrarFamiliaYAlumno(
+          nombreTutor: '',
+          telefonoWhatsapp: '',
+          correoTutor: '',
+          parentesco: 'Tutor legal',
+          declaracionPatriaPotestad: true,
+          aceptoAvisoIntegral: true,
+          consentimientoSaludExpreso: false,
+          consentimientoFotoInterna: false,
+          consentimientoPromociones: false,
+          nombreAlumno: 'Luz',
+          apellidosAlumno: 'Prueba',
+          fechaNacimientoIso: '01/02/2018',
+          sexoRama: SexoRama.femenil,
+          gradoActualId: estado().motor.grados.first.id,
+          horarioGrupo: '',
+          fechaUltimoGradoIso: '01/06/2026',
+          alergiasCuidadosOpcional: alergias,
+          tutorExistenteId: estado().motor.tutores.first.id,
+        );
+    expect(alta(alergias: 'Polen'), isFalse);
+    expect(alta(), isTrue, reason: '${estado().avisoError}');
+    final ahora = estado().motor.tutores.first.consentimiento;
+    expect(ahora.consentimientoSaludExpreso, antes.consentimientoSaludExpreso);
+    expect(ahora.consentimientoFotoInterna, antes.consentimientoFotoInterna);
+    expect(ahora.registradoEnIso.substring(0, 4), hoy.substring(0, 4));
+    expect(ahora.registradoEnIso, isNot(antes.registradoEnIso));
+  });
+
   test('recepción no puede saltarse los requisitos', () async {
     await ctrl().cargado;
     ctrl().cambiarRolActivo(RolUsuario.recepcion);
@@ -186,6 +218,8 @@ void main() {
 
   for (final (nombre, tamano, letra) in <(String, Size, double)>[
     ('celular de 360', const Size(360, 740), 1),
+    ('celular de 360 con letra grande', const Size(360, 740), 1.3),
+    ('ventana chica', const Size(1280, 720), 1.3),
     ('tablet', const Size(1280, 800), 1),
     ('tablet con letra grande', const Size(800, 1280), 1.3),
   ]) {
@@ -199,6 +233,10 @@ void main() {
       expect(tester.takeException(), isNull);
       await tocar(tester, find.text('Cancelar'));
       await tocar(tester, k('examen-nuevo'));
+      expect(tester.takeException(), isNull);
+      await tocar(tester, find.text('Cancelar'));
+      await tocar(tester, k('nav-recepcion-5'));
+      await tocar(tester, k('empezar-academia'));
       expect(tester.takeException(), isNull);
     });
   }

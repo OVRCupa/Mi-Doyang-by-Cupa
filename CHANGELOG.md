@@ -2,6 +2,7 @@
 
 ## [Sin publicar]
 - **Fechas reales:** asistencia, recibos, gastos, mensualidades, recargos y meses en la cinta usan el día de hoy. Antes usaban fechas fijas de noviembre de 2026.
+- **Fechas como se escriben en México:** el alta y los exámenes aceptan `15/08/2016`. El recibo lleva día y hora local.
 - **Preparar un examen de principio a fin:**
   - **Nuevo examen:** recepción crea los que haga falta y elige cuál ver. Sin elegir, se ve el próximo.
   - **Inscribir:** siempre pide la autorización del padre o tutor. El dueño puede inscribir a quien no cumple clases, meses o pagos, con su motivo; queda en la bitácora.
