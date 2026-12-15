@@ -27,8 +27,6 @@ class VistaInstructorAndroid extends ConsumerStatefulWidget {
 
 class _VistaInstructorAndroidState
     extends ConsumerState<VistaInstructorAndroid> {
-  static const _fechaHoyIso = '2026-11-23';
-
   int _submodoIndex = 0; // 0 = Pase de lista, 1 = Evaluar examen
   String _grupoSeleccionado = 'todos';
   int _bloqueExamen = 1;
@@ -53,8 +51,9 @@ class _VistaInstructorAndroidState
       return coincideGrupo && coincideTexto;
     }).toList();
 
+    final fechaHoyIso = hoyIso();
     final presentesHoyIds = estado.motor.asistencias
-        .where((a) => a.fechaDiaIso == _fechaHoyIso)
+        .where((a) => a.fechaDiaIso == fechaHoyIso)
         .map((a) => a.alumnoId)
         .toSet();
     final progresoGrupo = todosActivos.isEmpty
@@ -86,7 +85,7 @@ class _VistaInstructorAndroidState
                   runSpacing: 6,
                   children: <Widget>[
                     Text(
-                      'PASE DE LISTA EN TATAMI · ${fechaLegible(_fechaHoyIso)}',
+                      'PASE DE LISTA EN TATAMI · ${fechaLegible(fechaHoyIso)}',
                       style: TipografiaDoyang.tituloSeccion(),
                     ),
                     Container(
@@ -255,7 +254,6 @@ class _VistaInstructorAndroidState
               presenteHoy: presentesHoyIds.contains(al.id),
               alMarcarPresente: () => ctrl.registrarAsistenciaAlumno(
                 alumnoId: al.id,
-                fechaDiaIso: _fechaHoyIso,
                 metodo: MetodoAsistencia.qr,
               ),
             ),

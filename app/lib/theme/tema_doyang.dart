@@ -413,8 +413,11 @@ String fechaLegible(String iso) {
     'ene', 'feb', 'mar', 'abr', 'may', 'jun',
     'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
   ];
-  final f = DateTime.tryParse(iso);
-  return f == null ? iso : '${f.day} ${meses[f.month - 1]} ${f.year}';
+  final limpio = iso.trim();
+  final f = DateTime.tryParse(limpio);
+  if (f == null) return iso;
+  final d = limpio.length > 10 && f.isUtc ? f.toLocal() : f;
+  return '${d.day} ${meses[d.month - 1]} ${d.year}';
 }
 
 /// Etiquetas legibles en español de México para enumeraciones del dominio,

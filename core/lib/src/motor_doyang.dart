@@ -8,6 +8,7 @@ import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
 import 'gastos.dart';
+import 'reloj.dart';
 import 'sincronizacion.dart';
 import 'torneos.dart';
 
@@ -311,7 +312,7 @@ class MotorDoyang {
         academiaId: academia.id,
         tipoOperacion: tipoOperacion,
         entidadId: entidadId,
-        creadoEnIso: fechaIso ?? '2026-11-23T18:00:00Z',
+        creadoEnIso: fechaIso ?? ahoraIso(),
         payload: payload,
       ),
     );
@@ -336,7 +337,7 @@ class MotorDoyang {
         entidad: entidad,
         registroId: registroId,
         detalle: detalle,
-        fechaIso: fechaIso ?? '2026-11-23T18:00:00Z',
+        fechaIso: fechaIso ?? ahoraIso(),
       ),
     );
   }
@@ -598,12 +599,13 @@ class MotorDoyang {
     );
   }
 
-  /// Registra la asistencia de un alumno en `fechaDiaIso` (`YYYY-MM-DD`).
+  /// Registra la asistencia de un alumno en `fechaDiaIso` (`YYYY-MM-DD`, por
+  /// defecto el día local actual).
   ///
   /// Rechaza duplicados para el mismo alumno en el mismo `fechaDiaIso`.
   Asistencia registrarAsistencia({
     required String alumnoId,
-    required String fechaDiaIso,
+    String? fechaDiaIso,
     MetodoAsistencia metodo = MetodoAsistencia.qr,
     String registradaPorUsuarioId = 'inst-1',
     String? registradaEnIso,
@@ -619,12 +621,13 @@ class MotorDoyang {
       );
     }
 
+    final dia = _diaLocal(fechaDiaIso ?? hoyIso());
     final yaExiste = asistencias.any(
-      (a) => a.alumnoId == alumnoId && a.fechaDiaIso == fechaDiaIso,
+      (a) => a.alumnoId == alumnoId && a.fechaDiaIso == dia,
     );
     if (yaExiste) {
       throw StateError(
-        'Asistencia ya registrada hoy ($fechaDiaIso) para el alumno ${alumno.nombreCompleto}.',
+        'Asistencia ya registrada hoy ($dia) para el alumno ${alumno.nombreCompleto}.',
       );
     }
 
@@ -632,8 +635,8 @@ class MotorDoyang {
       id: _siguienteId('asist'),
       academiaId: academia.id,
       alumnoId: alumnoId,
-      fechaDiaIso: fechaDiaIso,
-      registradaEnIso: registradaEnIso ?? '${fechaDiaIso}T17:05:00Z',
+      fechaDiaIso: dia,
+      registradaEnIso: registradaEnIso ?? ahoraIso(),
       metodo: metodo,
       registradaPorUsuarioId: registradaPorUsuarioId,
     );
@@ -736,8 +739,10 @@ class MotorDoyang {
 
   /// Aplica el recargo por mora configurado en la academia a todas las
   /// mensualidades no liquidadas cuya `fechaVencimientoIso` sea anterior a
-  /// [fechaCorteIso] (`YYYY-MM-DD`) y aún no tengan recargo aplicado.
-  int aplicarRecargosMora({required String fechaCorteIso}) {
+  /// [fechaCorteIso] (`YYYY-MM-DD`, por defecto el día local actual) y aún no
+  /// tengan recargo aplicado.
+  int aplicarRecargosMora({String? fechaCorteIso}) {
+    final corte = _diaLocal(fechaCorteIso ?? hoyIso());
     var afectados = 0;
     for (var i = 0; i < cargos.length; i++) {
       final cargo = cargos[i];
@@ -746,7 +751,7 @@ class MotorDoyang {
       if (cargo.tipo == TipoCargo.mensualidad &&
           tieneSaldo &&
           cargo.recargoCentavos == 0 &&
-          cargo.fechaVencimientoIso.compareTo(fechaCorteIso) < 0) {
+          _diaLocal(cargo.fechaVencimientoIso).compareTo(corte) < 0) {
         final recargo = academia.recargoMoraCentavos;
         final nuevoTotal = cargo.totalCentavos + recargo;
         final nuevoSaldo = cargo.saldoCentavos + recargo;
@@ -817,7 +822,7 @@ class MotorDoyang {
       throw StateError('Tutor inválido o bloqueado por ARCO.');
     }
 
-    final fechaEmision = emitidoEnIso ?? '2026-11-23T18:15:00Z';
+    final fechaEmision = emitidoEnIso ?? ahoraIso();
     final lineas = <LineaTicket>[];
     var sumaPagada = 0;
 
@@ -907,9 +912,10 @@ class MotorDoyang {
       }
     }
 
-    final anio = fechaEmision.length >= 4
-        ? fechaEmision.substring(0, 4)
-        : '2026';
+    final diaEmision = _diaLocal(fechaEmision);
+    final anio = diaEmision.length >= 4
+        ? diaEmision.substring(0, 4)
+        : hoyIso().substring(0, 4);
     final consecutivo =
         _siguienteConsecutivoFolio(anio).toString().padLeft(5, '0');
     final folio = '$prefijoAparato-$anio-$consecutivo';
@@ -1071,8 +1077,10 @@ class MotorDoyang {
       for (final tipo in TipoCargo.values) tipo: 0,
     };
 
+    final diaFiltro = fechaDiaIso == null ? null : _diaLocal(fechaDiaIso);
     for (final ticket in tickets) {
-      if (fechaDiaIso != null && !ticket.emitidoEnIso.startsWith(fechaDiaIso)) {
+      if (diaFiltro != null &&
+          !_diaLocal(ticket.emitidoEnIso).startsWith(diaFiltro)) {
         continue;
       }
       if (ticket.cancelado) {
@@ -1190,7 +1198,7 @@ class MotorDoyang {
     required CategoriaGasto categoria,
     required int montoCentavos,
     MetodoPago metodoPago = MetodoPago.efectivo,
-    String fechaIso = '2026-11-24',
+    String? fechaIso,
     String? referenciaOpcional,
     String actorUsuarioId = 'dueno-1',
     RolUsuario rolActor = RolUsuario.dueno,
@@ -1200,6 +1208,7 @@ class MotorDoyang {
         'Solo los roles Dueño o Recepción pueden registrar gastos de la academia.',
       );
     }
+    final diaGasto = (fechaIso ?? hoyIso()).trim();
     final gasto = GastoAcademia(
       id: _siguienteId('gasto'),
       academiaId: academia.id,
@@ -1207,7 +1216,7 @@ class MotorDoyang {
       categoria: categoria,
       montoCentavos: montoCentavos,
       metodoPago: metodoPago,
-      fechaIso: fechaIso.trim(),
+      fechaIso: diaGasto,
       referenciaOpcional:
           (referenciaOpcional != null && referenciaOpcional.trim().isNotEmpty)
               ? referenciaOpcional.trim()
@@ -1215,6 +1224,7 @@ class MotorDoyang {
       registradoPorUsuarioId: actorUsuarioId,
     );
     gastos.add(gasto);
+    final instanteRegistro = ahoraIso();
     _registrarBitacora(
       actorUsuarioId: actorUsuarioId,
       rolActor: rolActor,
@@ -1223,13 +1233,13 @@ class MotorDoyang {
       registroId: gasto.id,
       detalle:
           '${gasto.categoria.etiqueta}: ${gasto.concepto} (${formatearMxn(gasto.montoCentavos)})',
-      fechaIso: '${gasto.fechaIso}T19:00:00Z',
+      fechaIso: instanteRegistro,
     );
     _encolarOutbox(
       tipoOperacion: 'REGISTRAR_GASTO',
       entidadId: gasto.id,
       payload: gasto.toJson(),
-      fechaIso: '${gasto.fechaIso}T19:00:00Z',
+      fechaIso: instanteRegistro,
     );
     return gasto;
   }
@@ -1421,7 +1431,7 @@ class MotorDoyang {
     final alumno = obtenerAlumnoPorId(alumnoId);
     final gradoActual = obtenerGradoPorId(alumno.gradoActualId);
     final siguiente = obtenerSiguienteGrado(alumno.gradoActualId);
-    final ref = fechaReferencia ?? DateTime.utc(2026, 11, 23);
+    final ref = fechaReferencia ?? relojDoyang().toLocal();
 
     if (siguiente == null) {
       return DictamenElegibilidad(
@@ -1731,9 +1741,10 @@ class MotorDoyang {
   /// Día local de un momento. Las horas viajan en UTC: a las 6:30 de la tarde en
   /// México ya es el día siguiente en UTC, pero el examen fue hoy.
   static String _diaLocal(String iso) {
-    if (iso.length <= 10) return iso;
-    final fecha = DateTime.tryParse(iso);
-    if (fecha == null) return iso.substring(0, 10);
+    final limpio = iso.trim();
+    if (limpio.length <= 10) return limpio;
+    final fecha = DateTime.tryParse(limpio);
+    if (fecha == null) return limpio.substring(0, 10);
     final local = fecha.toLocal();
     return '${local.year.toString().padLeft(4, '0')}-'
         '${local.month.toString().padLeft(2, '0')}-'
@@ -2821,7 +2832,7 @@ class MotorDoyang {
       existencias: producto.existencias - cantidad,
     );
 
-    final fechaPedido = creadoEnIso ?? '2026-11-23T18:10:00Z';
+    final fechaPedido = creadoEnIso ?? ahoraIso();
     final total = producto.precioCentavos * cantidad;
     final pedidoId = _siguienteId('ped-eq');
     final cargoId = _siguienteId('cargo');
@@ -2837,7 +2848,7 @@ class MotorDoyang {
       subtotalCentavos: total,
       totalCentavos: total,
       saldoCentavos: total,
-      fechaVencimientoIso: fechaPedido.substring(0, 10),
+      fechaVencimientoIso: _diaLocal(fechaPedido),
       referenciaOrigenId: pedidoId,
       estado: EstadoCargo.pendiente,
     );
@@ -2899,7 +2910,7 @@ class MotorDoyang {
       );
     }
 
-    final fechaEntrega = entregadoEnIso ?? '2026-11-23T18:30:00Z';
+    final fechaEntrega = entregadoEnIso ?? ahoraIso();
     final entregado = pedido.copyWith(
       estadoEntrega: EstadoEntregaEquipo.entregado,
       entregadoEnIsoOpcional: fechaEntrega,
@@ -2979,7 +2990,7 @@ class MotorDoyang {
       );
     }
 
-    final fechaResp = responsivaAceptadaEnIso ?? '2026-11-23T18:20:00Z';
+    final fechaResp = responsivaAceptadaEnIso ?? ahoraIso();
     final inscripcionId = _siguienteId('insc-tor');
     final cargoId = _siguienteId('cargo');
     final inscripcion = InscripcionTorneo(
@@ -3176,6 +3187,7 @@ class MotorDoyang {
     final ticketsFamilia =
         tickets.where((t) => t.tutorId == tutorId).toList();
 
+    final fechaExportacion = fechaIso ?? ahoraIso();
     _registrarBitacora(
       actorUsuarioId: ejecutadoPorId,
       rolActor: rolEjecutor,
@@ -3184,7 +3196,7 @@ class MotorDoyang {
       registroId: tutorId,
       detalle:
           'Exportación ARCO de tutor ${tutor.id} con ${hijos.length} alumno(s) vinculado(s).',
-      fechaIso: fechaIso,
+      fechaIso: fechaExportacion,
     );
     _encolarOutbox(
       tipoOperacion: 'EXPORTAR_EXPEDIENTE_ARCO',
@@ -3194,13 +3206,13 @@ class MotorDoyang {
         'ejecutadoPorId': ejecutadoPorId,
         'rolEjecutor': rolEjecutor.name,
       },
-      fechaIso: fechaIso,
+      fechaIso: fechaExportacion,
     );
 
     final expediente = <String, dynamic>{
       'marco_legal': 'LFPDPPP 2025 · Derecho de Acceso y Portabilidad ARCO',
       'academia_responsable': academia.nombre,
-      'exportado_en_iso': fechaIso ?? '2026-11-23T19:00:00Z',
+      'exportado_en_iso': fechaExportacion,
       'tutor': tutor.toJson(),
       'alumnos': hijos.map((h) => h.toJson()).toList(),
       'asistencias': asistenciasFamilia.map((a) => a.toJson()).toList(),

@@ -4,6 +4,9 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   group('Formateador de moneda MXN en centavos', () {
     test(r'formatea montos positivos, cero y negativos como $1,250.00 MXN', () {
       expect(formatearMxn(0), equals(r'$0.00 MXN'));

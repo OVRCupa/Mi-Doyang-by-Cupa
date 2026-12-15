@@ -340,7 +340,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     try {
       // Un examen sin costo que antes quedó como pendiente ya se abre pagado.
       motor.promoverPendientesPagados(
-        fechaIso: DateTime.now().toIso8601String().substring(0, 10),
+        fechaIso: hoyIso(),
       );
     } on Object {
       // No debe impedir abrir: se vuelve a intentar con el siguiente cobro.
@@ -733,7 +733,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             consentimientoFotoInterna: consentimientoFotoInterna,
             consentimientoPromociones: consentimientoPromociones,
             versionAviso: 'v2026.1-LFPDPPP',
-            registradoEnIso: '2026-11-23T18:30:00Z',
+            registradoEnIso: ahoraIso(),
           ),
         );
       }
@@ -748,7 +748,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         fechaNacimientoIso: fechaNacimientoIso.trim(),
         sexoRama: sexoRama,
         gradoActualId: gradoActualId,
-        fechaUltimoGradoIso: '2026-11-23',
+        fechaUltimoGradoIso: hoyIso(),
         asistenciasEnGradoActual: 0,
         horarioGrupo: horarioGrupo.trim(),
         tipoSangreOpcional:
@@ -782,13 +782,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   bool registrarAsistenciaAlumno({
     required String alumnoId,
-    String fechaDiaIso = '2026-11-23',
+    String? fechaDiaIso,
     MetodoAsistencia metodo = MetodoAsistencia.qr,
   }) {
     try {
       final asistencia = state.motor.registrarAsistencia(
         alumnoId: alumnoId,
-        fechaDiaIso: fechaDiaIso,
+        fechaDiaIso: fechaDiaIso ?? hoyIso(),
         metodo: metodo,
       );
       final alumno = state.motor.obtenerAlumnoPorId(alumnoId);
@@ -805,15 +805,16 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   // ── M3 · Caja Offline-First, Mensualidades, Cobros y Tickets ─────────────
 
-  void generarMensualidadesFamiliaSeleccionada({String periodo = '2026-12'}) {
+  void generarMensualidadesFamiliaSeleccionada({String? periodo}) {
+    final periodoEfectivo = periodo ?? periodoActual();
     try {
       final generados = state.motor.generarMensualidadesFamilia(
         tutorId: state.tutorActual.id,
-        periodo: periodo,
+        periodo: periodoEfectivo,
       );
       _persistir(
         exito: generados.isEmpty
-            ? 'Las mensualidades del periodo $periodo ya estaban generadas.'
+            ? 'Las mensualidades del periodo $periodoEfectivo ya estaban generadas.'
             : 'Se generaron ${generados.length} cargo(s) de mensualidad con descuento familiar.',
       );
     } on Object catch (e) {
@@ -821,9 +822,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
-  void aplicarMoraVencidos({String fechaCorteIso = '2026-12-06'}) {
-    final aplicados =
-        state.motor.aplicarRecargosMora(fechaCorteIso: fechaCorteIso);
+  void aplicarMoraVencidos({String? fechaCorteIso}) {
+    final aplicados = state.motor.aplicarRecargosMora(
+      fechaCorteIso: fechaCorteIso ?? hoyIso(),
+    );
     _persistir(
       exito: 'Recargo por mora aplicado a $aplicados mensualidad(es) vencida(s).',
     );
@@ -1431,7 +1433,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required int montoCentavos,
     MetodoPago metodoPago = MetodoPago.efectivo,
     String? referenciaOpcional,
-    String fechaIso = '2026-11-24',
+    String? fechaIso,
   }) {
     try {
       final gasto = state.motor.registrarGasto(
@@ -1440,7 +1442,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         montoCentavos: montoCentavos,
         metodoPago: metodoPago,
         referenciaOpcional: referenciaOpcional,
-        fechaIso: fechaIso,
+        fechaIso: fechaIso ?? hoyIso(),
       );
       _persistir(
         exito:
@@ -1506,7 +1508,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
-  String _ahoraIso() => DateTime.now().toUtc().toIso8601String();
+  String _ahoraIso() => ahoraIso();
 
   /// Registra el examen completo de un alumno de una vez (las 5 secciones y/o
   /// el dictamen). Si aprueba y su derecho a examen está pagado, sube de grado.
@@ -1562,7 +1564,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String fechaIso,
     required String sinodal,
   }) {
-    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+    final hoy = hoyIso();
     final fecha = fechaIso.trim();
     final esLaMisma = state.motor.convocatoriasExamen
         .any((c) => c.id == convocatoriaId && c.fechaIso == fecha);

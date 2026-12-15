@@ -544,10 +544,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   children: <Widget>[
                     OutlinedButton(
                       onPressed: () =>
-                          ctrl.generarMensualidadesFamiliaSeleccionada(
-                        periodo: '2026-12',
-                      ),
-                      child: const Text('+ Mensualidades Dic [F4]'),
+                          ctrl.generarMensualidadesFamiliaSeleccionada(),
+                      child: const Text('+ Mensualidades del mes [F4]'),
                     ),
                     OutlinedButton(
                       onPressed: () => ctrl.aplicarMoraVencidos(),

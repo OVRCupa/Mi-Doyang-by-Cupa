@@ -21,6 +21,9 @@ Widget _crearAppDestructiva({double escalaTexto = 1.0}) {
 }
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   group('1 · Pantallas extremas y escalado tipográfico al 130%', () {
     testWidgets(
       'Móvil estrecho 360x640 con texto al 130% en Portal del Padre (4 pestañas) e Instructor sin RenderFlex overflow',

@@ -4,6 +4,9 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   group('1 · Entradas extremas y monetarias', () {
     test(
       'rechaza montos negativos o cero en cargos, cobros, tickets, equipo, grados y torneos',
