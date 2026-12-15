@@ -261,7 +261,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                                         0,
                                       ),
                                       child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                                        padding: const EdgeInsets.symmetric(horizontal: 3),
                                         child: _TarjetaCalificacion(
                                           key: ValueKey<String>(
                                             '${alumnosFila[i].id}-${_seccion.clave}',
@@ -527,6 +527,13 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
   /// Del 0 al 4 casi no se usan: se muestran solo cuando se piden.
   bool _verBajas = false;
 
+  /// En la Galaxy Tab los botones caben de a cuatro solo si se juntan un poco.
+  /// De a tres, el 10 y el +½ quedaban fuera de la tarjeta.
+  static double _separacion(double ancho) =>
+      ((ancho - 4 * DimensionesDoyang.objetivoTactilMinimo) / 3)
+          .clamp(DimensionesDoyang.espacioXs / 4, DimensionesDoyang.espacioXs)
+          .toDouble();
+
   @override
   Widget build(BuildContext context) {
     final insc = widget.insc;
@@ -619,37 +626,39 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
                       ),
                     ),
                     const SizedBox(height: DimensionesDoyang.espacioSm),
-                    Wrap(
-                      spacing: DimensionesDoyang.espacioXs,
-                      runSpacing: DimensionesDoyang.espacioXs,
-                      children: <Widget>[
-                        if (!verBajas)
+                    LayoutBuilder(
+                      builder: (context, c) => Wrap(
+                        spacing: _separacion(c.maxWidth),
+                        runSpacing: DimensionesDoyang.espacioXs,
+                        children: <Widget>[
+                          if (!verBajas)
+                            boton(
+                              '0–4',
+                              'Ver calificaciones de 0 a 4 para calificar',
+                              false,
+                              () => setState(() => _verBajas = true),
+                            ),
+                          for (var v = verBajas ? 0 : 5; v <= 10; v++)
+                            boton(
+                              '$v',
+                              'Poner $v',
+                              entero == v,
+                              () => widget.alCalificar(v.toDouble()),
+                            ),
                           boton(
-                            '0–4',
-                            'Ver calificaciones de 0 a 4 para calificar',
-                            false,
-                            () => setState(() => _verBajas = true),
+                            '+½',
+                            medio ? 'Quitar medio punto' : 'Sumar medio punto',
+                            medio,
+                            valor == null || valor >= 10
+                                ? null
+                                : () => widget.alCalificar(
+                                      medio
+                                          ? valor.floorToDouble()
+                                          : valor + 0.5,
+                                    ),
                           ),
-                        for (var v = verBajas ? 0 : 5; v <= 10; v++)
-                          boton(
-                            '$v',
-                            'Poner $v',
-                            entero == v,
-                            () => widget.alCalificar(v.toDouble()),
-                          ),
-                        boton(
-                          '+½',
-                          medio ? 'Quitar medio punto' : 'Sumar medio punto',
-                          medio,
-                          valor == null || valor >= 10
-                              ? null
-                              : () => widget.alCalificar(
-                                    medio
-                                        ? valor.floorToDouble()
-                                        : valor + 0.5,
-                                  ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                     if (nota.isNotEmpty) ...<Widget>[
                       const SizedBox(height: DimensionesDoyang.espacioXs),

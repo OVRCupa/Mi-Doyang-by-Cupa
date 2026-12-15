@@ -314,9 +314,42 @@ void main() {
         find.byKey(const Key('btn-aprobar-examen-alumno-mateo')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('btn-aprobar-examen-alumno-mateo')),
+      // Con bloque lo califica el sinodal: aprobarlo aquí pide confirmar.
+      final contenedor = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('btn-aprobar-examen-alumno-mateo'))),
       );
+      final ctrl = contenedor.read(controladorDoyangProvider.notifier);
+      InscripcionExamen mateo() => contenedor
+          .read(controladorDoyangProvider)
+          .motor
+          .inscripcionesExamen
+          .firstWhere((i) => i.alumnoId == 'alumno-mateo');
+      expect(
+        ctrl.organizarBloquesExamen(
+          convocatoriaId: mateo().convocatoriaId,
+          bloques: <BloqueExamen>[
+            BloqueExamen(numero: 1, horaInicio: '09:00', horaFin: '10:00'),
+          ],
+        ),
+        isTrue,
+      );
+      ctrl.asignarBloqueExamen(
+        convocatoriaId: mateo().convocatoriaId,
+        bloque: 1,
+        inscripcionIdsEnOrden: <String>[mateo().id],
+      );
+      await tester.pumpAndSettle();
+      final aprobar = find.byKey(const Key('btn-aprobar-examen-alumno-mateo'));
+      await tester.ensureVisible(aprobar);
+      await tester.pumpAndSettle();
+      await tester.tap(aprobar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(mateo().evaluacionOpcional, isNull);
+      await tester.tap(aprobar);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmar-aprobar-sin-calificar')));
       await tester.pumpAndSettle();
 
       // 4. Cambiar al Portal del Padre y verificar que Mateo ya tiene 5.º Kup (Cinta Verde Punta Azul)

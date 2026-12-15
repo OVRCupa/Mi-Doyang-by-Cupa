@@ -702,3 +702,26 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ### BUG-072 · [RESUELTO] · [Severidad: Baja] · La pantalla del sinodal se recorría con la primera calificación
 - Qué pasaba: al calificar desaparecía el aviso de bienvenida y todo subía, justo cuando el sinodal iba a tocar el siguiente número.
+---
+
+### BUG-073 · [RESUELTO] · [Severidad: Alta] · En la Galaxy Tab S9 el 10 y el +½ salían recortados
+- Qué pasaba: con 5 alumnos por fila los botones se acomodaban en tres renglones y el último no cabía en la tarjeta.
+- Prueba que lo demuestra: `app/test/calificar_por_fila_test.dart`
+
+---
+
+### BUG-074 · [RESUELTO] · [Severidad: Alta] · Un hermano menor se daba de alta sin declarar patria potestad
+- Qué pasaba: se tomaba por buena la declaración que la familia ya había dado por otro hijo.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-075 · [RESUELTO] · [Severidad: Media] · Un toque en recepción subía de cinta a un alumno sin calificar
+- Qué pasaba: "Aprobar y promover cinta" no pedía confirmar, aunque al alumno le tocara pasar con el sinodal.
+- Prueba que lo demuestra: `app/test/widget_test.dart`
+
+---
+
+### BUG-076 · [ABIERTO] · [Severidad: Baja] · Un servidor sin actualizar puede hacer que se salten calificaciones
+- Qué pasa: solo si el servidor es anterior a la 1.2.0 y además otro aparato conserva los datos de ejemplo. La computadora ya trae su servidor, así que instalar primero en ella lo evita.
+

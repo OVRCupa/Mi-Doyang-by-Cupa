@@ -796,6 +796,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         codigoQr: 'DOYANG-QR-${nuevoAlumnoId.toUpperCase()}',
       );
 
+      // Cada menor necesita su propia declaración, aunque la familia ya la haya
+      // dado por otro hijo.
+      if (alumno.esMenorDeEdad() && !declaracionPatriaPotestad) {
+        throw ViolacionPrivacidadException(
+          'Para alumnos menores de 18 años es obligatoria la declaración de patria potestad o tutela legal.',
+        );
+      }
       // Validar LFPDPPP 2025 antes de mutar el padrón para evitar tutores huérfanos.
       validarPrivacidadAlumno(alumno: alumno, tutor: tutor);
       motor.registrarTutor(tutor);

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/widgets/calificar_por_fila.dart';
@@ -73,6 +76,14 @@ Future<List<String>> _montar(
 }
 
 void main() {
+  setUpAll(() async {
+    // La letra de prueba es mucho más ancha que Roboto, la de la tablet.
+    final roboto = File(
+      '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/Roboto-Bold.ttf',
+    ).readAsBytesSync();
+    await (FontLoader('Roboto')..addFont(Future.value(ByteData.sublistView(roboto)))).load();
+  });
+
   testWidgets('deslizar con el dedo pasa a los siguientes 5 alumnos', (tester) async {
     await _montar(tester);
     expect(find.textContaining('Fila 1 de 3 · 201 a 205'), findsOneWidget);
@@ -142,6 +153,19 @@ void main() {
     await gesto.up();
     await tester.pumpAndSettle();
     expect(find.textContaining('Bloque 2 · Fila 2 de 3'), findsOneWidget);
+  });
+
+  testWidgets('en la Galaxy Tab S9 los ocho botones caben en dos renglones', (tester) async {
+    // 2560x1600 a 340 ppp, menos los márgenes de la pantalla del sinodal.
+    await _montar(tester, pantalla: const Size(1172, 560), alComentar: (_, _) {});
+    expect(tester.takeException(), isNull);
+    final renglones = <double>{
+      for (final t in <String>['0–4', '5', '6', '7', '8', '9', '10', '+½'])
+        tester.getCenter(find.text(t).last).dy.roundToDouble(),
+    };
+    expect(renglones, hasLength(2));
+    expect(find.text('10').hitTestable(), findsNWidgets(5));
+    expect(find.text('+½').hitTestable(), findsNWidgets(5));
   });
 
   testWidgets('con letra al 130% la tarjeta no se desborda y se alcanza el +½', (tester) async {

@@ -2,7 +2,10 @@
 
 ## Un día antes: ensayo con el mismo equipo
 
-1. Instala Mi Doyang en la computadora y el APK en la tablet.
+1. Instala Mi Doyang primero en la computadora y después el APK en la tablet. Las dos
+   deben ser de la misma versión.
+   La primera vez, abre la app, espera dos minutos, ciérrala y vuelve a abrirla antes
+   de capturar: el antivirus puede reiniciarla mientras la revisa.
 2. Conecta las dos al **mismo Wi-Fi**, uno propio y con contraseña. No hace falta internet.
 3. Revisa que las dos tengan bien la fecha y la hora.
 4. En la computadora: **Ajustes → Empezar con mi academia**. Quita los alumnos de
@@ -24,7 +27,7 @@ tu academia al padre o tutor. No escribas datos de salud.
 ## El día del examen
 
 1. Abre Mi Doyang en la computadora y **déjala abierta**. Evita que se suspenda.
-2. **QR del sinodal** → escribe su nombre → **Generar QR**. Si la app pregunta, permite
+2. **Exámenes y Cintas → QR del sinodal** (arriba) → escribe su nombre → **Generar QR**. Si la app pregunta, permite
    tablets en este Wi-Fi. Si Windows pregunta, acepta solo **redes privadas**.
 3. En la tablet: **Sinodal** y apunta al QR. No uses "Conectar servidor".
 4. Elige el bloque, califica y toca **Firmar bloque**.

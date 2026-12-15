@@ -1577,6 +1577,13 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     onSelected: (_) => setState(() => _examenElegidoId = c.id),
                   ),
               nuevoExamen,
+              // Arriba: con 50 alumnos quedaba hasta el fondo de la página.
+              OutlinedButton.icon(
+                key: const Key('examen-qr-sinodal'),
+                onPressed: () => mostrarQrSinodal(context, convocatoria),
+                icon: const Icon(Icons.qr_code_2_rounded),
+                label: const Text('QR del sinodal'),
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -1609,12 +1616,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     selected: filtro == opcion.$1,
                     onSelected: (_) => ctrl.actualizarFiltroExamenes(opcion.$1),
                   ),
-                OutlinedButton.icon(
-                  key: const Key('examen-qr-sinodal'),
-                  onPressed: () => mostrarQrSinodal(context, convocatoria),
-                  icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('QR del sinodal'),
-                ),
               ],
             ),
             hijo: Column(
@@ -2790,6 +2791,30 @@ class _FilaCandidatoExamen extends StatelessWidget {
     required this.ctrl,
   });
 
+  Future<bool> _confirmarSinCalificar(BuildContext context) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Aprobar sin calificar?'),
+          content: Text(
+            'A ${alumno.nombreCompleto} le toca pasar con el sinodal. Si sigues, '
+            'sube de cinta ahora, sin calificaciones.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('confirmar-aprobar-sin-calificar'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Aprobar sin calificar'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   void _inscribir(BuildContext context, DictamenElegibilidad dictamen) =>
       inscribirConDialogo(
         context,
@@ -2923,11 +2948,19 @@ class _FilaCandidatoExamen extends StatelessWidget {
                 FilledButton(
                   key: Key('btn-aprobar-examen-${alumno.id}'),
                   style: EstilosBotonDoyang.confirmacionJade(),
-                  onPressed: () => ctrl.evaluarAlumnoEnExamen(
-                    inscripcionExamenId: inscripcion.id,
-                    dictamen: true,
-                    observaciones: 'Aprobado en examen oficial de dojang.',
-                  ),
+                  onPressed: () async {
+                    // Con bloque lo califica el sinodal: un toque por error no
+                    // debe subirlo de cinta.
+                    if (inscripcion.bloqueOpcional != null &&
+                        !await _confirmarSinCalificar(context)) {
+                      return;
+                    }
+                    ctrl.evaluarAlumnoEnExamen(
+                      inscripcionExamenId: inscripcion.id,
+                      dictamen: true,
+                      observaciones: 'Aprobado en examen oficial de dojang.',
+                    );
+                  },
                   child: const Text('Aprobar y promover cinta'),
                 ),
             ],

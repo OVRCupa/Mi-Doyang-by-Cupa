@@ -173,19 +173,23 @@ void main() {
   test('dar de alta a un hermano no retira permisos y anota la fecha', () async {
     await ctrl().cargado;
     final antes = estado().motor.tutores.first.consentimiento;
-    bool alta({String? alergias}) => ctrl().registrarFamiliaYAlumno(
+    bool alta({
+      String? alergias,
+      bool patria = true,
+      String nacimiento = '01/02/2018',
+    }) => ctrl().registrarFamiliaYAlumno(
           nombreTutor: '',
           telefonoWhatsapp: '',
           correoTutor: '',
           parentesco: 'Tutor legal',
-          declaracionPatriaPotestad: true,
+          declaracionPatriaPotestad: patria,
           aceptoAvisoIntegral: true,
           consentimientoSaludExpreso: false,
           consentimientoFotoInterna: false,
           consentimientoPromociones: false,
           nombreAlumno: 'Luz',
           apellidosAlumno: 'Prueba',
-          fechaNacimientoIso: '01/02/2018',
+          fechaNacimientoIso: nacimiento,
           sexoRama: SexoRama.femenil,
           gradoActualId: estado().motor.grados.first.id,
           horarioGrupo: '',
@@ -194,6 +198,13 @@ void main() {
           tutorExistenteId: estado().motor.tutores.first.id,
         );
     expect(alta(alergias: 'Polen'), isFalse);
+    expect(alta(patria: false), isFalse, reason: 'cada menor necesita la suya');
+    // Un hermano adulto no la necesita, y no se la quita a la familia.
+    expect(alta(patria: false, nacimiento: '01/02/2000'), isTrue);
+    expect(
+      estado().motor.tutores.first.consentimiento.declaracionPatriaPotestad,
+      isTrue,
+    );
     expect(alta(), isTrue, reason: '${estado().avisoError}');
     final ahora = estado().motor.tutores.first.consentimiento;
     expect(ahora.consentimientoSaludExpreso, antes.consentimientoSaludExpreso);
