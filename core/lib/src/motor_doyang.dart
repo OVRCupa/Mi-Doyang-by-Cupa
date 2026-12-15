@@ -401,7 +401,7 @@ class MotorDoyang {
       telefono: '',
       direccion: '',
       limpiarRfc: true,
-      nominaMensualSueldosCentavos: 0,
+      sueldoSemanalPlantillaCentavos: 0,
     );
     for (final t in tickets) {
       final corte = t.folio.lastIndexOf('-') + 1;
@@ -1247,8 +1247,24 @@ class MotorDoyang {
     return total;
   }
 
+  /// Cuenta cuántas semanas de pago (viernes) tiene el mes indicado o el mes
+  /// actual según [relojDoyang] (4 o 5 semanas).
+  int semanasDelMes({int? anio, int? mes}) {
+    final ahora = relojDoyang();
+    final y = anio ?? ahora.year;
+    final m = mes ?? ahora.month;
+    final diasEnMes = DateTime(y, m + 1, 0).day;
+    var viernes = 0;
+    for (var d = 1; d <= diasEnMes; d++) {
+      if (DateTime(y, m, d).weekday == DateTime.friday) {
+        viernes++;
+      }
+    }
+    return viernes;
+  }
+
   /// Sueldos mensuales comprometidos de la plantilla de instructores
-  /// (nómina base configurada más recibos vigentes de honorarios adicionales).
+  /// (`sueldo semanal × semanas del mes` más recibos vigentes de honorarios adicionales).
   int get sueldosMensualesEstimadosCentavos {
     final honorariosExtra = gastos
         .where(
@@ -1257,7 +1273,8 @@ class MotorDoyang {
               g.categoria == CategoriaGasto.nominaInstructores,
         )
         .fold<int>(0, (acc, g) => acc + g.montoCentavos);
-    return academia.nominaMensualSueldosCentavos + honorariosExtra;
+    return (academia.sueldoSemanalPlantillaCentavos * semanasDelMes()) +
+        honorariosExtra;
   }
 
   /// Ingresos estimados netos del mes (`Colegiaturas esperadas − Sueldos`).
@@ -3602,7 +3619,7 @@ class MotorDoyang {
       descuentoSegundoHermanoPct: 10,
       descuentoTercerHermanoPct: 20,
       instructoresActivosCount: 1,
-      nominaMensualSueldosCentavos: 90000,
+      sueldoSemanalPlantillaCentavos: 22500,
       leyendaTicket:
           'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
     );

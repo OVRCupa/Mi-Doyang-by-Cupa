@@ -1514,15 +1514,23 @@ void main() {
         final motor = MotorDoyang.demo();
 
         // Demo: 3 alumnos (Mateo $800, Sofía 2.ª hermana -10% = $720, Diego $800) = $2,320.00 (232000 centavos)
-        // Plantilla: 1 instructor ($900.00 = 90000 centavos) -> 4 integrantes activos
+        // Plantilla: 1 instructor ($225.00/semana = 22500 centavos) -> 4 integrantes activos
+        final semanasMes = motor.semanasDelMes();
+        expect(semanasMes, anyOf(equals(4), equals(5)));
         expect(motor.alumnosActivos.length, equals(3));
         expect(motor.totalIntegrantesActivos, equals(4));
         expect(motor.colegiaturasMensualesEstimadasCentavos, equals(232000));
-        expect(motor.sueldosMensualesEstimadosCentavos, equals(90000));
-        expect(motor.ingresosEstimadosNetosCentavos, equals(142000));
+        expect(
+          motor.sueldosMensualesEstimadosCentavos,
+          equals(22500 * semanasMes),
+        );
+        expect(
+          motor.ingresosEstimadosNetosCentavos,
+          equals(232000 - (22500 * semanasMes)),
+        );
         expect(motor.ingresosObtenidosCentavos, equals(80000));
 
-        // Agregar un 3.er hermano (-20% de $800 = $640) y aumentar nómina a $1,200 + gasto extra de nómina de $300
+        // Agregar un 3.er hermano (-20% de $800 = $640) y aumentar sueldo semanal a $300 (30000 centavos) + gasto extra de nómina de $300
         motor.registrarAlumno(
           Alumno(
             id: 'alumno-lucas',
@@ -1542,7 +1550,7 @@ void main() {
         motor.actualizarAcademia(
           motor.academia.copyWith(
             instructoresActivosCount: 2,
-            nominaMensualSueldosCentavos: 120000,
+            sueldoSemanalPlantillaCentavos: 30000,
           ),
         );
         motor.registrarGasto(
@@ -1552,17 +1560,24 @@ void main() {
           metodoPago: MetodoPago.transferencia,
         );
 
-        // 4 alumnos + 2 instructores = 6 integrantes; colegiaturas 232000 + 64000 = 296000; sueldos 120000 + 30000 = 150000
+        // 4 alumnos + 2 instructores = 6 integrantes; colegiaturas 232000 + 64000 = 296000; sueldos (30000 * semanasMes) + 30000
+        final sueldosEsperados = (30000 * semanasMes) + 30000;
         expect(motor.totalIntegrantesActivos, equals(6));
         expect(motor.colegiaturasMensualesEstimadasCentavos, equals(296000));
-        expect(motor.sueldosMensualesEstimadosCentavos, equals(150000));
-        expect(motor.ingresosEstimadosNetosCentavos, equals(146000));
+        expect(motor.sueldosMensualesEstimadosCentavos, equals(sueldosEsperados));
+        expect(
+          motor.ingresosEstimadosNetosCentavos,
+          equals(296000 - sueldosEsperados),
+        );
 
-        // Persistencia JSON preserva instructoresActivosCount y nominaMensualSueldosCentavos
+        // Persistencia JSON preserva instructoresActivosCount y sueldoSemanalPlantillaCentavos
         final restaurado = MotorDoyang.fromJson(motor.toJson());
         expect(restaurado.academia.instructoresActivosCount, equals(2));
-        expect(restaurado.academia.nominaMensualSueldosCentavos, equals(120000));
-        expect(restaurado.ingresosEstimadosNetosCentavos, equals(146000));
+        expect(restaurado.academia.sueldoSemanalPlantillaCentavos, equals(30000));
+        expect(
+          restaurado.ingresosEstimadosNetosCentavos,
+          equals(296000 - sueldosEsperados),
+        );
       },
     );
 

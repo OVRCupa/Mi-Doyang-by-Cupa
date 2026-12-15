@@ -103,9 +103,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Demo inicia con 3 alumnos + 1 instructor = 4 integrantes, colegiaturas $2,320 - sueldos $900 = $1,420.00 MXN
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MiDoyangApp)),
+      );
+      final semanasMes =
+          container.read(controladorDoyangProvider).motor.semanasDelMes();
       expect(find.text('4 integrantes'), findsOneWidget);
-      expect(find.textContaining('\$1,420.00 MXN'), findsOneWidget);
+      expect(
+        find.textContaining(
+          formatearMxn(232000 - (22500 * semanasMes)),
+        ),
+        findsOneWidget,
+      );
 
       // Abrir Ajustes desde la Navbar minimalista
       await tester.tap(find.byKey(const Key('nav-inicio-ajustes')));
@@ -117,18 +126,23 @@ void main() {
       );
       await tester.enterText(
         find.byKey(const Key('input-ajustes-sueldos')),
-        '1000',
+        '250',
       );
       final btnGuardar = find.byKey(const Key('btn-guardar-ajustes-academia'));
       await tester.ensureVisible(btnGuardar);
       await tester.tap(btnGuardar);
       await tester.pumpAndSettle();
 
-      // Regresar al Dashboard de Inicio y verificar actualización (3 alumnos + 2 instructores = 5 integrantes; $2,320 - $1,000 = $1,320.00 MXN)
+      // Regresar al Dashboard de Inicio y verificar actualización (3 alumnos + 2 instructores = 5 integrantes; $2,320 - ($250 * semanasMes))
       await tester.tap(find.byKey(const Key('selector-vista-inicio')));
       await tester.pumpAndSettle();
       expect(find.text('5 integrantes'), findsOneWidget);
-      expect(find.textContaining('\$1,320.00 MXN'), findsOneWidget);
+      expect(
+        find.textContaining(
+          formatearMxn(232000 - (25000 * semanasMes)),
+        ),
+        findsOneWidget,
+      );
     },
   );
 

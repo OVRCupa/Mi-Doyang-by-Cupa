@@ -117,8 +117,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       text: acad.instructoresActivosCount.toString(),
     );
     _sueldosAcadCtrl = TextEditingController(
-      text: (acad.nominaMensualSueldosCentavos / 100).toStringAsFixed(
-        acad.nominaMensualSueldosCentavos % 100 == 0 ? 0 : 2,
+      text: (acad.sueldoSemanalPlantillaCentavos / 100).toStringAsFixed(
+        acad.sueldoSemanalPlantillaCentavos % 100 == 0 ? 0 : 2,
       ),
     );
   }
@@ -158,8 +158,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       _instructoresAcadCtrl.text = instTexto;
     }
     final sueldosTexto =
-        (acad.nominaMensualSueldosCentavos / 100).toStringAsFixed(
-      acad.nominaMensualSueldosCentavos % 100 == 0 ? 0 : 2,
+        (acad.sueldoSemanalPlantillaCentavos / 100).toStringAsFixed(
+      acad.sueldoSemanalPlantillaCentavos % 100 == 0 ? 0 : 2,
     );
     if (_sueldosAcadCtrl.text != sueldosTexto) {
       _sueldosAcadCtrl.text = sueldosTexto;
@@ -2209,7 +2209,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           _TarjetaSeccion(
             titulo: 'Ajustes de diseño, plantilla, sueldos y reglas de tu academia',
             subtitulo:
-                'Aquí se concentra toda la personalización visual (colores, nombre, lema, tickets), tarifas y sueldos mensuales para ingresos estimados',
+                'Aquí se concentra toda la personalización visual (colores, nombre, lema, tickets), tarifas y sueldo semanal (× ${estado.motor.semanasDelMes()} sem. este mes = ${formatearMxn(estado.motor.sueldosMensualesEstimadosCentavos)})',
             accionEncabezado: FilledButton(
               key: const Key('btn-guardar-ajustes-academia'),
               onPressed: () {
@@ -2228,7 +2228,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     (textoSueldos == '0' || textoSueldos == '0.00')
                         ? 0
                         : (parsearMontoMxnACentavosSeguro(textoSueldos) ??
-                            acad.nominaMensualSueldosCentavos);
+                            acad.sueldoSemanalPlantillaCentavos);
                 ctrl.actualizarConfiguracionAcademia(
                   acad.copyWith(
                     nombre: _nombreAcadCtrl.text.trim(),
@@ -2241,7 +2241,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     descuentoSegundoHermanoPct: d2,
                     descuentoTercerHermanoPct: d3,
                     instructoresActivosCount: instCount < 0 ? 0 : instCount,
-                    nominaMensualSueldosCentavos: sueldosCentavos,
+                    sueldoSemanalPlantillaCentavos: sueldosCentavos,
                   ),
                 );
               },
@@ -2382,7 +2382,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                               ),
                               decoration: const InputDecoration(
                                 labelText:
-                                    'Sueldos mensuales de plantilla (MXN)',
+                                    'Sueldo semanal de plantilla (MXN)',
                               ),
                             ),
                           ),
@@ -2473,7 +2473,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           decimal: true,
                         ),
                         decoration: const InputDecoration(
-                          labelText: 'Sueldos mensuales de plantilla (MXN)',
+                          labelText: 'Sueldo semanal de plantilla (MXN)',
                         ),
                       ),
                     ],

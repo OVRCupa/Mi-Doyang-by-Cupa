@@ -334,6 +334,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                   '${alumnosActivos.length} alumnos activos + ${academia.instructoresActivosCount} instructor(es) en plantilla',
                             );
 
+                            final semanasMes = estado.motor.semanasDelMes();
                             final cardEstimados = _TarjetaMetricaMinimalista(
                               llave: const Key('kpi-dashboard-estimados'),
                               titulo: 'Ingresos estimados',
@@ -341,7 +342,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                               valorPrincipal:
                                   formatearMxn(ingresosEstimadosNetos),
                               subtitulo:
-                                  'Colegiaturas (${alumnosActivos.length}): ${formatearMxn(colegiaturasEstimadas)} − Sueldos (${academia.instructoresActivosCount}): ${formatearMxn(sueldosEstimados)}',
+                                  'Colegiaturas (${alumnosActivos.length}): ${formatearMxn(colegiaturasEstimadas)} − Sueldos ($semanasMes sem.): ${formatearMxn(sueldosEstimados)}',
                             );
 
                             final cardObtenidos = _TarjetaMetricaMinimalista(
