@@ -644,3 +644,44 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-062 · [RESUELTO] · [Severidad: Media] · Dar de alta a un hermano retiraba permisos y dejaba la fecha vieja
 - Qué pasaba: las casillas vacías reemplazaban lo que la familia ya había autorizado.
 - Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-063 · [RESUELTO] · [Severidad: Crítica] · "Guardar cambios" regresaba el nombre de ejemplo
+- Qué pasaba: la pantalla de Ajustes comparaba el mismo objeto antes y después, así que sus campos seguían con los datos viejos.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (app)
+
+---
+
+### BUG-064 · [RESUELTO] · [Severidad: Alta] · El instructor no podía llegar al segundo examen del mismo día
+- Qué pasaba: solo se mostraba el primero, aunque ya estuviera firmado.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (app y core)
+
+---
+
+### BUG-065 · [RESUELTO] · [Severidad: Media] · Los meses en la cinta se contaban al día de inscribir
+- Qué pasaba: quien los cumplía el día del examen salía como no elegible.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (core)
+
+---
+
+### BUG-066 · [RESUELTO] · [Severidad: Media] · El alta quedaba como hermano de una familia que ya no existe
+- Qué pasaba: tras quitar el ejemplo no salían los campos del tutor.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (app)
+
+---
+
+### BUG-067 · [RESUELTO] · [Severidad: Baja] · Doble toque en "Cobrar examen" avisaba un error
+- Qué pasaba: el cobro sí se hacía, una sola vez.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (app)
+
+---
+
+### BUG-068 · [RESUELTO] · [Severidad: Baja] · Un alumno dado de baja salía como pendiente de calificar
+- Qué pasaba: aparecía como "REGISTRO CANCELADO ARCO" en la hoja del instructor.
+- Prueba que lo demuestra: `cazador_jueves_test.dart` (app)
+
+---
+
+### BUG-069 · [ABIERTO] · [Severidad: Baja] · El servidor ignora sin avisar un ticket con folio repetido
+- Qué pasa: si llegaran dos tickets con el mismo folio, solo guarda el primero. La app ya no repite folios (BUG-060), así que hoy no se alcanza.

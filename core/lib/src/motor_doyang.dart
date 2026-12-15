@@ -193,8 +193,8 @@ class MotorDoyang {
   /// el suyo. Es de este aparato: no viaja al servidor.
   String? prefijoAparatoOpcional;
 
-  /// Cuándo se quitaron los datos de ejemplo. Marca un antes y un después: lo
-  /// registrado antes en otro aparato ya no se aplica aquí.
+  /// Cuándo se quitaron los datos de ejemplo. Con esto el servidor distingue el
+  /// antes del después y los otros aparatos ya no regresan lo de ejemplo.
   String? empezadoEnIsoOpcional;
 
   /// Último consecutivo usado por prefijo y año (`CAJA1-2026-`) cuyos tickets
@@ -1499,6 +1499,20 @@ class MotorDoyang {
   // M4 · GRADOS, ELEGIBILIDAD Y EXÁMENES INTERNOS
   // ===========================================================================
 
+  /// Elegibilidad para un examen: los meses se cuentan al día del examen, no al
+  /// día en que se inscribe.
+  DictamenElegibilidad elegibilidadPara(
+    ConvocatoriaExamen convocatoria,
+    String alumnoId,
+  ) {
+    final hoy = relojDoyang().toLocal();
+    final dia = DateTime.tryParse(convocatoria.fechaIso);
+    return evaluarElegibilidadExamen(
+      alumnoId,
+      fechaReferencia: dia != null && dia.isAfter(hoy) ? dia : hoy,
+    );
+  }
+
   /// Evalúa si un alumno cumple los 3 requisitos para ascender al siguiente
   /// grado en el escalafón: asistencias mínimas, meses mínimos en el grado
   /// actual y pagos de mensualidad al corriente.
@@ -1633,7 +1647,15 @@ class MotorDoyang {
     final enOrden = List<ConvocatoriaExamen>.of(convocatoriasExamen)
       ..sort((a, b) => a.fechaIso.compareTo(b.fechaIso));
     for (final c in enOrden) {
-      if (!c.cerrada && c.fechaIso.compareTo(hoyIso) >= 0) return c;
+      if (c.cerrada || c.fechaIso.compareTo(hoyIso) < 0) continue;
+      // Con dos el mismo día, al terminar de firmar uno sigue el otro.
+      bool terminado(ConvocatoriaExamen e) =>
+          e.bloques.isNotEmpty && e.bloques.every((b) => b.firmado);
+      if (!terminado(c)) return c;
+      return enOrden
+              .where((o) => o.fechaIso == c.fechaIso && !o.cerrada && !terminado(o))
+              .firstOrNull ??
+          c;
     }
     return enOrden.last;
   }
@@ -1692,10 +1714,9 @@ class MotorDoyang {
       );
     }
 
-    final dictamen = evaluarElegibilidadExamen(
-      alumnoId,
-      fechaReferencia: fechaReferencia,
-    );
+    final dictamen = fechaReferencia == null
+        ? elegibilidadPara(convocatoria, alumnoId)
+        : evaluarElegibilidadExamen(alumnoId, fechaReferencia: fechaReferencia);
     final siguienteGrado = dictamen.siguienteGrado;
     if (siguienteGrado == null) {
       throw StateError('El alumno no tiene un siguiente grado disponible.');
@@ -2418,6 +2439,16 @@ class MotorDoyang {
   // CAMBIOS QUE LLEGAN DE TABLETS Y CELULARES
   // ===========================================================================
 
+  /// Da por vistos cambios que eran de los datos de ejemplo, sin aplicarlos. No
+  /// se decide por su hora: el reloj de una tablet puede ir mal.
+  void saltarCambiosRemotos(List<CambioRemoto> cambios) {
+    for (final c in cambios) {
+      if (c.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
+      ultimaSecuenciaCambiosRemotos = c.secuencia;
+      ultimoCambioRemotoIdOpcional = c.id;
+    }
+  }
+
   /// Aplica, en orden, lo que mandaron las tablets y celulares (calificaciones
   /// y firmas del sinodal, asistencias del instructor). Cada cambio pasa por
   /// las mismas reglas que si se hiciera en esta computadora; el que no las
@@ -2447,8 +2478,7 @@ class MotorDoyang {
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
       if (yaRecibidos.contains(_claveDe(cambio)) ||
-          _esCambioPropio(cambio) ||
-          _esDeAntesDeEmpezar(cambio)) {
+          _esCambioPropio(cambio)) {
         ultimaSecuenciaCambiosRemotos = cambio.secuencia;
         ultimoCambioRemotoIdOpcional = cambio.id;
         continue;
@@ -2561,13 +2591,6 @@ class MotorDoyang {
   /// Con un prefijo que dio el servidor nadie más lo usa, así que basta el
   /// prefijo (la cola solo guarda los últimos enviados). Con el de la academia
   /// otro aparato podría usar el mismo, y se revisa la cola.
-  /// Se registró cuando todavía estaban los datos de ejemplo.
-  bool _esDeAntesDeEmpezar(CambioRemoto c) {
-    final empezado = DateTime.tryParse(empezadoEnIsoOpcional ?? '');
-    final creado = DateTime.tryParse(c.creadoEnIso);
-    return empezado != null && creado != null && creado.isBefore(empezado);
-  }
-
   bool _esCambioPropio(CambioRemoto c) =>
       colaOutbox.any((e) => e.id == c.id) ||
       (prefijoAparatoOpcional != null &&

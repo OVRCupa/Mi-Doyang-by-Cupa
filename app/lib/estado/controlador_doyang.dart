@@ -1065,6 +1065,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           desde: motor.ultimaSecuenciaCambiosRemotos,
         );
         if (paquete.cambios.isEmpty) break;
+        if (_servidorConLoDeEjemplo) {
+          motor.saltarCambiosRemotos(paquete.cambios);
+          if (!paquete.hayMas) break;
+          continue;
+        }
         final r = motor.aplicarCambiosRemotos(paquete.cambios);
         resultado = ResultadoCambiosRemotos(
           aplicados: resultado.aplicados + r.aplicados,
@@ -1171,6 +1176,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String token,
   ) async {
     final motor = state.motor;
+    _servidorConLoDeEjemplo = false;
     final paquete = await cliente.traerCambios(
       config,
       token,
@@ -1184,6 +1190,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             _comienzoDe(identidad) == motor.empezadoEnIsoOpcional);
     if (identidad.isNotEmpty && esElMismo) {
       motor.identidadServidorOpcional = identidad;
+      _servidorConLoDeEjemplo =
+          motor.empezadoEnIsoOpcional != null && _comienzoDe(identidad) == null;
       final actual = paquete.secuenciaActual;
       final local = motor.ultimaSecuenciaCambiosRemotos;
       final ultimoId = motor.ultimoCambioRemotoIdOpcional;
@@ -1233,6 +1241,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     );
     return false;
   }
+
+  /// Aquí ya se quitaron los datos de ejemplo y el servidor todavía los tiene:
+  /// lo que traiga de otros aparatos es de antes y no se aplica.
+  bool _servidorConLoDeEjemplo = false;
 
   static String _baseDe(String identidad) => identidad.split('#').first;
 

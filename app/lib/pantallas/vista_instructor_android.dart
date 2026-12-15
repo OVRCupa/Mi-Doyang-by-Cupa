@@ -30,6 +30,7 @@ class _VistaInstructorAndroidState
   int _submodoIndex = 0; // 0 = Pase de lista, 1 = Evaluar examen
   String _grupoSeleccionado = 'todos';
   int _bloqueExamen = 1;
+  String? _examenElegidoId;
 
   @override
   Widget build(BuildContext context) {
@@ -285,11 +286,20 @@ class _VistaInstructorAndroidState
       );
     }
 
-    final convocatoria = estado.motor.examenVigente(
-      hoyIso(),
-    )!;
+    final vigente = estado.motor.examenVigente(hoyIso())!;
+    final elegido =
+        convocatorias.where((c) => c.id == _examenElegidoId).firstOrNull;
+    final convocatoria = elegido ?? vigente;
+    // Solo se ofrece elegir si hay más de un examen ese mismo día.
+    final delMismoDia = convocatorias
+        .where((c) => c.fechaIso == convocatoria.fechaIso)
+        .toList();
     final inscripciones = estado.motor.inscripcionesExamen
-        .where((i) => i.convocatoriaId == convocatoria.id)
+        .where(
+          (i) =>
+              i.convocatoriaId == convocatoria.id &&
+              !estado.motor.obtenerAlumnoPorId(i.alumnoId).bloqueadoArco,
+        )
         .toList();
     final bloques = convocatoria.bloques;
     final bloqueElegido = bloques.any((b) => b.numero == _bloqueExamen)
@@ -308,6 +318,25 @@ class _VistaInstructorAndroidState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (delMismoDia.length > 1) ...<Widget>[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final c in delMismoDia)
+                  ChoiceChip(
+                    key: Key('chip-examen-instructor-${c.id}'),
+                    label: Text(c.titulo),
+                    selected: c.id == convocatoria.id,
+                    onSelected: (_) => setState(() {
+                      _examenElegidoId = c.id;
+                      _bloqueExamen = 1;
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             convocatoria.titulo,
             style: TipografiaDoyang.subtituloSeccion(),
@@ -347,7 +376,7 @@ class _VistaInstructorAndroidState
             SizedBox(
               height: 560,
               child: CalificarPorFila(
-                key: ValueKey<int>(bloqueElegido),
+                key: ValueKey<String>('${convocatoria.id}-$bloqueElegido'),
                 convocatoria: convocatoria,
                 bloque: bloqueElegido,
                 inscripciones: inscripciones,

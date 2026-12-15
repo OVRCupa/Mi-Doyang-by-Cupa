@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
@@ -91,6 +93,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     super.initState();
     final estadoInicial = ref.read(controladorDoyangProvider);
     final acad = estadoInicial.motor.academia;
+    _huellaAcademia = _huellaDe(acad);
     _busquedaCtrl.text = estadoInicial.filtroBusqueda;
     _nombreAcadCtrl = TextEditingController(text: acad.nombre);
     _lemaAcadCtrl = TextEditingController(text: acad.lema);
@@ -119,7 +122,12 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     );
   }
 
+  String? _huellaAcademia;
+
+  static String _huellaDe(AcademiaConfig acad) => jsonEncode(acad.toJson());
+
   void _sincronizarCamposAcademia(AcademiaConfig acad) {
+    _huellaAcademia = _huellaDe(acad);
     if (_nombreAcadCtrl.text != acad.nombre) _nombreAcadCtrl.text = acad.nombre;
     if (_lemaAcadCtrl.text != acad.lema) _lemaAcadCtrl.text = acad.lema;
     if (_telefonoAcadCtrl.text != acad.telefono) {
@@ -205,23 +213,12 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           _busquedaCtrl.text != next.filtroBusqueda) {
         _busquedaCtrl.text = next.filtroBusqueda;
       }
-      final prevAcad = prev?.motor.academia;
-      final nextAcad = next.motor.academia;
-      if (prevAcad == null ||
-          prevAcad.nombre != nextAcad.nombre ||
-          prevAcad.lema != nextAcad.lema ||
-          prevAcad.colorPrimarioHex != nextAcad.colorPrimarioHex ||
-          prevAcad.mensualidadBaseCentavos !=
-              nextAcad.mensualidadBaseCentavos ||
-          prevAcad.descuentoSegundoHermanoPct !=
-              nextAcad.descuentoSegundoHermanoPct ||
-          prevAcad.descuentoTercerHermanoPct !=
-              nextAcad.descuentoTercerHermanoPct ||
-          prevAcad.instructoresActivosCount !=
-              nextAcad.instructoresActivosCount ||
-          prevAcad.nominaMensualSueldosCentavos !=
-              nextAcad.nominaMensualSueldosCentavos) {
-        _sincronizarCamposAcademia(nextAcad);
+      // El motor es el mismo objeto antes y después: se compara con lo que
+      // quedó en los campos, no con `prev`.
+      final acad = next.motor.academia;
+      if (_huellaDe(acad) != _huellaAcademia) _sincronizarCamposAcademia(acad);
+      if (next.motor.tutores.every((t) => t.id != _tutorExistenteParaHermanoId)) {
+        _tutorExistenteParaHermanoId = null;
       }
       if (prev?.solicitudFocoBusqueda != next.solicitudFocoBusqueda) {
         _busquedaFocusNode.requestFocus();
@@ -1540,7 +1537,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     final filtro = estado.filtroExamenes;
 
     final candidatosFiltrados = todosActivos.where((al) {
-      final dictamen = estado.motor.evaluarElegibilidadExamen(al.id);
+      final dictamen = estado.motor.elegibilidadPara(convocatoria, al.id);
       final insc = estado.motor.inscripcionesExamen
           .where(
             (i) => i.convocatoriaId == convocatoria.id && i.alumnoId == al.id,
@@ -2804,7 +2801,7 @@ class _FilaCandidatoExamen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dictamen = estado.motor.evaluarElegibilidadExamen(alumno.id);
+    final dictamen = estado.motor.elegibilidadPara(convocatoria, alumno.id);
     final inscripcion = estado.motor.inscripcionesExamen
         .where(
           (i) =>
@@ -2902,13 +2899,19 @@ class _FilaCandidatoExamen extends StatelessWidget {
                   !cargoExamen.estaLiquidado)
                 OutlinedButton(
                   key: Key('btn-pagar-examen-${alumno.id}'),
-                  onPressed: () => ctrl.cobrarCargos(
-                    tutorId: alumno.tutorId,
-                    abonosPorCargoId: <String, int>{
-                      cargoExamen.id: cargoExamen.saldoCentavos,
-                    },
-                    metodoPago: MetodoPago.efectivo,
-                  ),
+                  onPressed: () {
+                    // Un doble toque no debe avisar que falló lo ya cobrado.
+                    final yaCobrado = estado.motor.cargos
+                        .any((c) => c.id == cargoExamen.id && c.estaLiquidado);
+                    if (yaCobrado) return;
+                    ctrl.cobrarCargos(
+                      tutorId: alumno.tutorId,
+                      abonosPorCargoId: <String, int>{
+                        cargoExamen.id: cargoExamen.saldoCentavos,
+                      },
+                      metodoPago: MetodoPago.efectivo,
+                    );
+                  },
                   child: Text(
                     'Cobrar examen (${formatearMxn(cargoExamen.saldoCentavos)})',
                   ),
