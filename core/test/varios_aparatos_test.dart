@@ -75,6 +75,9 @@ TicketPago _cobrar(MotorDoyang m, String tutorId, Map<String, int> abonos) => m.
     );
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   test('Cada aparato arma folios e ids con su propio prefijo y no se repiten', () {
     final pc = _aparato('CAJA1');
     final tablet = _aparato('TAB1');

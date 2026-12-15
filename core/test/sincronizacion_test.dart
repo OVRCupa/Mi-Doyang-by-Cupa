@@ -122,6 +122,9 @@ void _calificarTodo(ExamenSinodal examen, String inscripcionId, double calificac
 }
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   group('QR para entrar desde la tablet', () {
     test('lleva la dirección del servidor y el código, y se lee igual', () {
       final enlace = EnlaceEntrada(servidor: 'http://192.168.1.50:8097/', codigo: _codigo);

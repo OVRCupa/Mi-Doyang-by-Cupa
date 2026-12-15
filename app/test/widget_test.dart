@@ -7,6 +7,7 @@ import 'package:mi_doyang_app/main.dart';
 import 'package:mi_doyang_app/theme/belt_widget.dart';
 import 'package:mi_doyang_app/theme/logo_mi_doyang.dart';
 import 'package:mi_doyang_app/theme/ticket_termico_widget.dart';
+import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 Widget _crearAppPrueba({
   double escalaTexto = 1.0,
@@ -25,6 +26,9 @@ Widget _crearAppPrueba({
 }
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   testWidgets(
     'Dashboard de Inicio minimalista Opción A (1366x840) muestra academia, cantidad de alumnos/integrantes, ingresos estimados, obtenidos y sin selectores de color',
     (WidgetTester tester) async {

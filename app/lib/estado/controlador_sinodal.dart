@@ -275,7 +275,7 @@ class ControladorSinodal extends Notifier<EstadoSinodal> {
     );
   }
 
-  String _ahora() => DateTime.now().toUtc().toIso8601String();
+  String _ahora() => ahoraIso();
 
   void abrir() {
     state = state.copyWith(abierto: true);

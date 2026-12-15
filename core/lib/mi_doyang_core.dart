@@ -15,5 +15,6 @@ export 'src/familia_alumnos.dart';
 export 'src/gastos.dart';
 export 'src/motor_doyang.dart';
 export 'src/reglas_color.dart';
+export 'src/reloj.dart';
 export 'src/sincronizacion.dart';
 export 'src/torneos.dart';

@@ -44,6 +44,9 @@ void _calificarTodo(MotorDoyang motor, String inscripcionId, double calificacion
 }
 
 void main() {
+  setUp(() => relojDoyang = () => DateTime.utc(2026, 11, 23, 18));
+  tearDown(() => relojDoyang = DateTime.now);
+
   group('Hoja de examen de 5 secciones', () {
     test('las 5 secciones siguen el orden de la hoja de papel', () {
       expect(

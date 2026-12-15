@@ -1,3 +1,5 @@
+import 'reloj.dart';
+
 /// Excepción lanzada cuando una operación viola las reglas de privacidad
 /// por diseño o la LFPDPPP 2025 (menores de edad, datos sensibles de salud,
 /// tarjetas bancarias PAN/CVV o responsivas obligatorias).
@@ -236,9 +238,9 @@ class Alumno {
       (alergiasCuidadosOpcional != null &&
           alergiasCuidadosOpcional!.trim().isNotEmpty);
 
-  /// Calcula la edad cumplida en años a la [fechaReferencia] (por defecto `2026-11-23`).
+  /// Calcula la edad cumplida en años a la [fechaReferencia] (por defecto el día local de [relojDoyang]).
   int calcularEdadAnios({DateTime? fechaReferencia}) {
-    final ref = fechaReferencia ?? DateTime.utc(2026, 11, 23);
+    final ref = fechaReferencia ?? relojDoyang().toLocal();
     final nacimiento = DateTime.parse(fechaNacimientoIso);
     var edad = ref.year - nacimiento.year;
     if (ref.month < nacimiento.month ||
