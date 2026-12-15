@@ -8,6 +8,7 @@ import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/organizar_examen.dart';
+import '../widgets/preparar_examen.dart';
 import 'pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
 
 /// Vista 1 · Escritorio Windows — Recepción, Caja Offline-First y Administración
@@ -45,12 +46,19 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   final TextEditingController _correoTutorCtrl = TextEditingController();
   final TextEditingController _nombreAlumnoCtrl = TextEditingController();
   final TextEditingController _apellidosAlumnoCtrl = TextEditingController();
-  final TextEditingController _fechaNacAlumnoCtrl =
-      TextEditingController(text: '2016-08-15');
+  final TextEditingController _fechaNacAlumnoCtrl = TextEditingController();
+  final TextEditingController _horarioAlumnoCtrl = TextEditingController();
+  final TextEditingController _fechaCintaCtrl = TextEditingController();
+  final TextEditingController _clasesCintaCtrl = TextEditingController();
+  String? _gradoAltaId;
+  SexoRama? _ramaAlta;
+
+  /// Examen que se eligió ver. Sin elegir, se ve el que toca.
+  String? _examenElegidoId;
   final TextEditingController _tipoSangreCtrl = TextEditingController();
   final TextEditingController _alergiasCtrl = TextEditingController();
-  bool _patriaPotestad = true;
-  bool _avisoIntegral = true;
+  bool _patriaPotestad = false;
+  bool _avisoIntegral = false;
   bool _consentimientoSalud = false;
   bool _consentimientoFoto = false;
   bool _consentimientoPromociones = false;
@@ -157,6 +165,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     _nombreAlumnoCtrl.dispose();
     _apellidosAlumnoCtrl.dispose();
     _fechaNacAlumnoCtrl.dispose();
+    _horarioAlumnoCtrl.dispose();
+    _fechaCintaCtrl.dispose();
+    _clasesCintaCtrl.dispose();
     _tipoSangreCtrl.dispose();
     _alergiasCtrl.dispose();
     _pesoTorneoCtrl.dispose();
@@ -978,29 +989,26 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   // ── SECCIÓN 1: M2 · ALUMNOS, FAMILIAS Y PRIVACIDAD ARCO (LFPDPPP 2025) ──
 
   void _guardarAltaFamiliaAlumno(ControladorDoyang ctrl) {
-    // BUG-014: Si el campo nunca se tocó ("") conserva el valor rápido de prueba;
-    // si contiene solo espacios ("   ") envía "" para que el dominio lo rechace.
-    String resolverCampo(TextEditingController c, String respaldoSiVacio) {
-      if (c.text.isEmpty) return respaldoSiVacio;
-      return c.text;
-    }
-
+    final clases = _clasesCintaCtrl.text.trim();
     final ok = ctrl.registrarFamiliaYAlumno(
-      nombreTutor: resolverCampo(_nombreTutorCtrl, 'Tutor Nuevo'),
-      telefonoWhatsapp: resolverCampo(_telefonoTutorCtrl, '5500001111'),
-      correoTutor: resolverCampo(_correoTutorCtrl, 'tutor@familia.mx'),
+      nombreTutor: _nombreTutorCtrl.text,
+      telefonoWhatsapp: _telefonoTutorCtrl.text,
+      correoTutor: _correoTutorCtrl.text,
       parentesco: 'Tutor legal',
       declaracionPatriaPotestad: _patriaPotestad,
       aceptoAvisoIntegral: _avisoIntegral,
       consentimientoSaludExpreso: _consentimientoSalud,
       consentimientoFotoInterna: _consentimientoFoto,
       consentimientoPromociones: _consentimientoPromociones,
-      nombreAlumno: resolverCampo(_nombreAlumnoCtrl, 'Nuevo'),
-      apellidosAlumno: resolverCampo(_apellidosAlumnoCtrl, 'Alumno'),
+      nombreAlumno: _nombreAlumnoCtrl.text,
+      apellidosAlumno: _apellidosAlumnoCtrl.text,
       fechaNacimientoIso: _fechaNacAlumnoCtrl.text,
-      sexoRama: SexoRama.varonil,
-      gradoActualId: 'grado-10-kup',
-      horarioGrupo: 'Infantil Principiantes 17:00',
+      sexoRama: _ramaAlta,
+      gradoActualId: _gradoAltaId,
+      horarioGrupo: _horarioAlumnoCtrl.text,
+      fechaUltimoGradoIso: _fechaCintaCtrl.text,
+      // Lo que no sea un número no pasa como cero.
+      asistenciasEnGradoActual: clases.isEmpty ? 0 : (int.tryParse(clases) ?? -1),
       tipoSangreOpcional: _tipoSangreCtrl.text,
       alergiasCuidadosOpcional: _alergiasCtrl.text,
       tutorExistenteId: _tutorExistenteParaHermanoId,
@@ -1013,8 +1021,16 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         _correoTutorCtrl.clear();
         _nombreAlumnoCtrl.clear();
         _apellidosAlumnoCtrl.clear();
+        _fechaNacAlumnoCtrl.clear();
+        _fechaCintaCtrl.clear();
+        _clasesCintaCtrl.clear();
+        _gradoAltaId = null;
+        _ramaAlta = null;
         _tipoSangreCtrl.clear();
         _alergiasCtrl.clear();
+        // Cada familia acepta por su cuenta: nada queda marcado de la anterior.
+        _patriaPotestad = false;
+        _avisoIntegral = false;
         _consentimientoSalud = false;
         _consentimientoFoto = false;
         _consentimientoPromociones = false;
@@ -1237,7 +1253,71 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         key: const Key('input-alta-nacimiento-alumno'),
                         controller: _fechaNacAlumnoCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Nacimiento (YYYY-MM-DD)',
+                          labelText: 'Nacimiento (año-mes-día)',
+                          hintText: '2016-08-15',
+                        ),
+                      ),
+                    ];
+                    final camposCinta = <Widget>[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey<String>('input-alta-cinta-${_gradoAltaId ?? ''}'),
+                        initialValue: _gradoAltaId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Cinta actual'),
+                        items: <DropdownMenuItem<String>>[
+                          for (final g in estado.motor.grados)
+                            DropdownMenuItem<String>(
+                              value: g.id,
+                              child: Text(
+                                '${g.codigo} · ${g.nombre}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) => setState(() => _gradoAltaId = v),
+                      ),
+                      TextField(
+                        key: const Key('input-alta-fecha-cinta'),
+                        controller: _fechaCintaCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'La tiene desde (año-mes-día)',
+                          hintText: '2026-06-15',
+                        ),
+                      ),
+                      TextField(
+                        key: const Key('input-alta-clases-cinta'),
+                        controller: _clasesCintaCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Clases en esa cinta',
+                          hintText: '0',
+                        ),
+                      ),
+                    ];
+                    final camposGrupo = <Widget>[
+                      DropdownButtonFormField<SexoRama>(
+                        key: ValueKey<String>('input-alta-rama-${_ramaAlta?.name ?? ''}'),
+                        initialValue: _ramaAlta,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Rama'),
+                        items: const <DropdownMenuItem<SexoRama>>[
+                          DropdownMenuItem<SexoRama>(
+                            value: SexoRama.femenil,
+                            child: Text('Femenil'),
+                          ),
+                          DropdownMenuItem<SexoRama>(
+                            value: SexoRama.varonil,
+                            child: Text('Varonil'),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => _ramaAlta = v),
+                      ),
+                      TextField(
+                        key: const Key('input-alta-horario'),
+                        controller: _horarioAlumnoCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Grupo y horario',
+                          hintText: 'Infantil 17:00',
                         ),
                       ),
                     ];
@@ -1266,6 +1346,24 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                               Expanded(flex: 3, child: camposAlumno[2]),
                             ],
                           ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Expanded(flex: 4, child: camposCinta[0]),
+                              const SizedBox(width: 10),
+                              Expanded(flex: 4, child: camposCinta[1]),
+                              const SizedBox(width: 10),
+                              Expanded(flex: 3, child: camposCinta[2]),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Expanded(flex: 4, child: camposGrupo[0]),
+                              const SizedBox(width: 10),
+                              Expanded(flex: 7, child: camposGrupo[1]),
+                            ],
+                          ),
                         ],
                       );
                     }
@@ -1275,6 +1373,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         for (final w in <Widget>[
                           ...camposTutor,
                           ...camposAlumno,
+                          ...camposCinta,
+                          ...camposGrupo,
                         ]) ...<Widget>[
                           w,
                           const SizedBox(height: 8),
@@ -1402,17 +1502,32 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     EstadoAppDoyang estado,
     ControladorDoyang ctrl,
   ) {
-    if (estado.motor.convocatoriasExamen.isEmpty) {
+    final nuevoExamen = OutlinedButton.icon(
+      key: const Key('examen-nuevo'),
+      onPressed: () async {
+        final id = await crearExamenConDialogo(context, ctrl);
+        if (id != null && mounted) setState(() => _examenElegidoId = id);
+      },
+      icon: const Icon(Icons.add_rounded),
+      label: const Text('Nuevo examen'),
+    );
+    final examenes = estado.motor.convocatoriasExamen;
+    if (examenes.isEmpty) {
       return _TarjetaSeccion(
         titulo: 'Exámenes de grado',
+        accionEncabezado: nuevoExamen,
         hijo: Text(
-          'No hay convocatorias de examen registradas todavía.',
+          'Todavía no hay exámenes. Crea el primero con su fecha y su sinodal.',
           style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
         ),
       );
     }
 
-    final convocatoria = estado.motor.convocatoriasExamen.first;
+    final convocatoria =
+        examenes.where((c) => c.id == _examenElegidoId).firstOrNull ??
+            estado.motor.examenVigente(
+              DateTime.now().toIso8601String().substring(0, 10),
+            )!;
     final todosActivos = estado.motor.alumnosActivos;
     final filtro = estado.filtroExamenes;
 
@@ -1443,6 +1558,23 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          Wrap(
+            spacing: DimensionesDoyang.espacioSm,
+            runSpacing: DimensionesDoyang.espacioSm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (examenes.length > 1)
+                for (final c in examenes)
+                  ChoiceChip(
+                    key: Key('examen-elegir-${c.id}'),
+                    label: Text('${c.titulo} · ${fechaLegible(c.fechaIso)}'),
+                    selected: c.id == convocatoria.id,
+                    onSelected: (_) => setState(() => _examenElegidoId = c.id),
+                  ),
+              nuevoExamen,
+            ],
+          ),
+          const SizedBox(height: 14),
           _TarjetaSeccion(
             titulo: 'Día del examen: bloques, números y asistencia',
             subtitulo: 'Lo que acomodes aquí es lo que ve la tablet del sinodal',
@@ -1994,6 +2126,21 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (estado.motor.tieneDatosDeEjemplo &&
+              estado.rolActivo == RolUsuario.dueno) ...<Widget>[
+            _TarjetaSeccion(
+              titulo: 'Estás viendo datos de ejemplo',
+              subtitulo:
+                  'Cuando termines de probar, quítalos y registra a tus alumnos',
+              accionEncabezado: FilledButton(
+                key: const Key('empezar-academia'),
+                onPressed: () => empezarConMiAcademia(context, ctrl),
+                child: const Text('Empezar con mi academia'),
+              ),
+              hijo: const SizedBox.shrink(),
+            ),
+            const SizedBox(height: 14),
+          ],
           _TarjetaSeccion(
             titulo: 'Ajustes de diseño, plantilla, sueldos y reglas de tu academia',
             subtitulo:
@@ -2638,6 +2785,15 @@ class _FilaCandidatoExamen extends StatelessWidget {
     required this.ctrl,
   });
 
+  void _inscribir(BuildContext context, DictamenElegibilidad dictamen) =>
+      inscribirConDialogo(
+        context,
+        ctrl: ctrl,
+        convocatoria: convocatoria,
+        alumno: alumno,
+        dictamen: dictamen,
+      );
+
   @override
   Widget build(BuildContext context) {
     final dictamen = estado.motor.evaluarElegibilidadExamen(alumno.id);
@@ -2717,15 +2873,22 @@ class _FilaCandidatoExamen extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              if (inscripcion == null && dictamen.elegible)
-                FilledButton(
-                  key: Key('btn-inscribir-examen-${alumno.id}'),
-                  onPressed: () => ctrl.inscribirAExamen(
-                    convocatoriaId: convocatoria.id,
-                    alumnoId: alumno.id,
-                  ),
-                  child: const Text('Inscribir a examen'),
-                ),
+              if (inscripcion == null &&
+                  dictamen.siguienteGrado != null &&
+                  !convocatoria.cerrada &&
+                  // Saltarse un requisito solo lo autoriza el dueño.
+                  (dictamen.elegible || estado.rolActivo == RolUsuario.dueno))
+                dictamen.elegible
+                    ? FilledButton(
+                        key: Key('btn-inscribir-examen-${alumno.id}'),
+                        onPressed: () => _inscribir(context, dictamen),
+                        child: const Text('Inscribir a examen'),
+                      )
+                    : OutlinedButton(
+                        key: Key('btn-autorizar-examen-${alumno.id}'),
+                        onPressed: () => _inscribir(context, dictamen),
+                        child: const Text('Autorizar e inscribir'),
+                      ),
               if (inscripcion != null &&
                   cargoExamen != null &&
                   !cargoExamen.estaLiquidado)

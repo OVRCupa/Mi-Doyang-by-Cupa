@@ -51,7 +51,8 @@ seguir. No se juntan: los que no se elijan quedan en una copia.
 
 ## El día del examen
 
-1. En la computadora, **Exámenes y Cintas**: revisar la fecha, acomodar a los
+1. En la computadora, **Exámenes y Cintas**: crear el examen con **Nuevo examen**
+   (o revisar su fecha), inscribir a los alumnos, acomodar a los
    alumnos en sus bloques y, al imprimir las pegatinas, **Fijar números**. Luego
    **QR del sinodal**, escribir su nombre y **Generar QR**.
 2. En la tablet: abrir Mi Doyang, tocar **Sinodal** y apuntar la cámara al QR.
@@ -76,7 +77,6 @@ vaya, toca el ícono de salir (Terminar en esta tablet).
   gana la última. No usar dos a la vez.
 - Todavía no hay pantalla para retirar el acceso de una tablet perdida.
 - Una vez permitidas las tablets, no hay botón para volver a cerrar el servidor.
-- La app maneja un examen a la vez; todavía no hay pantalla para crear el siguiente.
 - `usesCleartextTraffic="true"` en Android: la tablet habla por `http` dentro
   del Wi-Fi. Regresarlo a `false` cuando el servidor tenga HTTPS.
 - iPhone: todavía no hay app de iOS.

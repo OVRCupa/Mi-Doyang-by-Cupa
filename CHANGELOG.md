@@ -1,6 +1,12 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Preparar un examen de principio a fin:**
+  - **Nuevo examen:** recepción crea los que haga falta y elige cuál ver. Sin elegir, se ve el próximo.
+  - **Inscribir:** siempre pide la autorización del padre o tutor. El dueño puede inscribir a quien no cumple clases, meses o pagos, con su motivo; queda en la bitácora.
+  - **Alta de alumnos:** se captura la cinta, desde cuándo la tiene, sus clases, rama y grupo. Antes todos entraban en cinta blanca y los campos vacíos se llenaban con datos inventados.
+  - **Consentimientos:** ninguna casilla viene marcada, y se limpian después de cada familia.
+  - **Empezar con mi academia** (Ajustes): quita los datos de ejemplo, conserva cintas y tarifas y guarda una copia.
 - **Servidor central, Fase 2b (la app usa los varios aparatos):**
   - El servidor reparte un prefijo único por aparato (`POST /api/v1/aparatos/prefijo`, tabla `prefijos_aparatos`, migración `006`). La computadora de siempre conserva el de la caja (`CAJA1`) si ya emitió folios con él; otra computadora recibe `CAJA2`; las tablets cuentan aparte (`TAB1`, `TAB2`…). Un servidor 1.1.0 sin esta ruta se deja como estaba.
   - Con prefijo dado por el servidor, el aparato reconoce lo propio por el prefijo aunque ya no esté en su cola de envíos.

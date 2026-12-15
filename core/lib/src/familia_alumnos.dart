@@ -383,6 +383,13 @@ void validarPrivacidadAlumno({
   }
 }
 
+/// `true` si [texto] es un día que existe, escrito `AAAA-MM-DD`.
+bool esDiaIso(String texto) {
+  // DateTime acepta 2026-02-31 y lo recorre a marzo: se compara de vuelta.
+  final fecha = DateTime.tryParse('${texto}T00:00:00Z');
+  return fecha != null && fecha.toIso8601String().substring(0, 10) == texto;
+}
+
 /// Limpia los campos sensibles de salud de un [Alumno] cuando el tutor no ha
 /// otorgado o ha revocado `consentimientoSaludExpreso`.
 Alumno limpiarDatosSaludSinConsentimiento({

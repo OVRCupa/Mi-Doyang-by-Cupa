@@ -288,6 +288,14 @@ void main() {
         find.byKey(const Key('btn-inscribir-examen-alumno-mateo')),
       );
       await tester.pumpAndSettle();
+      // Sin la autorización del tutor no se inscribe.
+      await tester.tap(find.byKey(const Key('inscribir-confirmar')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Marca la casilla'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('inscribir-autorizacion')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('inscribir-confirmar')));
+      await tester.pumpAndSettle();
 
       // 2. Cobrar el derecho a examen de Mateo
       await tester.ensureVisible(

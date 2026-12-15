@@ -360,4 +360,53 @@ void main() {
     );
     expect(() => cambiar('2027-04-01'), throwsStateError);
   });
+
+  group('Examen nuevo', () {
+    MotorDoyang motor() => MotorDoyang.demo();
+
+    test('valida nombre, sinodal y fecha que exista', () {
+      for (final (t, f, s) in <(String, String, String)>[
+        ('', '2027-03-20', 'Kim'),
+        ('Examen', '2027-02-31', 'Kim'),
+        ('Examen', '20/03/2027', 'Kim'),
+        ('Examen', '2027-03-20', ' '),
+      ]) {
+        final m = motor();
+        expect(() => m.crearExamen(titulo: t, fechaIso: f, sinodal: s), throwsArgumentError);
+        expect(m.convocatoriasExamen, hasLength(1));
+      }
+    });
+
+    test('el que toca es el más próximo; si ya pasaron todos, el último', () {
+      final m = motor();
+      final marzo = m.crearExamen(titulo: 'Marzo', fechaIso: '2027-03-20', sinodal: 'Kim');
+      final enero = m.crearExamen(titulo: 'Enero', fechaIso: '2027-01-15', sinodal: 'Kim');
+      expect(m.examenVigente('2026-12-12')!.id, 'conv-invierno-2026');
+      expect(m.examenVigente('2026-12-13')!.id, enero.id);
+      expect(m.examenVigente('2027-01-16')!.id, marzo.id);
+      expect(m.examenVigente('2028-01-01')!.id, marzo.id);
+    });
+
+    test('empezar sin datos de ejemplo conserva cintas, tarifas y numeración', () {
+      final m = motor()..ligarAServidor('srv', desde: 7);
+      final cintas = m.grados.length;
+      final mensualidad = m.academia.mensualidadBaseCentavos;
+      m.empezarSinDatosDeEjemplo(nombreAcademia: ' Doyang Real ');
+      expect(m.academia.nombre, 'Doyang Real');
+      expect(m.academia.rfcOpcional, isNull);
+      expect(m.academia.mensualidadBaseCentavos, mensualidad);
+      expect(m.grados, hasLength(cintas));
+      expect(m.alumnos.length + m.tickets.length + m.cargos.length + m.torneos.length, 0);
+      expect(m.ultimaSecuenciaCambiosRemotos, 7);
+      expect(m.bitacoraAuditoria.single.accion, 'QUITAR_DATOS_DE_EJEMPLO');
+      expect(MotorDoyang.fromJson(m.toJson()).tieneDatosDeEjemplo, isFalse);
+      expect(() => m.empezarSinDatosDeEjemplo(nombreAcademia: 'X'), throwsStateError);
+    });
+
+    test('con nombre vacío no borra nada', () {
+      final m = motor();
+      expect(() => m.empezarSinDatosDeEjemplo(nombreAcademia: ' '), throwsArgumentError);
+      expect(m.alumnos, hasLength(3));
+    });
+  });
 }

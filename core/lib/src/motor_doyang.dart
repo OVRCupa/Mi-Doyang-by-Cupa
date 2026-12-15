@@ -363,6 +363,61 @@ class MotorDoyang {
     );
   }
 
+  /// `true` mientras sigan los alumnos inventados con los que se abre la app.
+  bool get tieneDatosDeEjemplo => alumnos.any((a) => _alumnosDeEjemplo.contains(a.id));
+
+  static const _alumnosDeEjemplo = <String>{
+    'alumno-mateo',
+    'alumno-sofia',
+    'alumno-diego',
+  };
+
+  /// Quita todo lo registrado para empezar con la academia de verdad. Conserva
+  /// cintas, tarifas, el consecutivo de ids y hasta dónde va con el servidor.
+  void empezarSinDatosDeEjemplo({required String nombreAcademia}) {
+    if (!tieneDatosDeEjemplo) {
+      throw StateError('Los datos de ejemplo ya se habían quitado.');
+    }
+    final nueva = academia.copyWith(
+      nombre: nombreAcademia.trim(),
+      lema: '',
+      telefono: '',
+      direccion: '',
+      limpiarRfc: true,
+      nominaMensualSueldosCentavos: 0,
+    );
+    for (final lista in <List<Object?>>[
+      tutores,
+      alumnos,
+      asistencias,
+      cargos,
+      tickets,
+      gastos,
+      convocatoriasExamen,
+      inscripcionesExamen,
+      historialGrados,
+      productosEquipo,
+      pedidosEquipo,
+      torneos,
+      inscripcionesTorneo,
+      colaOutbox,
+      bitacoraAuditoria,
+      cambiosOmitidos,
+    ]) {
+      lista.clear();
+    }
+    _promocionesRecientes.clear();
+    _registrarBitacora(
+      actorUsuarioId: 'dueno-1',
+      rolActor: RolUsuario.dueno,
+      accion: 'QUITAR_DATOS_DE_EJEMPLO',
+      entidad: 'academia',
+      registroId: academia.id,
+      detalle: 'Se quitaron los datos de ejemplo para empezar con ${nueva.nombre}.',
+    );
+    actualizarAcademia(nueva);
+  }
+
   void guardarGradoCinta(
     GradoCinta grado, {
     String actorUsuarioId = 'dueno-1',
@@ -1520,6 +1575,51 @@ class MotorDoyang {
     return convocatoria;
   }
 
+  /// Crea un examen nuevo, sin bloques ni alumnos.
+  ConvocatoriaExamen crearExamen({
+    required String titulo,
+    required String fechaIso,
+    required String sinodal,
+  }) {
+    final datos = _validarDatosExamen(titulo, fechaIso, sinodal);
+    return crearConvocatoriaExamen(
+      ConvocatoriaExamen(
+        id: _siguienteId('conv'),
+        academiaId: academia.id,
+        titulo: datos.titulo,
+        fechaIso: datos.fechaIso,
+        sinodal: datos.sinodal,
+      ),
+    );
+  }
+
+  /// El examen que toca: el más próximo desde [hoyIso]; si ya no hay, el último
+  /// que se hizo.
+  ConvocatoriaExamen? examenVigente(String hoyIso) {
+    if (convocatoriasExamen.isEmpty) return null;
+    final enOrden = List<ConvocatoriaExamen>.of(convocatoriasExamen)
+      ..sort((a, b) => a.fechaIso.compareTo(b.fechaIso));
+    for (final c in enOrden) {
+      if (!c.cerrada && c.fechaIso.compareTo(hoyIso) >= 0) return c;
+    }
+    return enOrden.last;
+  }
+
+  static ({String titulo, String fechaIso, String sinodal}) _validarDatosExamen(
+    String titulo,
+    String fechaIso,
+    String sinodal,
+  ) {
+    if (titulo.trim().isEmpty || sinodal.trim().isEmpty) {
+      throw ArgumentError('Escribe el nombre del examen y del sinodal.');
+    }
+    final dia = fechaIso.trim();
+    if (!esDiaIso(dia)) {
+      throw ArgumentError('Escribe la fecha así: 2027-03-20 (año-mes-día).');
+    }
+    return (titulo: titulo.trim(), fechaIso: dia, sinodal: sinodal.trim());
+  }
+
   /// Inscribe a un alumno a una [ConvocatoriaExamen] generando el cargo por
   /// derecho a examen del grado aspirado.
   InscripcionExamen inscribirAlumnoExamen({
@@ -1900,19 +2000,11 @@ class MotorDoyang {
     if (convocatoria.cerrada || convocatoria.bloques.any((b) => b.firmado)) {
       throw StateError('Ese examen ya tiene bloques firmados; sus datos no cambian.');
     }
-    if (titulo.trim().isEmpty || sinodal.trim().isEmpty) {
-      throw ArgumentError('Escribe el nombre del examen y del sinodal.');
-    }
-    final dia = fechaIso.trim();
-    final fecha = DateTime.tryParse('${dia}T00:00:00Z');
-    // DateTime acepta 2026-02-31 y lo recorre a marzo: se compara de vuelta.
-    if (fecha == null || fecha.toIso8601String().substring(0, 10) != dia) {
-      throw ArgumentError('Escribe la fecha así: 2027-03-20 (año-mes-día).');
-    }
+    final datos = _validarDatosExamen(titulo, fechaIso, sinodal);
     final actualizada = convocatoria.copyWith(
-      titulo: titulo.trim(),
-      fechaIso: dia,
-      sinodal: sinodal.trim(),
+      titulo: datos.titulo,
+      fechaIso: datos.fechaIso,
+      sinodal: datos.sinodal,
     );
     convocatoriasExamen[idx] = actualizada;
     _encolarOutbox(

@@ -1,0 +1,205 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mi_doyang_app/estado/almacen_doyang.dart';
+import 'package:mi_doyang_app/estado/controlador_doyang.dart';
+import 'package:mi_doyang_app/main.dart';
+import 'package:mi_doyang_core/mi_doyang_core.dart';
+
+import 'ayudas_alta.dart';
+
+void main() {
+  final hoy = DateTime.now().toIso8601String().substring(0, 10);
+  late AlmacenMemoriaDoyang almacen;
+  late ProviderContainer c;
+
+  EstadoAppDoyang estado() => c.read(controladorDoyangProvider);
+  ControladorDoyang ctrl() => c.read(controladorDoyangProvider.notifier);
+
+  setUp(() {
+    almacen = AlmacenMemoriaDoyang();
+    c = ProviderContainer(
+      overrides: [
+        almacenDoyangProvider.overrideWithValue(almacen),
+        sincronizacionAutomaticaProvider.overrideWithValue(false),
+        iniciarEnPantallaInicioProvider.overrideWithValue(false),
+      ],
+    );
+  });
+  tearDown(() => c.dispose());
+
+  Future<void> montar(WidgetTester tester, Size tamano, {double letra = 1}) async {
+    await tester.binding.setSurfaceSize(tamano);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MediaQuery(
+          data: MediaQueryData(size: tamano, textScaler: TextScaler.linear(letra)),
+          child: const MiDoyangApp(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tocar(WidgetTester tester, Finder f) async {
+    await tester.ensureVisible(f);
+    await tester.pumpAndSettle();
+    await tester.tap(f);
+    await tester.pumpAndSettle();
+  }
+
+  Finder k(String llave) => find.byKey(Key(llave));
+
+  testWidgets('de cero a la firma: academia, alumno, examen, pago y cinta nueva',
+      (tester) async {
+    await montar(tester, const Size(1366, 900));
+
+    // 1. Se quitan los datos de ejemplo.
+    await tocar(tester, k('nav-recepcion-5'));
+    await tocar(tester, k('empezar-academia'));
+    await tocar(tester, k('empezar-confirmar'));
+    expect(find.textContaining('Escribe el nombre'), findsOneWidget);
+    await tester.enterText(k('empezar-nombre'), 'Doyang Prueba');
+    await tocar(tester, k('empezar-confirmar'));
+    expect(estado().motor.academia.nombre, 'Doyang Prueba');
+    expect(estado().motor.alumnos, isEmpty);
+    expect(k('empezar-academia'), findsNothing);
+
+    // Ninguna sección se rompe vacía.
+    for (var i = 0; i < 6; i++) {
+      await tocar(tester, k('nav-recepcion-$i'));
+      expect(tester.takeException(), isNull, reason: 'sección $i vacía');
+    }
+
+    // 2. Alta: nada viene marcado ni inventado.
+    await tocar(tester, k('nav-recepcion-1'));
+    final guardar =
+        find.widgetWithText(FilledButton, 'Guardar expediente con consentimientos');
+    await tocar(tester, guardar);
+    expect(estado().motor.alumnos, isEmpty);
+    await llenarAlta(tester);
+    await tocar(tester, find.textContaining('[Obligatorio menores]'));
+    await tocar(tester, find.textContaining('[Obligatorio] He leído'));
+    await tocar(tester, guardar);
+    expect(estado().avisoError, isNull);
+    final alumno = estado().motor.alumnos.single;
+    expect(alumno.fechaUltimoGradoIso, '2026-06-15');
+    expect(alumno.sexoRama, SexoRama.femenil);
+    for (final casilla in tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile))) {
+      expect(casilla.value, isFalse, reason: 'cada familia acepta por su cuenta');
+    }
+
+    // 3. Examen nuevo, hoy.
+    await tocar(tester, k('nav-recepcion-2'));
+    await tocar(tester, k('examen-nuevo'));
+    await tester.enterText(k('nuevo-examen-titulo'), 'Examen de prueba');
+    await tester.enterText(k('nuevo-examen-sinodal'), 'Sinodal Uno');
+    await tester.enterText(k('nuevo-examen-fecha'), '2026-01-05');
+    await tocar(tester, k('nuevo-examen-crear'));
+    expect(find.textContaining('ya pasó'), findsOneWidget);
+    await tester.enterText(k('nuevo-examen-fecha'), hoy);
+    await tocar(tester, k('nuevo-examen-crear'));
+    final examen = estado().motor.convocatoriasExamen.single;
+    expect(examen.titulo, 'Examen de prueba');
+
+    // 4. No cumple clases: se autoriza con motivo y queda en la bitácora.
+    await tocar(tester, k('btn-autorizar-examen-${alumno.id}'));
+    await tocar(tester, k('inscribir-autorizacion'));
+    await tocar(tester, k('inscribir-confirmar'));
+    expect(estado().motor.inscripcionesExamen, isEmpty);
+    await tester.enterText(k('inscribir-motivo'), 'Ya cumplía');
+    await tocar(tester, k('inscribir-confirmar'));
+    final insc = estado().motor.inscripcionesExamen.single;
+    expect(insc.excepcionAutorizada, isTrue);
+    expect(
+      estado().motor.bitacoraAuditoria.last.detalle,
+      contains('Ya cumplía'),
+    );
+
+    // 5. Bloque, pago, calificación y firma.
+    ctrl().organizarBloquesExamen(
+      convocatoriaId: examen.id,
+      bloques: <BloqueExamen>[
+        BloqueExamen(numero: 1, horaInicio: '09:00', horaFin: '10:00'),
+      ],
+    );
+    ctrl().asignarBloqueExamen(
+      convocatoriaId: examen.id,
+      bloque: 1,
+      inscripcionIdsEnOrden: <String>[insc.id],
+    );
+    await tester.pumpAndSettle();
+    await tocar(tester, k('btn-pagar-examen-${alumno.id}'));
+    for (final s in SeccionExamen.values) {
+      estado().motor.calificarSeccionExamen(
+            inscripcionExamenId: insc.id,
+            seccion: s,
+            calificacion: 9,
+            evaluadoEnIso: '${hoy}T18:00:00Z',
+          );
+    }
+    estado().motor.firmarBloqueExamen(
+          convocatoriaId: examen.id,
+          bloque: 1,
+          firmadoPor: 'Sinodal Uno',
+          firmadoEnIso: '${hoy}T18:30:00Z',
+        );
+    expect(estado().motor.alumnos.single.gradoActualId, isNot('grado-10-kup'));
+    expect(
+      MotorDoyang.fromJson(almacen.datos!).alumnos.single.nombre,
+      'Ana',
+    );
+  });
+
+  test('empezar deja copia de lo anterior y no reutiliza ids', () async {
+    await ctrl().cargado;
+    ctrl().registrarNuevoGasto(
+      concepto: 'De prueba',
+      categoria: CategoriaGasto.values.first,
+      montoCentavos: 100,
+    );
+    final ultimo = estado().motor.toJson()['secuenciaInterna'] as int;
+    expect(await ctrl().empezarSinDatosDeEjemplo('Otra'), isNull);
+    expect(estado().motor.toJson()['secuenciaInterna'] as int, greaterThan(ultimo));
+    expect(jsonEncode(almacen.datos), isNot(contains('Laura')));
+    // Una segunda vez ya no borra nada.
+    expect(await ctrl().empezarSinDatosDeEjemplo('Otra'), contains('ya se habían quitado'));
+  });
+
+  test('recepción no puede saltarse los requisitos', () async {
+    await ctrl().cargado;
+    ctrl().cambiarRolActivo(RolUsuario.recepcion);
+    final insc = ctrl().inscribirAExamen(
+      convocatoriaId: 'conv-invierno-2026',
+      alumnoId: 'alumno-sofia',
+      consentimientoTutorAceptado: true,
+      excepcionAutorizada: true,
+      motivoExcepcionOpcional: 'x',
+    );
+    expect(insc, isNull);
+    expect(estado().avisoError, contains('Dueño'));
+  });
+
+  for (final (nombre, tamano, letra) in <(String, Size, double)>[
+    ('celular de 360', const Size(360, 740), 1),
+    ('tablet', const Size(1280, 800), 1),
+    ('tablet con letra grande', const Size(800, 1280), 1.3),
+  ]) {
+    testWidgets('alta y exámenes no se desbordan en $nombre', (tester) async {
+      await montar(tester, tamano, letra: letra);
+      for (final i in <int>[1, 2]) {
+        await tocar(tester, k('nav-recepcion-$i'));
+        expect(tester.takeException(), isNull);
+      }
+      await tocar(tester, k('btn-autorizar-examen-alumno-sofia'));
+      expect(tester.takeException(), isNull);
+      await tocar(tester, find.text('Cancelar'));
+      await tocar(tester, k('examen-nuevo'));
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

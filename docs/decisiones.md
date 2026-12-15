@@ -190,3 +190,11 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   8. La firma cubre solo a los alumnos que la tablet vio en ese bloque. Si recepción agregó a alguien después, la firma no entra y la tablet pide repetirla.
   9. Si el servidor se restaura de un respaldo, los cambios que la computadora ya tenía no se repiten (recuerda los últimos 2000).
 - **Consecuencias:** el tráfico va por `http` dentro del Wi-Fi: no usar con alumnos reales en redes públicas o compartidas hasta tener HTTPS. Con dos computadoras de recepción en el mismo servidor gana la última en subir.
+
+## 2026-12-15 · D-14 · Empezar con datos reales y excepciones de examen — **Decidido: quitar el ejemplo una sola vez, y autorizar con motivo**
+- **Contexto:** un alumno recién capturado entraba con 0 clases y nunca se podía inscribir; los datos de ejemplo no se podían quitar.
+- **Decisión:**
+  1. "Empezar con mi academia" vacía todo, incluso los tickets de prueba. Solo funciona mientras sigan los alumnos de ejemplo y antes aparta una copia. Es la única excepción a que un ticket no se borra: son cobros de práctica.
+  2. Solo el dueño inscribe a quien no cumple los requisitos; se pide el motivo y queda en la bitácora.
+  3. La autorización del padre o tutor se confirma en cada inscripción, y ninguna casilla de consentimiento viene marcada.
+- **Consecuencias:** inscribir toma dos toques más por alumno.

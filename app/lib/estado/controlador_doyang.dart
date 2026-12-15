@@ -695,15 +695,42 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String nombreAlumno,
     required String apellidosAlumno,
     required String fechaNacimientoIso,
-    required SexoRama sexoRama,
-    required String gradoActualId,
+    required SexoRama? sexoRama,
+    required String? gradoActualId,
     required String horarioGrupo,
+    required String fechaUltimoGradoIso,
+    int asistenciasEnGradoActual = 0,
     String? tipoSangreOpcional,
     String? alergiasCuidadosOpcional,
     String? tutorExistenteId,
   }) {
     try {
       final motor = state.motor;
+      final nacimiento = fechaNacimientoIso.trim();
+      final ultimoGrado = fechaUltimoGradoIso.trim();
+      if (!esDiaIso(nacimiento) || nacimiento.compareTo(_hoyIso()) > 0) {
+        throw ArgumentError(
+          'Escribe la fecha de nacimiento así: 2016-08-15 (año-mes-día).',
+        );
+      }
+      if (!esDiaIso(ultimoGrado) ||
+          ultimoGrado.compareTo(_hoyIso()) > 0 ||
+          ultimoGrado.compareTo(nacimiento) < 0) {
+        throw ArgumentError(
+          'Escribe desde cuándo tiene su cinta así: 2026-06-15 (año-mes-día).',
+        );
+      }
+      if (gradoActualId == null || sexoRama == null) {
+        throw ArgumentError('Elige la cinta actual y la rama del alumno.');
+      }
+      if (asistenciasEnGradoActual < 0) {
+        throw ArgumentError('Escribe las clases en su cinta con números.');
+      }
+      final esHermano = tutorExistenteId != null && tutorExistenteId.isNotEmpty;
+      if (!esHermano &&
+          telefonoWhatsapp.replaceAll(RegExp(r'\D'), '').length < 10) {
+        throw ArgumentError('Escribe el WhatsApp del tutor a 10 dígitos.');
+      }
       late final TutorFamilia tutor;
       if (tutorExistenteId != null && tutorExistenteId.isNotEmpty) {
         final base = motor.obtenerTutorPorId(tutorExistenteId);
@@ -745,11 +772,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         tutorId: tutor.id,
         nombre: nombreAlumno.trim(),
         apellidos: apellidosAlumno.trim(),
-        fechaNacimientoIso: fechaNacimientoIso.trim(),
+        fechaNacimientoIso: nacimiento,
         sexoRama: sexoRama,
         gradoActualId: gradoActualId,
-        fechaUltimoGradoIso: '2026-11-23',
-        asistenciasEnGradoActual: 0,
+        fechaUltimoGradoIso: ultimoGrado,
+        asistenciasEnGradoActual: asistenciasEnGradoActual,
         horarioGrupo: horarioGrupo.trim(),
         tipoSangreOpcional:
             (tipoSangreOpcional != null && tipoSangreOpcional.trim().isNotEmpty)
@@ -1483,7 +1510,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   InscripcionExamen? inscribirAExamen({
     required String convocatoriaId,
     required String alumnoId,
-    bool consentimientoTutorAceptado = true,
+    required bool consentimientoTutorAceptado,
     bool excepcionAutorizada = false,
     String? motivoExcepcionOpcional,
   }) {
@@ -1494,6 +1521,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         consentimientoTutorAceptado: consentimientoTutorAceptado,
         excepcionAutorizada: excepcionAutorizada,
         motivoExcepcionOpcional: motivoExcepcionOpcional,
+        rolActor: state.rolActivo,
       );
       _persistir(
         exito:
@@ -1507,6 +1535,64 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   String _ahoraIso() => DateTime.now().toUtc().toIso8601String();
+
+  static String _hoyIso() => DateTime.now().toIso8601String().substring(0, 10);
+
+  /// Crea un examen. Regresa su id, o qué hay que corregir.
+  ({String? id, String? error}) crearExamen({
+    required String titulo,
+    required String fechaIso,
+    required String sinodal,
+  }) {
+    final fecha = fechaIso.trim();
+    if (esDiaIso(fecha) && fecha.compareTo(_hoyIso()) < 0) {
+      return (id: null, error: 'Esa fecha ya pasó. Elige hoy o una posterior.');
+    }
+    try {
+      final examen = state.motor.crearExamen(
+        titulo: titulo,
+        fechaIso: fecha,
+        sinodal: sinodal,
+      );
+      _persistir(exito: 'Examen creado. Ahora inscribe a los alumnos.');
+      return (id: examen.id, error: null);
+    } on Object catch (e) {
+      return (id: null, error: mensajeDeError(e));
+    }
+  }
+
+  /// Regresa qué impidió empezar, o `null` si ya quedó vacía. Antes guarda una
+  /// copia de lo que había.
+  Future<String?> empezarSinDatosDeEjemplo(String nombreAcademia) async {
+    if (nombreAcademia.trim().isEmpty) return 'Escribe el nombre de tu academia.';
+    if (state.choqueDeDatos != null || state.faltaElegirDatos) {
+      return 'Primero elige con qué datos seguir.';
+    }
+    if (!await _listoParaGuardar() || !ref.mounted) {
+      return 'Todavía no se abren los datos guardados. Inténtalo de nuevo.';
+    }
+    try {
+      // Una vuelta con el servidor a medias podría regresar lo que se quita.
+      while (_sincronizacionEnCurso != null) {
+        await _sincronizacionEnCurso;
+        await Future<void>.delayed(Duration.zero);
+        if (!ref.mounted) return null;
+      }
+      await ref.read(almacenDoyangProvider).apartarCopia();
+      if (!ref.mounted) return null;
+      state.motor.empezarSinDatosDeEjemplo(nombreAcademia: nombreAcademia);
+      _ponerMotor(state.motor);
+      await _guardarEnDisco();
+      if (!ref.mounted) return null;
+      state = state.copyWith(
+        avisoExito: 'Listo: ${state.motor.academia.nombre} empieza sin datos de ejemplo.',
+        limpiarAvisoError: true,
+      );
+      return null;
+    } on Object catch (e) {
+      return mensajeDeError(e);
+    }
+  }
 
   /// Registra el examen completo de un alumno de una vez (las 5 secciones y/o
   /// el dictamen). Si aprueba y su derecho a examen está pagado, sube de grado.
@@ -1562,7 +1648,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String fechaIso,
     required String sinodal,
   }) {
-    final hoy = DateTime.now().toIso8601String().substring(0, 10);
+    final hoy = _hoyIso();
     final fecha = fechaIso.trim();
     final esLaMisma = state.motor.convocatoriasExamen
         .any((c) => c.id == convocatoriaId && c.fechaIso == fecha);

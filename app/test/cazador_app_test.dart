@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/almacen_doyang.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/main.dart';
+
+import 'ayudas_alta.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 Widget _crearAppDestructiva({double escalaTexto = 1.0}) {
@@ -283,14 +285,21 @@ void main() {
         await tester.tap(find.byKey(const Key('nav-recepcion-1')));
         await tester.pumpAndSettle();
 
-        // 1. Desmarcar la casilla obligatoria de Patria Potestad para un menor (nacido en 2016-08-15)
+        await llenarAlta(tester);
+        final checkAviso = find.widgetWithText(
+          CheckboxListTile,
+          '[Obligatorio] He leído y acepto el Aviso de Privacidad Integral de la Academia.',
+        );
+        await tester.ensureVisible(checkAviso);
+        await tester.tap(checkAviso);
+        await tester.pumpAndSettle();
+
+        // 1. Sin marcar Patria Potestad para un menor (nacido en 2016-08-15)
         final checkPatriaPotestad = find.widgetWithText(
           CheckboxListTile,
           '[Obligatorio menores] Declaro bajo protesta de decir verdad ejercer la patria potestad o tutela legal del menor.',
         );
-        await tester.ensureVisible(checkPatriaPotestad);
-        await tester.tap(checkPatriaPotestad);
-        await tester.pumpAndSettle();
+        expect(tester.widget<CheckboxListTile>(checkPatriaPotestad).value, isFalse);
 
         final btnGuardarExpediente = find.widgetWithText(
           FilledButton,
@@ -314,7 +323,7 @@ void main() {
           findsOneWidget,
         );
 
-        // 2. Volver a marcar Patria Potestad, habilitar casilla de salud para capturar datos médicos, luego desmarcarla e intentar guardar
+        // 2. Marcar Patria Potestad, habilitar casilla de salud para capturar datos médicos, luego desmarcarla e intentar guardar
         await tester.ensureVisible(checkPatriaPotestad);
         await tester.tap(checkPatriaPotestad);
         await tester.pumpAndSettle();

@@ -287,7 +287,9 @@ class _VistaInstructorAndroidState
       );
     }
 
-    final convocatoria = convocatorias.first;
+    final convocatoria = estado.motor.examenVigente(
+      DateTime.now().toIso8601String().substring(0, 10),
+    )!;
     final inscripciones = estado.motor.inscripcionesExamen
         .where((i) => i.convocatoriaId == convocatoria.id)
         .toList();

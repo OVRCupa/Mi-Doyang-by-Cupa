@@ -682,6 +682,7 @@ void main() {
           c.inscribirAExamen(
             convocatoriaId: conv.id,
             alumnoId: a,
+            consentimientoTutorAceptado: true,
             excepcionAutorizada: true,
             motivoExcepcionOpcional: 'Prueba',
           );

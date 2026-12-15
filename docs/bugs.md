@@ -584,3 +584,27 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-052 · [RESUELTO] · [Severidad: Media] · Terminar o escanear otro examen borraba lo rechazado diciendo que todo había llegado
 - Qué pasaba: faltó en BUG-045: solo se cuidaba el borrado automático.
 - Prueba que lo demuestra: `app/test/sinodal_test.dart`
+
+---
+
+### BUG-053 · [RESUELTO] · [Severidad: Alta] · Un alumno nuevo nunca se podía inscribir a un examen
+- Qué pasaba: entraba en cinta blanca, con 0 clases y una fecha de cinta fija, y no había forma de autorizarlo.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-054 · [RESUELTO] · [Severidad: Alta] · El alta llenaba los campos vacíos con datos inventados
+- Qué pasaba: guardaba "Tutor Nuevo" y "5500001111" como si fueran reales.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-055 · [RESUELTO] · [Severidad: Alta] · Patria potestad y aviso de privacidad venían marcados
+- Qué pasaba: se registraba un consentimiento que nadie dio.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
+
+---
+
+### BUG-056 · [RESUELTO] · [Severidad: Media] · Recepción podía autorizar excepciones de examen como si fuera el dueño
+- Qué pasaba: la app no decía qué rol lo pedía.
+- Prueba que lo demuestra: `app/test/examen_nuevo_test.dart`
