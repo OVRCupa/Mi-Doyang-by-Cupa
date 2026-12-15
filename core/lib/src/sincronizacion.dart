@@ -271,11 +271,16 @@ class ResultadoCambiosRemotos {
   final List<ResultadoFirmaBloque> firmas;
   final int ultimaSecuencia;
 
+  /// Cosas que recepción debe revisar aunque el cambio sí se aplicó (por
+  /// ejemplo, dos cajas cobraron lo mismo sin internet).
+  final List<String> avisos;
+
   const ResultadoCambiosRemotos({
     required this.aplicados,
     required this.omitidos,
     required this.firmas,
     required this.ultimaSecuencia,
+    this.avisos = const <String>[],
   });
 
   int get promovidos =>
