@@ -68,3 +68,14 @@ MI_DOYANG_TEST_DATABASE_URL=postgresql://usuario@127.0.0.1:5432/pruebas npm test
 ```
 
 Cada prueba crea su propio esquema y lo borra al terminar.
+
+### Prueba gratis: Render + Neon
+
+Para probar en una academia sin pagar: el servidor en Render (plan gratis) y la base en Neon (plan gratis, 1 GB, no vence).
+
+1. En [Neon](https://neon.com), crea un proyecto y copia su dato de conexión (empieza con `postgresql://` y termina en `?sslmode=require`).
+2. En [Render](https://render.com), conecta GitHub y elige **New > Blueprint** con este repositorio. Render lee `render.yaml`, crea la clave de sesiones sola y te pide `DATABASE_URL`: pega ahí el dato de Neon.
+3. La cuenta de dueño se crea desde la computadora, porque el plan gratis de Render no da consola. En `backend/.env` pon `MI_DOYANG_DB_ENGINE=postgres`, el mismo `DATABASE_URL` y cualquier `MI_DOYANG_JWT_SECRET` de 32 caracteres o más; luego `npm run crear-dueno`. Borra `DATABASE_URL` del `.env` al terminar.
+4. Abre `https://<tu-servicio>.onrender.com/api/v1/health`: debe decir `"motor":"postgres"`.
+
+Límites del plan gratis: Render apaga el servidor tras 15 minutos sin uso y tarda cerca de 1 minuto en despertar; Neon no hace respaldos programados.
