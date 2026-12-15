@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { aplicarMigraciones } from './migraciones.ts';
 import {
   RepositorioPostgresDoyang,
   RepositorioSqliteDoyang,
@@ -21,7 +22,13 @@ export async function abrirRepositorio(motor: 'sqlite' | 'postgres', rutaSqlite:
   const moduloPg = (await import('pg')) as unknown as {
     Pool: new (cfg: { connectionString: string }) => ClienteSqlPg;
   };
-  return new RepositorioPostgresDoyang(new moduloPg.Pool({ connectionString: databaseUrl }));
+  const pool = new moduloPg.Pool({ connectionString: databaseUrl });
+  // La base queda al día antes de atender a nadie (ver sql/ y `npm run migrar`).
+  const aplicadas = await aplicarMigraciones(pool);
+  if (aplicadas.length > 0) {
+    console.log(`[mi-doyang-api] Migraciones aplicadas: ${aplicadas.join(', ')}`);
+  }
+  return new RepositorioPostgresDoyang(pool);
 }
 
 /** Direcciones de esta computadora en la red local (Wi-Fi o cable). */

@@ -11,6 +11,8 @@ export interface ConfiguracionServidor {
   sembrarDemo: boolean;
   jwtSecret: string;
   origenesCors: string[];
+  /** Proxies del alojamiento delante del servidor (0 en la academia). */
+  proxiesDeConfianza: number;
 }
 
 const LARGO_MINIMO_CLAVE = 32;
@@ -47,7 +49,8 @@ export function resolverConfiguracion(entorno: Entorno, argumentos: string[]): C
   const host =
     entorno.MI_DOYANG_HOST?.trim() || (argumentos.includes('--red-local') ? '0.0.0.0' : '127.0.0.1');
   const enRed = !esHostLocal(host);
-  const puerto = Number(entorno.MI_DOYANG_PORT?.trim() || 8097);
+  // PORT es el nombre que usan los alojamientos en la nube.
+  const puerto = Number(entorno.MI_DOYANG_PORT?.trim() || entorno.PORT?.trim() || 8097);
   if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) {
     throw new Error('MI_DOYANG_PORT debe ser un número de puerto entre 1 y 65535.');
   }
@@ -71,6 +74,18 @@ export function resolverConfiguracion(entorno: Entorno, argumentos: string[]): C
       `MI_DOYANG_JWT_SECRET debe ser una clave propia de al menos ${LARGO_MINIMO_CLAVE} caracteres. Si la quitas, se crea una sola.`,
     );
   }
+  // En la nube el disco se borra al reiniciar: una clave creada ahí cerraría
+  // todas las sesiones en cada reinicio, y con dos servidores no coincidiría.
+  if (motorTexto === 'postgres' && !claveEntorno) {
+    throw new Error('Con MI_DOYANG_DB_ENGINE=postgres hace falta MI_DOYANG_JWT_SECRET (una clave propia de al menos 32 caracteres).');
+  }
+
+  const proxiesTexto = entorno.MI_DOYANG_PROXIES_CONFIANZA?.trim() || '0';
+  const proxiesDeConfianza = Number(proxiesTexto);
+  if (!Number.isInteger(proxiesDeConfianza) || proxiesDeConfianza < 0 || proxiesDeConfianza > 5) {
+    throw new Error('MI_DOYANG_PROXIES_CONFIANZA debe ser un número entero de 0 a 5.');
+  }
+
   return {
     puerto,
     host,
@@ -83,5 +98,6 @@ export function resolverConfiguracion(entorno: Entorno, argumentos: string[]): C
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    proxiesDeConfianza,
   };
 }

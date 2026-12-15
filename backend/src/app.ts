@@ -30,6 +30,27 @@ export interface OpcionesAppDoyang {
   origenPermitidoCors?: string | readonly string[];
   /** Direcciones con las que las tablets llegan a esta computadora por el Wi-Fi. */
   direccionesEnRed?: () => string[];
+  /**
+   * Cuántos proxies de confianza hay delante del servidor (el del alojamiento
+   * en la nube). Con 0, la dirección es la de la conexión. Con 1 o más, se lee
+   * de `X-Forwarded-For`, contando desde la derecha: lo de la izquierda lo puede
+   * escribir cualquiera.
+   */
+  proxiesDeConfianza?: number;
+}
+
+/** Dirección de quien hace la petición, para frenar a quien prueba contraseñas. */
+export function ipDelCliente(req: IncomingMessage, proxiesDeConfianza = 0): string {
+  const directa = req.socket.remoteAddress ?? '';
+  if (proxiesDeConfianza <= 0) return directa;
+  const cabecera = req.headers['x-forwarded-for'];
+  const texto = Array.isArray(cabecera) ? cabecera.join(',') : (cabecera ?? '');
+  const saltos = texto
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  // Cada proxy agrega a la derecha la dirección de quien le habló.
+  return saltos.at(-proxiesDeConfianza) ?? saltos.at(0) ?? directa;
 }
 
 const LIMITE_BODY_BYTES = 1024 * 1024; // 1 MB máximo por petición
@@ -98,13 +119,15 @@ async function leerJsonBody(
 ): Promise<Record<string, unknown>> {
   const trozos: Buffer[] = [];
   let total = 0;
+  // Al pasarse del límite se sigue leyendo sin guardar: si se corta la lectura,
+  // Node cierra la conexión y quien manda nunca recibe el 413.
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > limiteBytes) {
-      throw new Error('PAYLOAD_DEMASIADO_GRANDE');
-    }
-    trozos.push(buf);
+    if (total <= limiteBytes) trozos.push(buf);
+  }
+  if (total > limiteBytes) {
+    throw new Error('PAYLOAD_DEMASIADO_GRANDE');
   }
   if (trozos.length === 0) {
     return {};
@@ -136,6 +159,7 @@ function extraerSesion(req: IncomingMessage, secreto: string): ClaimsSesionDoyan
 
 export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
   const { repo, jwtSecret } = opciones;
+  const ipDe = (req: IncomingMessage) => ipDelCliente(req, opciones.proxiesDeConfianza ?? 0);
   const origenes = new Set(
     opciones.origenPermitidoCors === undefined
       ? []
@@ -236,8 +260,8 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         const llaves = [
           // El correo se bloquea solo para ese aparato: si fuera para todos,
           // cualquiera en el Wi-Fi podría dejar fuera a recepción.
-          `correo:${correo.trim().toLowerCase().slice(0, 200)}|${req.socket.remoteAddress ?? ''}`,
-          `ip:${req.socket.remoteAddress ?? ''}`,
+          `correo:${correo.trim().toLowerCase().slice(0, 200)}|${ipDe(req)}`,
+          `ip:${ipDe(req)}`,
         ];
         if (llaves.some(bloqueado)) {
           responderJson(
@@ -306,7 +330,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         const academiaId = decodificarSegmentoUrlSeguro(matchVerificar[1]);
         const folio = decodificarSegmentoUrlSeguro(matchVerificar[2]);
         const codigo = decodificarSegmentoUrlSeguro(matchVerificar[3]);
-        const llave = `verificar:${req.socket.remoteAddress ?? ''}`;
+        const llave = `verificar:${ipDe(req)}`;
         if (bloqueado(llave)) {
           responderJson(
             res,

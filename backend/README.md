@@ -31,3 +31,40 @@ npm run academia
 En red no hay cuentas de demostración y hace falta haber creado la cuenta de dueño.
 La clave de sesiones se crea sola en `data/clave_sesiones.txt`. Variables disponibles:
 `.env.example`. Guía completa: `../docs/red-de-la-academia.md`.
+
+## Servidor central en la nube (Postgres)
+
+El mismo servidor sirve para la nube con `MI_DOYANG_DB_ENGINE=postgres`. Al arrancar
+aplica solo las migraciones de `sql/` que falten (con candado, por si arrancan dos a la vez)
+y no atiende hasta que haya una cuenta de dueño.
+
+Variables obligatorias en la nube:
+
+| Variable | Valor |
+| --- | --- |
+| `DATABASE_URL` | `postgresql://usuario:clave@servidor:5432/mi_doyang` |
+| `MI_DOYANG_DB_ENGINE` | `postgres` |
+| `MI_DOYANG_JWT_SECRET` | Clave propia de al menos 32 caracteres. Con Postgres es obligatoria: el disco de la nube se borra al reiniciar. |
+| `MI_DOYANG_HOST` | `0.0.0.0` |
+| `MI_DOYANG_PROXIES_CONFIANZA` | `1` si el alojamiento pone un proxy delante (casi siempre). Sin esto, todos los aparatos parecen venir de la misma dirección y quien prueba contraseñas bloquea a los demás. |
+| `PORT` o `MI_DOYANG_PORT` | El puerto que dé el alojamiento. |
+
+Pasos:
+
+```bash
+cd backend
+npm ci --omit=dev
+npm run migrar        # opcional: el servidor también migra al arrancar
+npm run crear-dueno   # una vez por academia
+npm start
+```
+
+Con Docker: `docker build -t mi-doyang-api backend/` y correr la imagen con las variables de arriba.
+
+Pruebas contra un Postgres real (además de SQLite):
+
+```bash
+MI_DOYANG_TEST_DATABASE_URL=postgresql://usuario@127.0.0.1:5432/pruebas npm test
+```
+
+Cada prueba crea su propio esquema y lo borra al terminar.

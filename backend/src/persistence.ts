@@ -554,6 +554,70 @@ function normalizarMetodoPagoSql(valor: unknown): 'efectivo' | 'transferencia' |
  * Adaptador SQLite nativo (`node:sqlite` DatabaseSync), ideal para desarrollo
  * local, pruebas automatizadas e instalaciones de escritorio autónomas.
  */
+/** Academias y cuentas de demostración (solo con MI_DOYANG_SEED_DEMO=true). */
+const ACADEMIAS_DEMO = [
+  {
+    id: 'acad-leones-tkd',
+    nombre: 'Doyang Leones TKD',
+    lema: 'Disciplina, Honor y Perseverancia',
+    colorPrimarioHex: '#1644AD',
+    prefijoCaja: 'CAJA1',
+  },
+  {
+    id: 'academia-otra-2',
+    nombre: 'Academia Tigres Norte',
+    lema: 'Espíritu Indomable',
+    colorPrimarioHex: '#BC2220',
+    prefijoCaja: 'CAJA2',
+  },
+] as const;
+
+const USUARIOS_DEMO: ReadonlyArray<{
+  id: string;
+  academiaId: string;
+  correo: string;
+  nombre: string;
+  rol: RolUsuarioDoyang;
+  tutorId?: string;
+}> = [
+  {
+    id: 'dueno-1',
+    academiaId: 'acad-leones-tkd',
+    correo: 'sabonim@leones.tkd',
+    nombre: 'Sabonim Carlos (Dueño)',
+    rol: 'dueno',
+  },
+  {
+    id: 'recepcion-1',
+    academiaId: 'acad-leones-tkd',
+    correo: 'recepcion@leones.tkd',
+    nombre: 'Recepción Mostrador',
+    rol: 'recepcion',
+  },
+  {
+    id: 'tutor-laura',
+    academiaId: 'acad-leones-tkd',
+    correo: 'laura@familia.mx',
+    nombre: 'Laura López',
+    rol: 'tutor',
+    tutorId: 'tutor-laura',
+  },
+  {
+    id: 'instructor-kim',
+    academiaId: 'acad-leones-tkd',
+    correo: 'kim@leones.tkd',
+    nombre: 'Instructor Kim',
+    rol: 'instructor',
+  },
+  {
+    id: 'dueno-otra-2',
+    academiaId: 'academia-otra-2',
+    correo: 'director@tigres.tkd',
+    nombre: 'Director Tigres',
+    rol: 'dueno',
+  },
+];
+
 export class RepositorioSqliteDoyang implements RepositorioDoyang {
   readonly motor = 'sqlite' as const;
   private readonly db: DatabaseSync;
@@ -779,92 +843,20 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
 
   async sembrarDemoDesarrollo(): Promise<void> {
     const ahora = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO academias (id, nombre, lema, color_primario_hex, prefijo_caja, actualizado_en_iso)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        'acad-leones-tkd',
-        'Doyang Leones TKD',
-        'Disciplina, Honor y Perseverancia',
-        '#1644AD',
-        'CAJA1',
-        ahora,
-      );
-
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO academias (id, nombre, lema, color_primario_hex, prefijo_caja, actualizado_en_iso)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        'academia-otra-2',
-        'Academia Tigres Norte',
-        'Espíritu Indomable',
-        '#BC2220',
-        'CAJA2',
-        ahora,
-      );
-
-    const usuariosSemilla: Array<{
-      id: string;
-      academiaId: string;
-      correo: string;
-      nombre: string;
-      rol: RolUsuarioDoyang;
-      password: string;
-      tutorId?: string;
-    }> = [
-      {
-        id: 'dueno-1',
-        academiaId: 'acad-leones-tkd',
-        correo: 'sabonim@leones.tkd',
-        nombre: 'Sabonim Carlos (Dueño)',
-        rol: 'dueno',
-        password: PASSWORD_DEMO,
-      },
-      {
-        id: 'recepcion-1',
-        academiaId: 'acad-leones-tkd',
-        correo: 'recepcion@leones.tkd',
-        nombre: 'Recepción Mostrador',
-        rol: 'recepcion',
-        password: PASSWORD_DEMO,
-      },
-      {
-        id: 'tutor-laura',
-        academiaId: 'acad-leones-tkd',
-        correo: 'laura@familia.mx',
-        nombre: 'Laura López',
-        rol: 'tutor',
-        tutorId: 'tutor-laura',
-        password: PASSWORD_DEMO,
-      },
-      {
-        id: 'instructor-kim',
-        academiaId: 'acad-leones-tkd',
-        correo: 'kim@leones.tkd',
-        nombre: 'Instructor Kim',
-        rol: 'instructor',
-        password: PASSWORD_DEMO,
-      },
-      {
-        id: 'dueno-otra-2',
-        academiaId: 'academia-otra-2',
-        correo: 'director@tigres.tkd',
-        nombre: 'Director Tigres',
-        rol: 'dueno',
-        password: PASSWORD_DEMO,
-      },
-    ];
+    const stmtAcademia = this.db.prepare(
+      `INSERT OR IGNORE INTO academias (id, nombre, lema, color_primario_hex, prefijo_caja, actualizado_en_iso)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (const a of ACADEMIAS_DEMO) {
+      stmtAcademia.run(a.id, a.nombre, a.lema, a.colorPrimarioHex, a.prefijoCaja, ahora);
+    }
 
     const stmtUsuario = this.db.prepare(
       `INSERT OR IGNORE INTO usuarios_academia
         (id, academia_id, correo, nombre, rol, tutor_id_opcional, password_hash, activo)
        VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
     );
-    for (const u of usuariosSemilla) {
+    for (const u of USUARIOS_DEMO) {
       stmtUsuario.run(
         u.id,
         u.academiaId,
@@ -872,7 +864,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         u.nombre,
         u.rol,
         u.tutorId ?? null,
-        hashPasswordScrypt(u.password),
+        hashPasswordScrypt(PASSWORD_DEMO),
       );
     }
   }
@@ -1623,7 +1615,23 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   }
 
   async sembrarDemoDesarrollo(): Promise<void> {
-    // En PostgreSQL productivo no se insertan semillas demo automáticamente.
+    // Solo se llama con MI_DOYANG_SEED_DEMO=true; el servidor en red se niega a
+    // arrancar con cuentas de demostración.
+    for (const a of ACADEMIAS_DEMO) {
+      await this.pool.query(
+        `INSERT INTO academias (id, nombre, lema, color_primario_hex, prefijo_caja)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+        [a.id, a.nombre, a.lema, a.colorPrimarioHex, a.prefijoCaja],
+      );
+    }
+    for (const u of USUARIOS_DEMO) {
+      await this.pool.query(
+        `INSERT INTO usuarios_academia
+           (id, academia_id, correo, nombre, rol, tutor_id_opcional, password_hash, activo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE) ON CONFLICT DO NOTHING`,
+        [u.id, u.academiaId, u.correo.toLowerCase(), u.nombre, u.rol, u.tutorId ?? null, hashPasswordScrypt(PASSWORD_DEMO)],
+      );
+    }
   }
 
   async autenticarUsuario(correo: string, password: string): Promise<UsuarioRegistrado | null> {

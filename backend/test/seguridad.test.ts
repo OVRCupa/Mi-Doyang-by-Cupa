@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { crearRepoPrueba, vencerAccesosSinodal } from './repo_prueba.ts';
 import { crearServidorHttpDoyang, idDeDispositivo } from '../src/app.ts';
 import { firmarJwtDoyang } from '../src/auth.ts';
 import { resolverConfiguracion } from '../src/configuracion.ts';
@@ -51,7 +52,7 @@ function estado(extra: Json = {}): Json {
 }
 
 async function levantar(snapshot: Json = estado()) {
-  const repo = new RepositorioSqliteDoyang(':memory:');
+  const repo = await crearRepoPrueba();
   await repo.inicializar();
   await repo.sembrarDemoDesarrollo();
   const server = crearServidorHttpDoyang({
@@ -205,13 +206,11 @@ con('S6 · Un número de tarjeta escrito en el estado se tapa y no frena la sinc
 
 con('S7 · Al terminar el día la tablet ya no ve alumnos, pero sí manda lo pendiente', async (c) => {
   const { token } = await c.entrar();
-  const db = (c.repo as unknown as { db: { prepare(s: string): { run(...a: unknown[]): void } } }).db;
-  const vencerHace = (ms: number) =>
-    db.prepare('UPDATE accesos_sinodal SET expira_en_iso = ?').run(new Date(Date.now() - ms).toISOString());
-  vencerHace(3_600_000);
+  const vencerHace = (ms: number) => vencerAccesosSinodal(c.repo, new Date(Date.now() - ms).toISOString());
+  await vencerHace(3_600_000);
   assert.equal((await c.pedir('GET', `/academias/${ACADEMIA}/mi-vista`, token)).status, 401);
   assert.equal((await c.subir(token, [calificar('tarde-1')])).json.procesadosNuevos, 1);
-  vencerHace(8 * 24 * 3_600_000);
+  await vencerHace(8 * 24 * 3_600_000);
   assert.equal((await c.subir(token, [calificar('tarde-2')])).status, 401);
 });
 

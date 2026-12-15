@@ -28,6 +28,7 @@ async function arrancar(): Promise<void> {
     jwtSecret: config.jwtSecret,
     origenPermitidoCors: config.origenesCors,
     direccionesEnRed: () => (config.enRed ? direccionesEnLaRed(config.puerto) : []),
+    proxiesDeConfianza: config.proxiesDeConfianza,
   });
 
   server.on('error', (err: NodeJS.ErrnoException) => {
