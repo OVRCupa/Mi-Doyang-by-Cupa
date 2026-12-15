@@ -581,3 +581,62 @@ test('R10b · Lo cobrado en una caja le llega a la otra solo si lo pide (app nue
     await ctx.cerrar();
   }
 });
+
+test('R10c · Cada aparato de recepción recibe un prefijo que nadie más usa', async () => {
+  const ctx = await levantar();
+  try {
+    type Respuesta = { prefijo?: string; error?: string };
+    const pedir = async (cuerpo: Record<string, unknown>, quien = token('dueno-1', 'dueno')) => {
+      const r = await post(ctx.baseUrl, '/api/v1/aparatos/prefijo', cuerpo, quien);
+      return { status: r.status, json: (await r.json()) as Respuesta };
+    };
+    // La computadora de siempre ya emitió folios CAJA1 y los sube.
+    const ticket = {
+      id: 'tkt-CAJA1-1',
+      folio: 'CAJA1-2026-00001',
+      academiaId: ACADEMIA,
+      tutorId: 'tutor-laura',
+      totalPagadoCentavos: 72000,
+      emitidoEnIso: '2026-12-15T17:30:00Z',
+      codigoVerificacionQr: 'qr-caja1-1',
+      lineas: [],
+    };
+    const envio = await post(
+      ctx.baseUrl,
+      '/api/v1/sync/outbox',
+      {
+        academiaId: ACADEMIA,
+        eventos: [
+          { id: 'outbox-CAJA1-1', tipoOperacion: 'EMITIR_TICKET_PAGO', entidadId: ticket.id, academiaId: ACADEMIA, payload: ticket },
+        ],
+      },
+      token('recepcion-1', 'recepcion'),
+    );
+    assert.equal(envio.status, 200);
+
+    // Otra computadora que no emitió esos folios no se queda con CAJA1.
+    const otra = await pedir({ sugerido: 'CAJA1' });
+    assert.equal(otra.status, 200);
+    assert.equal(otra.json.prefijo, 'CAJA2');
+
+    // La de siempre sí, porque ella los emitió.
+    const deSiempre = await pedir({ sugerido: 'caja1', yaLoUsaba: true });
+    assert.equal(deSiempre.json.prefijo, 'CAJA1');
+
+    // Ya apartado no se repite, aunque diga que lo usaba.
+    const repetido = await pedir({ sugerido: 'CAJA1', yaLoUsaba: true });
+    assert.equal(repetido.json.prefijo, 'CAJA3');
+
+    // Las tablets cuentan aparte.
+    assert.equal((await pedir({ sugerido: 'TAB1' })).json.prefijo, 'TAB1');
+    assert.equal((await pedir({ sugerido: 'TAB1' }, token('recepcion-1', 'recepcion'))).json.prefijo, 'TAB2');
+
+    // Nada raro ni celulares.
+    assert.equal((await pedir({ sugerido: 'caja 1' })).status, 400);
+    assert.equal((await pedir({ sugerido: 'X' })).status, 400);
+    assert.equal((await pedir({ sugerido: 'TAB1' }, token('tutor-laura', 'tutor', 'tutor-laura'))).status, 403);
+    assert.equal((await pedir({ sugerido: 'TAB1' }, token('instructor-1', 'instructor'))).status, 403);
+  } finally {
+    await ctx.cerrar();
+  }
+});

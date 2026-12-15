@@ -1,6 +1,12 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
+- **Servidor central, Fase 2b (la app usa los varios aparatos):**
+  - El servidor reparte un prefijo único por aparato (`POST /api/v1/aparatos/prefijo`, tabla `prefijos_aparatos`, migración `006`). La computadora de siempre conserva el de la caja (`CAJA1`) si ya emitió folios con él; otra computadora recibe `CAJA2`; las tablets cuentan aparte (`TAB1`, `TAB2`…). Un servidor 1.1.0 sin esta ruta se deja como estaba.
+  - Con prefijo dado por el servidor, el aparato reconoce lo propio por el prefijo aunque ya no esté en su cola de envíos.
+  - La app pide su prefijo la primera vez, trae también lo de otras cajas (`recepcion=1`), y sube su estado completo hasta después de juntar lo de los demás. Los avisos de pago de más salen en pantalla como algo que atender.
+  - La vuelta automática cada 30 s corre también en una tablet o celular mientras está en el rol de dueño o recepción; en la computadora sigue siempre encendida.
+  - Pruebas: core 102, backend 49 en SQLite y en Postgres, app 104. Probado de punta a punta con el servidor local: dos cajas (CAJA1 y TAB1) abonan al mismo cargo y las dos terminan con los dos tickets y $500.00 pagados.
 - **Servidor central, Fase 2a (varios aparatos de recepción):**
   - Cada aparato (computadora o tablet de recepción) tiene su propio prefijo para ids y folios (`asignarPrefijoAparato`), así dos cajas sin internet nunca repiten folio. Sin prefijo propio se usa el de la caja de la academia, como antes. El prefijo no viaja al servidor.
   - El núcleo aplica lo que llega de otro aparato de recepción: tutores, alumnos, cargos, tickets, cancelaciones de ticket, gastos y asistencias. Lo pagado de cada cargo se vuelve a sumar de los tickets vigentes, así un abono nunca se pierde; si dos cajas cobraron lo mismo, se guardan los dos tickets y se avisa del pago de más. En datos de alumnos y tutores gana el último cambio, salvo que este aparato tenga uno más nuevo sin subir.

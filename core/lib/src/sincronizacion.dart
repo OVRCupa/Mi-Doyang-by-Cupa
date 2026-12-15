@@ -294,16 +294,19 @@ class ResultadoCambiosRemotos {
 
   /// Algo necesita que recepción haga algo (no solo enterarse).
   bool get necesitaAtencion =>
-      omitidos.isNotEmpty || pendientesDePago > 0 || sinCalificar > 0;
+      omitidos.isNotEmpty ||
+      avisos.isNotEmpty ||
+      pendientesDePago > 0 ||
+      sinCalificar > 0;
 
   /// Frase corta para el aviso en pantalla, o `null` si no llegó nada.
   String? get resumen {
-    if (aplicados == 0 && omitidos.isEmpty) return null;
+    if (aplicados == 0 && omitidos.isEmpty && avisos.isEmpty) return null;
     final partes = <String>[];
     if (aplicados > 0) {
       partes.add(aplicados == 1
-          ? 'Llegó 1 cambio de las tablets'
-          : 'Llegaron $aplicados cambios de las tablets');
+          ? 'Llegó 1 cambio de otro aparato'
+          : 'Llegaron $aplicados cambios de otros aparatos');
     }
     if (promovidos > 0) {
       partes.add(promovidos == 1
@@ -324,6 +327,10 @@ class ResultadoCambiosRemotos {
       partes.add(omitidos.length == 1
           ? '1 no se aplicó: ${omitidos.first.motivo}'
           : '${omitidos.length} no se aplicaron (el primero: ${omitidos.first.motivo})');
+    }
+    // Ya traen su punto final.
+    for (final aviso in avisos) {
+      partes.add(aviso.endsWith('.') ? aviso.substring(0, aviso.length - 1) : aviso);
     }
     return '${partes.join('. ')}.';
   }

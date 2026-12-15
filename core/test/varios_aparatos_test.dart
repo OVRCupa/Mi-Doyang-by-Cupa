@@ -263,4 +263,52 @@ void main() {
     final viejo = MotorDoyang.demo();
     expect(viejo.prefijoAparato, viejo.academia.prefijoCaja.toUpperCase());
   });
+
+  test('Lo propio se reconoce aunque la cola ya no lo guarde', () {
+    final pc = _aparato('CAJA1');
+    final servidor = _Servidor();
+    _cobrar(pc, _laura, <String, int>{_sofia: 30000});
+    servidor.subir(pc);
+    // La app solo conserva los últimos enviados.
+    pc.colaOutbox.clear();
+    final r = servidor.bajar(pc);
+    expect(r.aplicados, 0);
+    expect(r.omitidos, isEmpty);
+    expect(_cargo(pc, _sofia).pagadoCentavos, 30000);
+  });
+
+  test(
+    'Sin prefijo del servidor, lo de otro aparato con el mismo prefijo sí se aplica',
+    () {
+      // Dos aparatos viejos con el prefijo de la academia: solo la cola dice qué es propio.
+      final datos =
+          jsonDecode(jsonEncode(MotorDoyang.demo().aEstadoParaServidor()))
+              as Map<String, dynamic>;
+      final pc = MotorDoyang.fromJson(datos);
+      final otro = MotorDoyang.fromJson(
+        jsonDecode(jsonEncode(datos)) as Map<String, dynamic>,
+      )..asignarPrefijoAparato(pc.prefijoAparato);
+      final servidor = _Servidor();
+      otro.registrarGasto(
+        concepto: 'Agua',
+        montoCentavos: 5000,
+        categoria: CategoriaGasto.otros,
+        fechaIso: '2026-12-15',
+      );
+      servidor.subir(otro);
+      final r = servidor.bajar(pc);
+      expect(r.aplicados, 1);
+    },
+  );
+
+  test('El aviso de pago de más sale en el resumen y pide atención', () {
+    final pc = _aparato('CAJA1');
+    final tablet = _aparato('TAB1');
+    _cobrar(pc, _laura, <String, int>{_sofia: 72000});
+    _cobrar(tablet, _laura, <String, int>{_sofia: 72000});
+    final r = _Servidor().juntar(pc, tablet);
+    expect(r[1].necesitaAtencion, isTrue);
+    expect(r[1].resumen, contains('de más'));
+    expect(r[1].resumen, startsWith('Llegó 1 cambio de otro aparato'));
+  });
 }

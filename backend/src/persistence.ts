@@ -193,6 +193,20 @@ export interface RepositorioDoyang {
   obtenerSecuenciaCambios(academiaId: string): Promise<number>;
   /** Id del cambio que tiene esa secuencia. Sirve para notar si el servidor se restauró. */
   obtenerIdDeCambio(academiaId: string, secuencia: number): Promise<string | null>;
+  /**
+   * Aparta un prefijo para un aparato de recepción: el sugerido si nadie lo usa
+   * (ni otro aparato ni folios ya subidos), si no el siguiente número libre.
+   * [yaLoUsaba]: el aparato ya emitió folios con el sugerido antes de que
+   * existieran los prefijos repartidos (la computadora de siempre); esos folios
+   * no le impiden quedárselo.
+   */
+  reservarPrefijoAparato(
+    academiaId: string,
+    sugerido: string,
+    usuarioId: string,
+    ahoraIso: string,
+    yaLoUsaba?: boolean,
+  ): Promise<string>;
   verificarTicketPorFolio(
     academiaId: string,
     folio: string,
@@ -769,6 +783,14 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         clave TEXT PRIMARY KEY,
         valor TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS prefijos_aparatos (
+        academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
+        prefijo TEXT NOT NULL,
+        usuario_id TEXT NOT NULL,
+        creado_en_iso TEXT NOT NULL,
+        PRIMARY KEY (academia_id, prefijo)
+      );
     `);
     this.db
       .prepare(`INSERT OR IGNORE INTO ajustes_servidor (clave, valor) VALUES ('identidad', ?)`)
@@ -780,6 +802,30 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       .prepare(`SELECT valor FROM ajustes_servidor WHERE clave = 'identidad'`)
       .get() as { valor: string };
     return fila.valor;
+  }
+
+  async reservarPrefijoAparato(
+    academiaId: string,
+    sugerido: string,
+    usuarioId: string,
+    ahoraIso: string,
+    yaLoUsaba = false,
+  ): Promise<string> {
+    const conFolios = this.db.prepare(
+      `SELECT 1 FROM tickets_pago WHERE academia_id = ? AND folio LIKE ? LIMIT 1`,
+    );
+    const apartar = this.db.prepare(
+      `INSERT OR IGNORE INTO prefijos_aparatos (academia_id, prefijo, usuario_id, creado_en_iso)
+       VALUES (?, ?, ?, ?)`,
+    );
+    const propio = sugerido.trim().toUpperCase();
+    for (const prefijo of candidatosPrefijo(sugerido)) {
+      const perdonar = yaLoUsaba && prefijo === propio;
+      if (!perdonar && conFolios.get(academiaId, `${prefijo}-%`)) continue;
+      const r = apartar.run(academiaId, prefijo, usuarioId, ahoraIso);
+      if (Number(r.changes) === 1) return prefijo;
+    }
+    throw new Error('Ya no hay prefijos libres para más aparatos en esta academia.');
   }
 
   async obtenerSecuenciaCambios(academiaId: string): Promise<number> {
@@ -1570,6 +1616,32 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     return valor;
   }
 
+  async reservarPrefijoAparato(
+    academiaId: string,
+    sugerido: string,
+    usuarioId: string,
+    ahoraIso: string,
+    yaLoUsaba = false,
+  ): Promise<string> {
+    const propio = sugerido.trim().toUpperCase();
+    for (const prefijo of candidatosPrefijo(sugerido)) {
+      const perdonar = yaLoUsaba && prefijo === propio;
+      // Una sola sentencia: si dos aparatos piden a la vez, solo uno se lo queda.
+      const res = await this.pool.query<{ prefijo: string }>(
+        `INSERT INTO prefijos_aparatos (academia_id, prefijo, usuario_id, creado_en_iso)
+         SELECT $1, $2, $3, $4
+         WHERE $6::boolean OR NOT EXISTS (
+           SELECT 1 FROM tickets_pago WHERE academia_id = $1 AND folio LIKE $5
+         )
+         ON CONFLICT DO NOTHING
+         RETURNING prefijo`,
+        [academiaId, prefijo, usuarioId, ahoraIso, `${prefijo}-%`, perdonar],
+      );
+      if (res.rows.length === 1) return prefijo;
+    }
+    throw new Error('Ya no hay prefijos libres para más aparatos en esta academia.');
+  }
+
   async obtenerSecuenciaCambios(academiaId: string): Promise<number> {
     const res = await this.pool.query<{ n: string | number | null }>(
       `SELECT MAX(secuencia) AS n FROM cambios_para_computadora WHERE academia_id = $1`,
@@ -2249,4 +2321,22 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
   async cerrar(): Promise<void> {
     await this.pool.end();
   }
+}
+
+/** Prefijos válidos para un aparato: 2 a 12 letras mayúsculas o números. */
+export const PATRON_PREFIJO_APARATO = /^[A-Z0-9]{2,12}$/;
+
+/**
+ * En qué orden se prueban los prefijos: primero el sugerido y luego la misma
+ * base con 1, 2, 3… (`CAJA1` → `CAJA2`; `TAB1` → `TAB2`).
+ */
+export function candidatosPrefijo(sugerido: string): string[] {
+  const limpio = sugerido.trim().toUpperCase();
+  const base = (limpio.replace(/\d+$/, '') || 'CAJA').slice(0, 9);
+  const lista = PATRON_PREFIJO_APARATO.test(limpio) ? [limpio] : [];
+  for (let n = 1; n <= 999; n++) {
+    const p = `${base}${n}`;
+    if (p !== limpio && PATRON_PREFIJO_APARATO.test(p)) lista.push(p);
+  }
+  return lista;
 }

@@ -139,6 +139,7 @@ void main() {
         almacenSinodalProvider.overrideWithValue(almacen),
         clienteRedDoyangProvider.overrideWithValue(servidor),
         intervaloEnvioSinodalProvider.overrideWithValue(null),
+        sincronizacionAutomaticaProvider.overrideWithValue(false),
         horaDeLaTabletProvider.overrideWithValue(() => hora),
       ],
     );
@@ -428,6 +429,7 @@ void main() {
           almacenSinodalProvider.overrideWithValue(almacen),
           clienteRedDoyangProvider.overrideWithValue(servidor),
           intervaloEnvioSinodalProvider.overrideWithValue(null),
+          sincronizacionAutomaticaProvider.overrideWithValue(false),
         ],
       );
       addTearDown(otra.dispose);
