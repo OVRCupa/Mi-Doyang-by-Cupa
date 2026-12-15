@@ -186,6 +186,14 @@ class MotorDoyang {
   /// tablet que lo mandó se entere.
   final List<CambioOmitido> cambiosOmitidos;
 
+  /// Prefijo propio de este aparato (computadora o tablet de recepción) para
+  /// ids y folios, o `null` si nunca se le dio uno. Dos aparatos que cobran a
+  /// la vez sin internet nunca deben repetir un folio, así que cada uno tiene
+  /// el suyo. Es de este aparato: no viaja al servidor.
+  String? prefijoAparatoOpcional;
+
+  static final RegExp _patronPrefijo = RegExp(r'^[A-Z0-9]{2,12}$');
+
   static const int _maxCambiosOmitidos = 200;
 
   MotorDoyang({
@@ -212,6 +220,7 @@ class MotorDoyang {
     List<String>? idsCambiosRemotos,
     this.identidadServidorOpcional,
     List<CambioOmitido>? cambiosOmitidos,
+    this.prefijoAparatoOpcional,
   })  : idsCambiosRemotos =
             List<String>.from(idsCambiosRemotos ?? const <String>[]),
         cambiosOmitidos =
@@ -251,12 +260,43 @@ class MotorDoyang {
         ),
         _secuenciaInterna = secuenciaInterna;
 
+  /// Prefijo con el que este aparato arma ids y folios. Sin uno propio, usa el
+  /// de la caja de la academia (como antes de tener varios aparatos).
+  String get prefijoAparato {
+    final propio = prefijoAparatoOpcional?.trim().toUpperCase() ?? '';
+    if (propio.isNotEmpty) return propio;
+    final caja = academia.prefijoCaja.trim().toUpperCase();
+    return caja.isEmpty ? 'CAJA1' : caja;
+  }
+
+  /// Le da a este aparato su prefijo propio (por ejemplo `CAJA1` o `TAB1`).
+  /// Solo letras mayúsculas y números, de 2 a 12.
+  void asignarPrefijoAparato(String prefijo) {
+    final limpio = prefijo.trim().toUpperCase();
+    if (!_patronPrefijo.hasMatch(limpio)) {
+      throw ArgumentError(
+        'El prefijo del aparato debe tener de 2 a 12 letras o números, sin espacios.',
+      );
+    }
+    prefijoAparatoOpcional = limpio;
+  }
+
   String _siguienteId(String prefijo) {
     _secuenciaInterna++;
-    final prefijoCajaNormalizado = academia.prefijoCaja.trim().isEmpty
-        ? 'CAJA1'
-        : academia.prefijoCaja.trim().toUpperCase();
-    return '$prefijo-$prefijoCajaNormalizado-$_secuenciaInterna';
+    return '$prefijo-$prefijoAparato-$_secuenciaInterna';
+  }
+
+  /// Siguiente consecutivo de folio de este aparato en ese año. Cuenta solo
+  /// sus propios folios: los de otros aparatos llevan otro prefijo.
+  int _siguienteConsecutivoFolio(String anio) {
+    final inicio = '$prefijoAparato-$anio-';
+    var mayor = 0;
+    for (final t in tickets) {
+      if (!t.folio.startsWith(inicio)) continue;
+      final n = int.tryParse(t.folio.substring(inicio.length)) ?? 0;
+      if (n > mayor) mayor = n;
+    }
+    return mayor + 1;
   }
 
   void _encolarOutbox({
@@ -870,8 +910,9 @@ class MotorDoyang {
     final anio = fechaEmision.length >= 4
         ? fechaEmision.substring(0, 4)
         : '2026';
-    final consecutivo = (tickets.length + 1).toString().padLeft(5, '0');
-    final folio = '${academia.prefijoCaja}-$anio-$consecutivo';
+    final consecutivo =
+        _siguienteConsecutivoFolio(anio).toString().padLeft(5, '0');
+    final folio = '$prefijoAparato-$anio-$consecutivo';
     final hashVerificacion = _calcularHashCorto(
       '${academia.id}|$folio|$sumaPagada|$fechaEmision',
     );
@@ -2261,11 +2302,25 @@ class MotorDoyang {
     var aplicados = 0;
     final omitidos = <CambioOmitido>[];
     final firmas = <ResultadoFirmaBloque>[];
+    final avisos = <String>[];
     final yaRecibidos = idsCambiosRemotos.toSet();
+    // Qué datos cambió este aparato después (en el orden del servidor) o todavía
+    // no ha subido: esos no se pisan con un cambio más viejo de otro aparato.
+    final ultimoPropio = <String, int>{
+      for (final e in colaOutbox.where((e) => !e.sincronizado))
+        _claveEntidad(e.tipoOperacion, e.entidadId): 1 << 52,
+    };
+    for (final c in ordenados) {
+      if (!_esCambioPropio(c)) continue;
+      final clave = _claveEntidad(c.tipoOperacion, c.entidadId);
+      if ((ultimoPropio[clave] ?? 0) < c.secuencia) ultimoPropio[clave] = c.secuencia;
+    }
+    bool hayPropioMasNuevo(CambioRemoto c) =>
+        (ultimoPropio[_claveEntidad(c.tipoOperacion, c.entidadId)] ?? 0) > c.secuencia;
 
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
-      if (yaRecibidos.contains(_claveDe(cambio))) {
+      if (yaRecibidos.contains(_claveDe(cambio)) || _esCambioPropio(cambio)) {
         ultimaSecuenciaCambiosRemotos = cambio.secuencia;
         ultimoCambioRemotoIdOpcional = cambio.id;
         continue;
@@ -2278,6 +2333,49 @@ class MotorDoyang {
             firmas.add(_aplicarFirmaRemota(cambio));
           case 'REGISTRAR_ASISTENCIA':
             _aplicarAsistenciaRemota(cambio);
+          case 'REGISTRAR_TUTOR':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              tutores,
+              TutorFamilia.fromJson(cambio.payload),
+              (t) => t.id,
+            );
+          case 'REGISTRAR_ALUMNO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              alumnos,
+              Alumno.fromJson(cambio.payload),
+              (a) => a.id,
+            );
+          case 'REGISTRAR_CARGO':
+          case 'GENERAR_CARGO_MENSUALIDAD':
+          case 'APLICAR_RECARGO_MORA':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) {
+              _recalcularPagosDeCargo(cambio.entidadId);
+              break;
+            }
+            _aplicarCargoRemoto(CargoCuenta.fromJson(cambio.payload));
+          case 'EMITIR_TICKET_PAGO':
+            _soloDeRecepcion(cambio);
+            avisos.addAll(_aplicarTicketRemoto(TicketPago.fromJson(cambio.payload)));
+          case 'CANCELAR_TICKET_PAGO':
+            _soloDeRecepcion(cambio);
+            avisos.addAll(
+              _aplicarCancelacionTicketRemota(TicketPago.fromJson(cambio.payload)),
+            );
+          case 'REGISTRAR_GASTO':
+            _soloDeRecepcion(cambio);
+            final gasto = GastoAcademia.fromJson(cambio.payload);
+            if (!gastos.any((g) => g.id == gasto.id)) gastos.add(gasto);
+          case 'CANCELAR_GASTO':
+            _soloDeRecepcion(cambio);
+            final gastoId = cambio.payload['gastoId'];
+            final idx = gastos.indexWhere((g) => g.id == gastoId);
+            if (idx < 0) throw StateError('el gasto que se canceló no está aquí');
+            gastos[idx] = gastos[idx].copyWith(cancelado: true);
           default:
             throw UnsupportedError(
               'esta versión todavía no recibe ese tipo de cambio',
@@ -2316,7 +2414,141 @@ class MotorDoyang {
       omitidos: omitidos,
       firmas: firmas,
       ultimaSecuencia: ultimaSecuenciaCambiosRemotos,
+      avisos: avisos,
     );
+  }
+
+  /// Cambios que tocan el mismo dato: los tres tipos de cargo son el mismo cargo.
+  static String _claveEntidad(String tipoOperacion, String entidadId) {
+    const deCargo = <String>{
+      'REGISTRAR_CARGO',
+      'GENERAR_CARGO_MENSUALIDAD',
+      'APLICAR_RECARGO_MORA',
+    };
+    return '${deCargo.contains(tipoOperacion) ? 'CARGO' : tipoOperacion}/$entidadId';
+  }
+
+  /// Lo que este mismo aparato mandó y el servidor le regresa: ya está aplicado.
+  bool _esCambioPropio(CambioRemoto c) =>
+      c.id.startsWith('outbox-$prefijoAparato-') &&
+      colaOutbox.any((e) => e.id == c.id);
+
+  static const Set<String> _rolesDeRecepcion = <String>{'dueno', 'recepcion'};
+
+  /// Cobros, alumnos y gastos solo los manda otra computadora o tablet de
+  /// recepción, nunca un celular de familia o de instructor.
+  static void _soloDeRecepcion(CambioRemoto c) {
+    if (!_rolesDeRecepcion.contains(c.rolOrigen)) {
+      throw StateError('ese cambio solo lo puede mandar recepción');
+    }
+  }
+
+  /// El último que llega gana: el servidor los entrega en el orden en que los
+  /// recibió.
+  static void _reemplazarOAgregar<T>(
+    List<T> lista,
+    T nuevo,
+    String Function(T) idDe,
+  ) {
+    final idx = lista.indexWhere((x) => idDe(x) == idDe(nuevo));
+    if (idx >= 0) {
+      lista[idx] = nuevo;
+    } else {
+      lista.add(nuevo);
+    }
+  }
+
+  /// Un cargo que llega de otro aparato. Lo pagado no se copia: se vuelve a
+  /// sumar de los tickets vigentes de aquí, para que un abono hecho en este
+  /// aparato no se pierda.
+  void _aplicarCargoRemoto(CargoCuenta cargo) {
+    _reemplazarOAgregar(cargos, cargo, (c) => c.id);
+    _recalcularPagosDeCargo(cargo.id);
+  }
+
+  /// Un ticket cobrado en otro aparato. Un ticket nunca se descarta: el dinero
+  /// ya se recibió. Si con él se paga de más (dos cajas cobraron lo mismo sin
+  /// internet), se guarda igual y se avisa para devolver o abonar la diferencia.
+  List<String> _aplicarTicketRemoto(TicketPago ticket) {
+    if (tickets.any((t) => t.id == ticket.id)) return const <String>[];
+    if (tickets.any((t) => t.folio == ticket.folio)) {
+      throw StateError('ya hay otro ticket con el folio ${ticket.folio}');
+    }
+    // Llegó por el servidor: ya está en la nube.
+    tickets.add(ticket.copyWith(sincronizadoNube: true));
+    final avisos = <String>[];
+    for (final linea in ticket.lineas) {
+      final excedente = _recalcularPagosDeCargo(linea.cargoId);
+      if (excedente > 0) {
+        avisos.add(
+          'El folio ${ticket.folio} pagó ${formatearMxn(excedente)} de más en '
+          '"${linea.concepto}": otra caja ya lo había cobrado. Hay que devolverlo o abonarlo.',
+        );
+      }
+    }
+    promoverPendientesPagados(fechaIso: ticket.emitidoEnIso);
+    return avisos;
+  }
+
+  List<String> _aplicarCancelacionTicketRemota(TicketPago cancelado) {
+    final idx = tickets.indexWhere((t) => t.id == cancelado.id);
+    if (idx < 0) {
+      // Llegó la cancelación de un ticket que aquí nunca se vio: se guarda
+      // cancelado para que el folio quede registrado.
+      tickets.add(cancelado.copyWith(sincronizadoNube: true));
+      return const <String>[];
+    }
+    if (tickets[idx].cancelado) return const <String>[];
+    tickets[idx] = cancelado.copyWith(sincronizadoNube: tickets[idx].sincronizadoNube);
+    for (final linea in cancelado.lineas) {
+      _recalcularPagosDeCargo(linea.cargoId);
+    }
+    return const <String>[];
+  }
+
+  /// Vuelve a calcular lo pagado de un cargo con los tickets vigentes y ajusta
+  /// su estado y el de su pedido de equipo. Devuelve cuánto se pagó de más.
+  int _recalcularPagosDeCargo(String cargoId) {
+    final idx = cargos.indexWhere((c) => c.id == cargoId);
+    if (idx < 0) return 0;
+    final cargo = cargos[idx];
+    var pagado = 0;
+    for (final t in tickets) {
+      if (t.cancelado) continue;
+      for (final l in t.lineas) {
+        if (l.cargoId == cargoId) pagado += l.montoAbonadoCentavos;
+      }
+    }
+    // Un cargo cancelado, o uno sin costo (examen gratis), se queda como está.
+    if (cargo.estado == EstadoCargo.cancelado || cargo.totalCentavos == 0) {
+      return 0;
+    }
+    final aplicado = math.min(pagado, cargo.totalCentavos);
+    final saldo = cargo.totalCentavos - aplicado;
+    final estado = aplicado == 0
+        ? EstadoCargo.pendiente
+        : (saldo == 0 ? EstadoCargo.pagado : EstadoCargo.abonadoParcial);
+    cargos[idx] = cargo.copyWith(
+      pagadoCentavos: aplicado,
+      saldoCentavos: saldo,
+      estado: estado,
+    );
+    for (var p = 0; p < pedidosEquipo.length; p++) {
+      final pedido = pedidosEquipo[p];
+      final esDeEsteCargo =
+          pedido.cargoId == cargo.id || cargo.referenciaOrigenId == pedido.id;
+      if (!esDeEsteCargo) continue;
+      if (estado == EstadoCargo.pagado &&
+          pedido.estadoEntrega == EstadoEntregaEquipo.pendientePago) {
+        pedidosEquipo[p] =
+            pedido.copyWith(estadoEntrega: EstadoEntregaEquipo.pagadoPendienteEntrega);
+      } else if (estado != EstadoCargo.pagado &&
+          pedido.estadoEntrega == EstadoEntregaEquipo.pagadoPendienteEntrega) {
+        pedidosEquipo[p] =
+            pedido.copyWith(estadoEntrega: EstadoEntregaEquipo.pendientePago);
+      }
+    }
+    return pagado - aplicado;
   }
 
   /// Dos personas pueden mandar cambios con el mismo id.
@@ -2433,6 +2665,10 @@ class MotorDoyang {
       (m) => m.name == metodoTexto,
       orElse: () => MetodoAsistencia.manual,
     );
+    // Otro aparato de recepción ya la había pasado: no es un error.
+    if (asistencias.any((a) => a.alumnoId == alumnoId && a.fechaDiaIso == fechaDiaIso)) {
+      return;
+    }
     registrarAsistencia(
       alumnoId: alumnoId,
       fechaDiaIso: fechaDiaIso,
@@ -3547,12 +3783,15 @@ class MotorDoyang {
         'idsCambiosRemotos': idsCambiosRemotos.toList(),
         'identidadServidorOpcional': identidadServidorOpcional,
         'cambiosOmitidos': cambiosOmitidos.map((c) => c.toJson()).toList(),
+        'prefijoAparatoOpcional': prefijoAparatoOpcional,
       };
 
   /// Lo que se sube al servidor: todo menos la cola de envíos, que ya viaja
   /// aparte y solo haría crecer cada subida.
   Map<String, dynamic> aEstadoParaServidor() =>
-      toJson()..['colaOutbox'] = const <dynamic>[];
+      toJson()
+        ..['colaOutbox'] = const <dynamic>[]
+        ..remove('prefijoAparatoOpcional');
 
   factory MotorDoyang.fromJson(Map<String, dynamic> json) {
     return MotorDoyang(
@@ -3672,6 +3911,7 @@ class MotorDoyang {
             (c) => CambioOmitido.fromJson(Map<String, dynamic>.from(c as Map)),
           )
           .toList(),
+      prefijoAparatoOpcional: json['prefijoAparatoOpcional'] as String?,
     );
   }
 }

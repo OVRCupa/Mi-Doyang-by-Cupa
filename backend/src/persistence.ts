@@ -179,12 +179,15 @@ export interface RepositorioDoyang {
   obtenerSnapshotAcademia(academiaId: string): Promise<Record<string, unknown> | null>;
   /**
    * Cambios que mandaron celulares y tablets (instructor, sinodal, familia)
-   * después de `desdeSecuencia`, en el orden en que llegaron.
+   * después de `desdeSecuencia`, en el orden en que llegaron. Con
+   * `incluirRecepcion`, también los de las computadoras y tablets de recepción
+   * (dueño y recepción), para que cada aparato reciba lo de los demás.
    */
   listarCambiosParaComputadora(
     academiaId: string,
     desdeSecuencia: number,
     limite: number,
+    opciones?: { incluirRecepcion?: boolean },
   ): Promise<CambioParaComputadora[]>;
   /** Número del último cambio guardado para la computadora; 0 si no hay. */
   obtenerSecuenciaCambios(academiaId: string): Promise<number>;
@@ -992,7 +995,9 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
           JSON.stringify(ev.payload),
           ahora,
         );
-        if (ROLES_QUE_MANDAN_CAMBIOS.has(rol)) {
+        // Todo cambio queda en el registro: también lo de una computadora o
+        // tablet de recepción, para que los demás aparatos lo reciban.
+        {
           stmtInsertCambio.run(
             academiaId,
             ev.id,
@@ -1053,6 +1058,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     academiaId: string,
     desdeSecuencia: number,
     limite: number,
+    opciones: { incluirRecepcion?: boolean } = {},
   ): Promise<CambioParaComputadora[]> {
     const filas = this.db
       .prepare(
@@ -1060,10 +1066,13 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
                 rol_origen, usuario_origen, creado_en_iso, recibido_en_iso
          FROM cambios_para_computadora
          WHERE academia_id = ? AND secuencia > ?
+           AND (? = 1 OR rol_origen NOT IN ('dueno', 'recepcion'))
          ORDER BY secuencia ASC
          LIMIT ?`,
       )
-      .all(academiaId, desdeSecuencia, limite) as Array<Record<string, unknown>>;
+      .all(academiaId, desdeSecuencia, opciones.incluirRecepcion ? 1 : 0, limite) as Array<
+      Record<string, unknown>
+    >;
     return filas.map((f) => ({
       secuencia: Number(f.secuencia),
       id: String(f.evento_id),
@@ -1745,7 +1754,8 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
           continue;
         }
         procesadosNuevos++;
-        if (ROLES_QUE_MANDAN_CAMBIOS.has(rol)) {
+        // Todo cambio queda en el registro (ver la versión SQLite).
+        {
           await cliente.query(
             `INSERT INTO cambios_para_computadora
               (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso)
@@ -1919,6 +1929,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     academiaId: string,
     desdeSecuencia: number,
     limite: number,
+    opciones: { incluirRecepcion?: boolean } = {},
   ): Promise<CambioParaComputadora[]> {
     const res = await this.pool.query<{
       secuencia: string | number;
@@ -1935,9 +1946,10 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
               rol_origen, usuario_origen, creado_en_iso, recibido_en
        FROM cambios_para_computadora
        WHERE academia_id = $1 AND secuencia > $2
+         AND ($4 OR rol_origen NOT IN ('dueno', 'recepcion'))
        ORDER BY secuencia ASC
        LIMIT $3`,
-      [academiaId, desdeSecuencia, limite],
+      [academiaId, desdeSecuencia, limite, opciones.incluirRecepcion === true],
     );
     return res.rows.map((f) => ({
       secuencia: Number(f.secuencia),

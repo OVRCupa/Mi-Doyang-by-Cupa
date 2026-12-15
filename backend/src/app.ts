@@ -710,7 +710,12 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
         const limite = 200;
-        const cambios = await repo.listarCambiosParaComputadora(sesion.academiaId, desde, limite);
+        // `recepcion=1`: la app nueva también recibe lo de otras computadoras y
+        // tablets de recepción. Sin él, igual que antes (la app 1.1.0).
+        const incluirRecepcion = urlObj.searchParams.get('recepcion') === '1';
+        const cambios = await repo.listarCambiosParaComputadora(sesion.academiaId, desde, limite, {
+          incluirRecepcion,
+        });
         const ultimaSecuencia = cambios.length > 0 ? cambios[cambios.length - 1].secuencia : desde;
         responderJson(
           res,

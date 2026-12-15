@@ -534,3 +534,50 @@ test('R10 · La computadora trae lo que califica el sinodal, en orden y sin repe
     await ctx.cerrar();
   }
 });
+
+test('R10b · Lo cobrado en una caja le llega a la otra solo si lo pide (app nueva)', async () => {
+  const ctx = await levantar();
+  try {
+    const ticket = {
+      id: 'tkt-CAJA1-201',
+      folio: 'CAJA1-2026-00002',
+      academiaId: ACADEMIA,
+      tutorId: 'tutor-laura',
+      totalPagadoCentavos: 72000,
+      emitidoEnIso: '2026-12-15T17:30:00Z',
+      codigoVerificacionQr: 'qr-caja1-2',
+      lineas: [],
+    };
+    const envio = await post(
+      ctx.baseUrl,
+      '/api/v1/sync/outbox',
+      {
+        academiaId: ACADEMIA,
+        eventos: [
+          { id: 'outbox-CAJA1-201', tipoOperacion: 'EMITIR_TICKET_PAGO', entidadId: ticket.id, academiaId: ACADEMIA, payload: ticket },
+        ],
+      },
+      token('recepcion-1', 'recepcion'),
+    );
+    assert.equal(envio.status, 200);
+
+    const tablet = token('dueno-1', 'dueno');
+    type Pagina = { cambios: Array<{ id: string; rolOrigen: string; usuarioOrigen: string; payload: { folio?: string } }> };
+    const nueva = (await (await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0&recepcion=1', tablet)).json()) as Pagina;
+    const delPc = nueva.cambios.find((c) => c.id === 'outbox-CAJA1-201');
+    assert.ok(delPc, 'la tablet de recepción recibe el cobro de la computadora');
+    assert.equal(delPc.rolOrigen, 'recepcion');
+    assert.equal(delPc.usuarioOrigen, 'recepcion-1');
+    assert.equal(delPc.payload.folio, 'CAJA1-2026-00002');
+
+    // La app 1.1.0 no lo pide y sigue recibiendo solo lo de celulares y tablets.
+    const vieja = (await (await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0', tablet)).json()) as Pagina;
+    assert.ok(vieja.cambios.every((c) => c.rolOrigen !== 'recepcion' && c.rolOrigen !== 'dueno'));
+
+    // Un celular de familia no puede leer el registro.
+    const familia = await get(ctx.baseUrl, '/api/v1/sync/cambios?desde=0&recepcion=1', token('tutor-laura', 'tutor', 'tutor-laura'));
+    assert.equal(familia.status, 403);
+  } finally {
+    await ctx.cerrar();
+  }
+});
