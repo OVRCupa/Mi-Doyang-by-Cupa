@@ -347,6 +347,32 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(mateo().evaluacionOpcional, isNull);
+      // Si las notas del sinodal llegan con la pregunta abierta, no se borran.
+      await tester.tap(aprobar);
+      await tester.pumpAndSettle();
+      final lista = contenedor
+          .read(controladorDoyangProvider)
+          .motor
+          .inscripcionesExamen;
+      final sinCalificar = mateo();
+      lista[lista.indexOf(sinCalificar)] = sinCalificar.copyWith(
+        evaluacionOpcional: EvaluacionExamen(
+          calificaciones: const <SeccionExamen, double>{SeccionExamen.soguiKisul: 9},
+          evaluadoEnIso: '2026-11-23T18:00:00Z',
+        ),
+      );
+      await tester.tap(find.byKey(const Key('confirmar-aprobar-sin-calificar')));
+      await tester.pumpAndSettle();
+      expect(mateo().evaluacionOpcional!.calificaciones, isNotEmpty);
+      expect(
+        contenedor.read(controladorDoyangProvider).avisoError,
+        contains('ya empezó a calificar'),
+      );
+      lista[lista.indexOf(mateo())] = sinCalificar;
+      ctrl.limpiarAvisos();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(aprobar);
+      await tester.pumpAndSettle();
       await tester.tap(aprobar);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirmar-aprobar-sin-calificar')));

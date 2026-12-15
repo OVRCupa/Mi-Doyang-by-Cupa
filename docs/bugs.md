@@ -724,4 +724,9 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ### BUG-076 · [ABIERTO] · [Severidad: Baja] · Un servidor sin actualizar puede hacer que se salten calificaciones
 - Qué pasa: solo si el servidor es anterior a la 1.2.0 y además otro aparato conserva los datos de ejemplo. La computadora ya trae su servidor, así que instalar primero en ella lo evita.
+---
+
+### BUG-077 · [RESUELTO] · [Severidad: Crítica] · Confirmar "Aprobar sin calificar" borraba las notas del sinodal
+- Qué pasaba: si las notas llegaban de la tablet con la pregunta abierta, al confirmar se borraban y el alumno subía de cinta. Lo encontraron las revisiones antes de publicar.
+- Prueba que lo demuestra: `app/test/widget_test.dart`
 

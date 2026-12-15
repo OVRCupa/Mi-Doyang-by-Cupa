@@ -1672,6 +1672,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     try {
       final insc0 = state.motor.inscripcionesExamen
           .firstWhere((i) => i.id == inscripcionExamenId);
+      // Las notas del sinodal pudieron llegar con la confirmación abierta.
+      if (calificaciones.isEmpty && insc0.evaluacionOpcional != null) {
+        final nombre =
+            state.motor.obtenerAlumnoPorId(insc0.alumnoId).nombreCompleto;
+        throw StateError(
+          'El sinodal ya empezó a calificar a $nombre. Sube de cinta cuando firme su bloque.',
+        );
+      }
       final minima = state.motor.convocatoriasExamen
           .firstWhere((c) => c.id == insc0.convocatoriaId)
           .calificacionMinima;

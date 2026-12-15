@@ -2791,22 +2791,24 @@ class _FilaCandidatoExamen extends StatelessWidget {
     required this.ctrl,
   });
 
-  Future<bool> _confirmarSinCalificar(BuildContext context) async =>
+  Future<bool> _confirmarSinCalificar(BuildContext context, {required bool falto}) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('¿Aprobar sin calificar?'),
           content: Text(
-            'A ${alumno.nombreCompleto} le toca pasar con el sinodal. Si sigues, '
-            'sube de cinta ahora, sin calificaciones.',
+            '${falto ? '${alumno.nombreCompleto} está marcado con falta.' : 'A ${alumno.nombreCompleto} le toca pasar con el sinodal.'} '
+            'Si sigues, sube de cinta ahora, sin calificaciones.',
           ),
           actions: <Widget>[
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Cancelar'),
             ),
-            FilledButton(
+            OutlinedButton(
               key: const Key('confirmar-aprobar-sin-calificar'),
+              style: EstilosBotonDoyang.destructivo(),
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Aprobar sin calificar'),
             ),
@@ -2952,7 +2954,7 @@ class _FilaCandidatoExamen extends StatelessWidget {
                     // Con bloque lo califica el sinodal: un toque por error no
                     // debe subirlo de cinta.
                     if (inscripcion.bloqueOpcional != null &&
-                        !await _confirmarSinCalificar(context)) {
+                        !await _confirmarSinCalificar(context, falto: inscripcion.falto)) {
                       return;
                     }
                     ctrl.evaluarAlumnoEnExamen(

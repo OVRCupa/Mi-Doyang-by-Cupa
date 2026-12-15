@@ -122,6 +122,9 @@ abstract final class EscalaTipograficaDoyang {
 /// Dimensiones, ritmo espacial de 4/8 dp, radios jerárquicos y objetivos táctiles.
 abstract final class DimensionesDoyang {
   static const espacioXs = 4.0;
+
+  /// Lo menos que se separan dos botones cuando no cabe [espacioXs].
+  static const separacionMinimaTactil = 1.0;
   static const espacioSm = 8.0;
   static const espacioMd = 12.0;
   static const espacioLg = 16.0;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -524,15 +525,24 @@ class _TarjetaCalificacion extends StatefulWidget {
 }
 
 class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
-  /// Del 0 al 4 casi no se usan: se muestran solo cuando se piden.
-  bool _verBajas = false;
+  /// Del 0 al 4 casi no se usan: se muestran solo cuando se piden, en lugar de
+  /// las demás, para que los botones sigan cabiendo en dos renglones.
+  /// `null`: las que correspondan a la nota puesta.
+  bool? _verBajas;
+
+  static const _botonesPorRenglon = 4;
 
   /// En la Galaxy Tab los botones caben de a cuatro solo si se juntan un poco.
   /// De a tres, el 10 y el +½ quedaban fuera de la tarjeta.
-  static double _separacion(double ancho) =>
-      ((ancho - 4 * DimensionesDoyang.objetivoTactilMinimo) / 3)
-          .clamp(DimensionesDoyang.espacioXs / 4, DimensionesDoyang.espacioXs)
-          .toDouble();
+  static double _separacion(double ancho) {
+    final libre =
+        (ancho - _botonesPorRenglon * DimensionesDoyang.objetivoTactilMinimo) /
+            (_botonesPorRenglon - 1);
+    // Si ni juntos caben de a cuatro, juntarlos no sirve de nada.
+    return libre < DimensionesDoyang.separacionMinimaTactil
+        ? DimensionesDoyang.espacioXs
+        : min(libre, DimensionesDoyang.espacioXs);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -544,7 +554,7 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
     final general = ev?.observaciones ?? '';
     final entero = valor?.floor();
     final medio = valor != null && valor != valor.floorToDouble();
-    final verBajas = _verBajas || (valor != null && valor < 5);
+    final verBajas = _verBajas ?? (valor != null && valor < 5);
     final nombre = widget.datos.nombre;
 
     Widget boton(String texto, String accion, bool elegido, VoidCallback? alTocar) =>
@@ -637,13 +647,23 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
                               'Ver calificaciones de 0 a 4 para calificar',
                               false,
                               () => setState(() => _verBajas = true),
+                            )
+                          else
+                            boton(
+                              '5–10',
+                              'Ver calificaciones de 5 a 10 para calificar',
+                              false,
+                              () => setState(() => _verBajas = false),
                             ),
-                          for (var v = verBajas ? 0 : 5; v <= 10; v++)
+                          for (var v = verBajas ? 0 : 5; v <= (verBajas ? 4 : 10); v++)
                             boton(
                               '$v',
                               'Poner $v',
                               entero == v,
-                              () => widget.alCalificar(v.toDouble()),
+                              () {
+                                setState(() => _verBajas = null);
+                                widget.alCalificar(v.toDouble());
+                              },
                             ),
                           boton(
                             '+½',

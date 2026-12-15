@@ -1,7 +1,7 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
 ## [Sin publicar]
-- **Prueba con 50 alumnos ficticios en tamaño Galaxy Tab S9:** el 10 y el +½ ya caben en la tarjeta; "QR del sinodal" está arriba, junto a "Nuevo examen"; aprobar desde recepción a quien tiene bloque pide confirmar.
+- **Prueba con 50 alumnos ficticios en tamaño Galaxy Tab S9:** el 10 y el +½ ya caben en la tarjeta; "QR del sinodal" está arriba, junto a "Nuevo examen"; aprobar desde recepción a quien tiene bloque pide confirmar. Al pedir las notas de 0 a 4 se cambian por las de 5 a 10, sin recortarse.
 - **Hermanos menores:** cada alta pide su propia declaración de patria potestad.
 - **Fechas reales:** asistencia, recibos, gastos, mensualidades, recargos y meses en la cinta usan el día de hoy. Antes usaban fechas fijas de noviembre de 2026.
 - **Fechas como se escriben en México:** el alta y los exámenes aceptan `15/08/2016`. El recibo lleva día y hora local.

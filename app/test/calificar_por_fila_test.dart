@@ -166,6 +166,16 @@ void main() {
     expect(renglones, hasLength(2));
     expect(find.text('10').hitTestable(), findsNWidgets(5));
     expect(find.text('+½').hitTestable(), findsNWidgets(5));
+
+    // Las bajas cambian de lugar con las altas: tampoco se recortan.
+    await tester.tap(find.text('0–4').first);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('4').first).dx, lessThan(230));
+    expect(find.text('4').hitTestable(), findsOneWidget);
+    expect(find.text('+½').hitTestable(), findsNWidgets(5));
+    await tester.tap(find.text('5–10'));
+    await tester.pumpAndSettle();
+    expect(find.text('10').hitTestable(), findsNWidgets(5));
   });
 
   testWidgets('con letra al 130% la tarjeta no se desborda y se alcanza el +½', (tester) async {
