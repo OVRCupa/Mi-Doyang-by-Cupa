@@ -1210,9 +1210,6 @@ class _DialogoCalificarAlumnoTableroState
   late final TextEditingController _comentarioCtrl;
   String _comentarioGuardado = '';
 
-  /// Medio punto elegido antes del número: 8 y medio se guarda de un toque.
-  bool _medio = false;
-
   @override
   void initState() {
     super.initState();
@@ -1254,40 +1251,13 @@ class _DialogoCalificarAlumnoTableroState
   static String _texto(double v) =>
       v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
-  void _tocarMedio(double? actual) {
-    if (actual == null) {
-      setState(() => _medio = !_medio);
-      return;
-    }
-    _seleccionarCalificacion(
-      actual % 1 == 0 ? actual + 0.5 : actual.floorToDouble(),
-      avanzar: false,
-    );
-  }
-
-  void _seleccionarCalificacion(double valor, {bool avanzar = true}) {
+  void _seleccionarCalificacion(double valor) {
     if (widget.estaFirmado()) return;
-    _guardarComentario();
-    final insc = _alumnoActual;
-    final seccion = _seccion;
-    widget.alCalificar(insc, seccion, valor);
-    // Solo avanza si de verdad quedó guardada.
+    widget.alCalificar(_alumnoActual, _seccion, valor);
+    // Se queda en la sección: así cabe el +½ o corregir, y un segundo toque no
+    // califica la siguiente. Se vuelve a dibujar con lo que quedó guardado.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() {
-        if (!avanzar ||
-            _alumnoActual.id != insc.id ||
-            _seccion != seccion ||
-            _calificacionActual(seccion) != valor) {
-          return;
-        }
-        _medio = false;
-        final i = SeccionExamen.values.indexOf(seccion);
-        if (i + 1 < SeccionExamen.values.length) {
-          _seccion = SeccionExamen.values[i + 1];
-          _cargarComentarioDeAlumno();
-        }
-      });
+      if (mounted) setState(() {});
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -1297,7 +1267,6 @@ class _DialogoCalificarAlumnoTableroState
     setState(() {
       _indiceAlumno = nuevoIndice;
       _seccion = SeccionExamen.soguiKisul;
-      _medio = false;
       _cargarComentarioDeAlumno();
     });
   }
@@ -1362,8 +1331,7 @@ class _DialogoCalificarAlumnoTableroState
                         _guardarComentario();
                         setState(() {
                           _seccion = s;
-                          _medio = false;
-                          _cargarComentarioDeAlumno();
+                                              _cargarComentarioDeAlumno();
                         });
                       },
                     ),
@@ -1389,17 +1357,19 @@ class _DialogoCalificarAlumnoTableroState
                       selected: actual?.floor() == n,
                       onSelected: firmado
                           ? null
-                          : (_) => _seleccionarCalificacion(
-                                _medio && n < 10 ? n + 0.5 : n.toDouble(),
-                              ),
+                          : (_) => _seleccionarCalificacion(n.toDouble()),
                     ),
                   ChoiceChip(
                     key: const Key('modal-medio-punto'),
                     label: const Text('+½'),
-                    selected: actual == null ? _medio : actual % 1 != 0,
-                    onSelected: firmado || (actual != null && actual >= 10)
+                    selected: actual != null && actual % 1 != 0,
+                    onSelected: firmado || actual == null || actual >= 10
                         ? null
-                        : (_) => _tocarMedio(actual),
+                        : (_) => _seleccionarCalificacion(
+                              actual % 1 == 0
+                                  ? actual + 0.5
+                                  : actual.floorToDouble(),
+                            ),
                   ),
                 ],
               ),

@@ -509,6 +509,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(puedeGuardar(), isFalse);
       await tocar('btn-previsualizar-excel');
+      // Es otra lista: hay que confirmar de nuevo.
+      expect(puedeGuardar(), isFalse);
+      await tocar('importar-autorizacion-firmada');
+      await tocar('importar-aviso-entregado');
       await tocar('btn-confirmar-importar-excel');
       // La fila con error se queda para corregirla, no se pierde.
       expect(find.textContaining('Se guardaron 1'), findsOneWidget);

@@ -34,7 +34,7 @@
 Cambios de Antigravity del 15 de diciembre, revisados y corregidos para el examen del 17.
 - **Nuevo:** logo de la academia, nómina por persona, grupos, tablero de examen para el instructor, WhatsApp alterno, recibo por WhatsApp y revisión de las filas antes de importar de Excel.
 - **Importar alumnos de Excel:** pide la cinta de cada uno y no la adivina; pide confirmar que hay autorización firmada y aviso de privacidad entregado; junta hermanos por WhatsApp, no por nombre; entiende las fechas como las copia Excel. Las filas con error se quedan para corregirlas.
-- **Calificar:** la fila ya no avanza sola: se corregía a un alumno y la nota caía en otro. El tablero muestra y acepta medios puntos, guarda el comentario, no saca a quien faltó y no cambia números si ya hay notas.
+- **Calificar:** la fila ya no avanza sola: se corregía a un alumno y la nota caía en otro. El tablero tampoco cambia de sección solo, muestra y acepta medios puntos, guarda el comentario, no saca a quien faltó y no cambia números si ya hay notas.
 - **Aprobar desde recepción** y **Baja ARCO** siempre piden confirmar.
 - **Se quitó:** "Iniciar examen sin QR" (no abría el examen), el enlace público de Google Sheets (exponía datos de menores) y "Enlazar equipo" cuando la computadora usa su propio servidor (ese QR no servía).
 - **"Iniciar con QR"** solo acepta códigos del servidor de Mi Doyang.

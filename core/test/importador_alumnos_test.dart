@@ -70,6 +70,8 @@ void main() {
     expect(id('Café'), '2.º Kup');
     expect(id('marron'), '2.º Kup');
     expect(id('1er dan'), '1.º Dan');
+    expect(id('Verde (avanzada)'), '5.º Kup');
+    expect(id('Cinta Verde (punta azul)'), isNull);
     expect(id('Amarrilla'), isNull);
     expect(id('Negra'), isNull);
     expect(id(''), isNull);
@@ -130,8 +132,8 @@ void main() {
       motor,
       '$_titulos\n'
       '"Ana\nRuiz"\t5511110000\tLeo\tPaz\t01/02/2016\tvaronil\tVerde\n'
-      'Eva Sol\t5511110001\tIan\tSol\t01/02/2016\tvaronil\tVerde\n'
-      'Eva "Sol\t5511110002\tUma\tLuz\t01/02/2016\tfemenil\tVerde\n'
+      'Eva Sol\t5511110001\tIan "I\tSol\t01/02/2016\tvaronil\tVerde\n'
+      'Eva "Sol\t5511110002\tUma "U\tLuz\t01/02/2016\tfemenil\tVerde\n'
       'Pía Mar\t5511110003\tNoé\tMar\t01/02/2016\tvaronil\tVerde',
     );
     expect(filas, hasLength(4));

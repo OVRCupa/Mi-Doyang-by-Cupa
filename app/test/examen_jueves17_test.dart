@@ -191,6 +191,8 @@ void main() {
       await t.enterText(k('modal-comentario-examen'), 'Mejorar guardia');
       await t.tap(k('modal-nota-8'));
       await t.pumpAndSettle();
+      await t.tap(k('modal-alumno-siguiente'));
+      await t.pumpAndSettle();
       expect(
           m.inscripcionesExamen.first.evaluacionOpcional?.notasPorSeccion[SeccionExamen.soguiKisul],
           'Mejorar guardia');

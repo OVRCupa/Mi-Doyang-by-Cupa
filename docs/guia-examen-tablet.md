@@ -12,6 +12,10 @@
    ejemplo y guarda una copia antes.
 5. Haz un examen de prueba con fecha de hoy y un alumno inventado, de principio a fin.
 
+**Ten a la mano los papeles firmados.** La app pide confirmar, por cada alumno, que el
+padre, madre o tutor firmó la autorización y aceptó el aviso de privacidad, al darlo de
+alta y otra vez al inscribirlo al examen. No marques lo que no esté firmado.
+
 **Con alumnos reales:** antes de capturar a alguien, entrega el aviso de privacidad de
 tu academia al padre o tutor. No escribas datos de salud.
 
@@ -21,10 +25,10 @@ tu academia al padre o tutor. No escribas datos de salud.
    Si son muchos, ahí mismo: **Copiar formato para Excel**, pégalo en la celda A1 de una
    hoja nueva, llénalo, cópialo todo y pégalo en **Importar alumnos desde Excel**. Escribe
    la cinta que cada uno tiene hoy (por ejemplo, `Cinta Verde`) y revisa la lista antes
-   de guardar.
+   de guardar: cuántos son y la cinta de cada uno.
 2. **Exámenes y Cintas → Nuevo examen**: nombre, fecha y sinodal.
-3. **Inscribir a examen** a cada alumno. Si le falta un requisito, solo el dueño
-   puede autorizarlo y debe escribir el motivo. Los alumnos importados entran sin clases
+3. **Inscribir a examen** a cada alumno. Si le falta un requisito, el botón dice
+   **Autorizar e inscribir**: solo lo ve el dueño y debe escribir el motivo. Los alumnos importados entran sin clases
    registradas, así que a casi todos hay que autorizarlos uno por uno.
 4. **Cobrar examen**. Quien no haya pagado no sube de cinta, aunque apruebe.
 5. Crea los bloques, acomoda a los alumnos y fija los números.

@@ -1621,6 +1621,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   Future<void> _abrirDialogoImportarExcel(ControladorDoyang ctrl) async {
     await showDialog<void>(
       context: context,
+      // Un toque afuera tiraría lo corregido.
+      barrierDismissible: false,
       builder: (_) => _DialogoImportarExcel(
         ctrl: ctrl,
         grados: ref.read(controladorDoyangProvider).motor.grados,
@@ -3715,7 +3717,13 @@ class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
                 maxLines: 5,
                 // Lo revisado ya no es lo que está escrito.
                 onChanged: (_) {
-                  if (_filasPrevia != null) setState(() => _filasPrevia = null);
+                  if (_filasPrevia == null) return;
+                  setState(() {
+                    _filasPrevia = null;
+                    // La confirmación era para la otra lista.
+                    _autorizacionFirmada = false;
+                    _avisoEntregado = false;
+                  });
                 },
                 decoration: const InputDecoration(
                   labelText: 'Filas copiadas de Excel',

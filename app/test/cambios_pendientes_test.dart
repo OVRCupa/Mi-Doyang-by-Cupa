@@ -57,7 +57,7 @@ void main() {
     expect(find.byKey(const Key('nav-recepcion-6')), findsOneWidget);
   });
 
-  testWidgets('Tablero de examen de kups reordena, califica con auto-avance y cambia de alumno', (
+  testWidgets('Tablero de examen de kups reordena, califica y cambia de alumno', (
     WidgetTester tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1024, 768));
@@ -160,12 +160,14 @@ void main() {
       'Baja la guardia',
     );
 
-    // Tocar nota 9 en Básicos -> debe guardar 9 y avanzar a Pateo
+    // Tocar nota 9 en Básicos -> debe guardar 9 y quedarse en Básicos
     await tester.tap(find.byKey(const Key('modal-nota-9')));
     await tester.pumpAndSettle();
     expect(calificaciones[ins[1].id]?[SeccionExamen.soguiKisul], equals(9.0));
 
-    // Tocar nota 10 -> debe guardarse en Pateo automáticamente
+    // La sección solo cambia al elegirla: un segundo toque corrige la misma.
+    await tester.tap(find.byKey(Key('modal-seccion-${SeccionExamen.balKisul.clave}')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('modal-nota-10')));
     await tester.pumpAndSettle();
     expect(calificaciones[ins[1].id]?[SeccionExamen.balKisul], equals(10.0));
@@ -176,9 +178,11 @@ void main() {
     });
 
     // Medio punto: se ve 8.5, no 8 ni 9.
-    await tester.tap(find.byKey(const Key('modal-medio-punto')));
+    await tester.tap(find.byKey(Key('modal-seccion-${SeccionExamen.poomsae.clave}')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('modal-nota-8')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('modal-medio-punto')));
     await tester.pumpAndSettle();
     expect(calificaciones[ins[1].id]?[SeccionExamen.poomsae], equals(8.5));
     expect(find.textContaining('(8.5)'), findsOneWidget);

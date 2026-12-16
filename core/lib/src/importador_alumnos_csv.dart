@@ -397,7 +397,7 @@ void validarFilaPrevia(
         enLote?.consentimientoSalud;
     if (permiso == false) {
       fila.errorValidacion =
-          'Su familia está sin permiso de datos de salud. Ponlo en todos los hermanos o quita sangre y alergias.';
+          'Su familia está sin permiso de datos de salud. En Excel, quita sangre y alergias o pon el permiso en todos los hermanos, y vuelve a pegar.';
       return;
     }
   }
@@ -588,7 +588,8 @@ List<String> _parsearLineaCsv(String linea, String separador) {
   var enComillas = false;
   for (var i = 0; i < linea.length; i++) {
     final c = linea[i];
-    if (c == '"') {
+    // Una comilla a media palabra es solo una comilla.
+    if (c == '"' && (enComillas || actual.toString().trim().isEmpty)) {
       if (enComillas && i + 1 < linea.length && linea[i + 1] == '"') {
         actual.write('"');
         i++;
@@ -690,19 +691,33 @@ SexoRama? _parsearRama(String raw) => switch (_comparable(raw)) {
 GradoCinta? resolverCintaDeTexto(List<GradoCinta> grados, String raw) {
   final buscado = _claveCinta(raw);
   if (buscado.isEmpty) return null;
+  // Escrita tal cual, aunque otra cinta se parezca.
+  final exactas = grados
+      .where(
+        (g) =>
+            _comparable(g.nombre) == _comparable(raw) ||
+            _comparable(g.codigo) == _comparable(raw),
+      )
+      .toList();
+  if (exactas.length == 1) return exactas.single;
   final iguales = grados
       .where(
         (g) =>
             g.id.toLowerCase() == raw.trim().toLowerCase() ||
             _claveCinta(g.codigo) == buscado ||
-            _claveCinta(g.nombre) == buscado,
+            _claveCinta(g.nombre) == buscado ||
+            // "Negra 1er Dan (Mayores de 15 años)": la aclaración es del
+            // nombre de la academia. Lo que alguien escribe entre paréntesis sí
+            // cuenta: "Verde (avanzada)" no es Verde.
+            _claveCinta(g.nombre.replaceAll(RegExp(r'\([^)]*\)'), ' ')) ==
+                buscado,
       )
       .toList();
   return iguales.length == 1 ? iguales.single : null;
 }
 
 String _claveCinta(String raw) => _comparable(raw)
-    .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+    .replaceAll(RegExp(r'[()]'), ' ')
     .replaceAllMapped(
       RegExp(r'(\d+)\s*\.?\s*(º|°|ª|er|ro|do|to|mo|vo|no|o|a)?(?![a-z])\.?'),
       (m) => '${m[1]} ',
@@ -734,14 +749,15 @@ bool? _siNoONada(String raw) =>
 List<({int numero, String texto})> _renglones(String contenido) {
   final salida = <({int numero, String texto})>[];
   final crudas = contenido.split(RegExp(r'\r\n|\n|\r'));
+  // Excel solo abre comillas al empezar la celda y las cierra al terminarla.
+  final abre = RegExp(r'(^|[\t,;])"(?:[^"]|"")*$');
+  final cierra = RegExp(r'^(?:[^"]|"")*"([\t,;]|$)');
   for (var i = 0; i < crudas.length; i++) {
     final numero = i + 1;
     var texto = crudas[i];
-    // Solo se une si las comillas cierran más adelante; una comilla suelta no
-    // debe tragarse a los demás alumnos.
-    if ('"'.allMatches(texto).length.isOdd) {
+    if (abre.hasMatch(texto)) {
       for (var j = i + 1; j < crudas.length && j <= i + 5; j++) {
-        if ('"'.allMatches(crudas[j]).length.isOdd) {
+        if (cierra.hasMatch(crudas[j])) {
           texto = crudas.sublist(i, j + 1).join(' ');
           i = j;
           break;
