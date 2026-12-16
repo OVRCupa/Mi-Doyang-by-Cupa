@@ -18,9 +18,14 @@ tu academia al padre o tutor. No escribas datos de salud.
 ## Preparar el examen (computadora)
 
 1. **Alumnos**: da de alta a cada alumno. Las fechas van así: `15/08/2016`.
+   Si son muchos, ahí mismo: **Copiar formato para Excel**, pégalo en la celda A1 de una
+   hoja nueva, llénalo, cópialo todo y pégalo en **Importar alumnos desde Excel**. Escribe
+   la cinta que cada uno tiene hoy (por ejemplo, `Cinta Verde`) y revisa la lista antes
+   de guardar.
 2. **Exámenes y Cintas → Nuevo examen**: nombre, fecha y sinodal.
 3. **Inscribir a examen** a cada alumno. Si le falta un requisito, solo el dueño
-   puede autorizarlo y debe escribir el motivo.
+   puede autorizarlo y debe escribir el motivo. Los alumnos importados entran sin clases
+   registradas, así que a casi todos hay que autorizarlos uno por uno.
 4. **Cobrar examen**. Quien no haya pagado no sube de cinta, aunque apruebe.
 5. Crea los bloques, acomoda a los alumnos y fija los números.
 
@@ -29,8 +34,8 @@ tu academia al padre o tutor. No escribas datos de salud.
 1. Abre Mi Doyang en la computadora y **déjala abierta**. Evita que se suspenda.
 2. **Exámenes y Cintas → QR del sinodal** (arriba) → escribe su nombre → **Generar QR**. Si la app pregunta, permite
    tablets en este Wi-Fi. Si Windows pregunta, acepta solo **redes privadas**.
-3. En la tablet: **Sinodal** y apunta al QR. No uses "Conectar servidor".
-4. Elige el bloque, califica y toca **Firmar bloque**.
+3. En la tablet: **Sinodal** y apunta al QR. No uses "Iniciar sesión": conecta con internet.
+4. Elige el bloque, califica y toca la siguiente fila cuando termines. Al final, **Firmar bloque**.
 5. En menos de un minuto, la computadora muestra quién subió de cinta.
 6. Al terminar: **Terminar en esta tablet**.
 

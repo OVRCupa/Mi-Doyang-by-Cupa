@@ -959,7 +959,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
 
 /// Navbar superior ampliada (`88 dp` en escritorio) sin controles de
 /// personalización visual (todos trasladados a Ajustes).
-class _NavbarMinimalistaDoyang extends StatelessWidget {
+class _NavbarMinimalistaDoyang extends ConsumerWidget {
   final String colorPrimarioHex;
   final String nombreAcademia;
   final String? logoBase64Opcional;
@@ -985,7 +985,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final conexion = ref.watch(conexionServidorProvider);
     return Container(
       decoration: BoxDecoration(
         gradient: ColoresDoyang.gradienteEncabezado(colorPrimarioHex),
@@ -1059,6 +1060,9 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                   ),
                 ],
               ),
+              // Con el servidor de esta computadora no hay nada que enlazar: la
+              // tablet del examen entra con el QR del sinodal.
+              if (!conexion.estaConfigurado || conexion.puedeEnlazarEquipos)
               OutlinedButton.icon(
                 key: const Key('inicio-sesion-o-qr'),
                 style: OutlinedButton.styleFrom(
@@ -1070,10 +1074,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                   ),
                 ),
                 onPressed: () {
-                  final conectada = ProviderScope.containerOf(context)
-                      .read(conexionServidorProvider)
-                      .estaConfigurado;
-                  if (conectada) {
+                  if (conexion.puedeEnlazarEquipos) {
                     mostrarDialogoEnlazarDispositivo(context);
                   } else {
                     mostrarDialogoConexion(context);
@@ -1081,10 +1082,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 },
                 icon: const Icon(Icons.qr_code_2_rounded, size: 17),
                 label: Text(
-                  ProviderScope.containerOf(context)
-                          .read(conexionServidorProvider)
-                          .estaConfigurado
-                      ? 'Enlazar QR'
+                  conexion.puedeEnlazarEquipos
+                      ? 'Enlazar equipo'
                       : 'Iniciar sesión',
                 ),
               ),

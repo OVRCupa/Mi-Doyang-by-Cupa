@@ -1178,8 +1178,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                               if (!al.bloqueadoArco)
                                 OutlinedButton(
                                   style: EstilosBotonDoyang.destructivo(),
-                                  onPressed: () =>
-                                      ctrl.ejecutarBajaArco(alumnoId: al.id),
+                                  onPressed: () => _confirmarBajaArco(ctrl, al),
                                   child: const Text('Baja / Bloqueo ARCO'),
                                 ),
                             ],
@@ -1538,9 +1537,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
           ),
           const SizedBox(height: 14),
           _TarjetaSeccion(
-            titulo: 'Alta masiva desde Excel (.csv)',
+            titulo: 'Alta de muchos alumnos desde Excel',
             subtitulo:
-                'Descarga o copia el formato oficial, llénalo en Excel y pega las filas para registrar decenas de alumnos en un solo paso',
+                'Copia el formato, pégalo en una hoja de Excel, llénalo y pega aquí las filas. Antes de guardar revisas a cada alumno.',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -1555,7 +1554,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         await Clipboard.setData(ClipboardData(text: csv));
                       },
                       icon: const Icon(Icons.table_view_outlined),
-                      label: const Text('Copiar formato Excel (.csv)'),
+                      label: const Text('Copiar formato para Excel'),
                     ),
                     FilledButton.icon(
                       key: const Key('btn-importar-excel-alumnos'),
@@ -1592,10 +1591,40 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     );
   }
 
+  /// Borra datos para siempre: un toque por error no debe bastar.
+  Future<void> _confirmarBajaArco(ControladorDoyang ctrl, Alumno alumno) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('¿Cancelar los datos de ${alumno.nombreCompleto}?'),
+        content: const Text(
+          'Se borran su nombre y sus datos de salud, y deja de aparecer como alumno. No se puede deshacer. Hazlo solo si el tutor lo pidió.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('No cancelar'),
+          ),
+          OutlinedButton(
+            key: const Key('confirmar-baja-arco'),
+            style: EstilosBotonDoyang.destructivo(),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Borrar sus datos'),
+          ),
+        ],
+      ),
+    );
+    if (si == true) ctrl.ejecutarBajaArco(alumnoId: alumno.id);
+  }
+
   Future<void> _abrirDialogoImportarExcel(ControladorDoyang ctrl) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => _DialogoImportarExcel(ctrl: ctrl),
+      builder: (_) => _DialogoImportarExcel(
+        ctrl: ctrl,
+        grados: ref.read(controladorDoyangProvider).motor.grados,
+      ),
     );
   }
 
@@ -3116,10 +3145,9 @@ class _FilaCandidatoExamen extends StatelessWidget {
                   key: Key('btn-aprobar-examen-${alumno.id}'),
                   style: EstilosBotonDoyang.confirmacionJade(),
                   onPressed: () async {
-                    // Con bloque lo califica el sinodal: un toque por error no
-                    // debe subirlo de cinta.
-                    if (inscripcion.bloqueOpcional != null &&
-                        !await _confirmarSinCalificar(context, falto: inscripcion.falto)) {
+                    // Este botón sale donde estaba "Cobrar examen": un segundo
+                    // toque no debe subirlo de cinta.
+                    if (!await _confirmarSinCalificar(context, falto: inscripcion.falto)) {
                       return;
                     }
                     ctrl.evaluarAlumnoEnExamen(
@@ -3585,8 +3613,9 @@ String _etiquetaEstadoEquipo(EstadoEntregaEquipo estado) {
 
 class _DialogoImportarExcel extends StatefulWidget {
   final ControladorDoyang ctrl;
+  final List<GradoCinta> grados;
 
-  const _DialogoImportarExcel({required this.ctrl});
+  const _DialogoImportarExcel({required this.ctrl, required this.grados});
 
   @override
   State<_DialogoImportarExcel> createState() => _DialogoImportarExcelState();
@@ -3594,263 +3623,178 @@ class _DialogoImportarExcel extends StatefulWidget {
 
 class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
   final _csvCtrl = TextEditingController();
-  final _sheetsUrlCtrl = TextEditingController();
+
+  /// `null` mientras lo pegado no se ha revisado.
   List<FilaPreviaImportacionCsv>? _filasPrevia;
-  bool _descargandoSheets = false;
-  String? _errorSheets;
+  bool _autorizacionFirmada = false;
+  bool _avisoEntregado = false;
+  bool _guardando = false;
+  String? _resultado;
 
   @override
   void dispose() {
     _csvCtrl.dispose();
-    _sheetsUrlCtrl.dispose();
     super.dispose();
   }
 
-  void _cargarPrevia(String csv) {
-    final filas = widget.ctrl.previsualizarImportacionExcelCsv(csv);
+  void _revisar() {
+    final filas = widget.ctrl.previsualizarImportacionExcelCsv(_csvCtrl.text);
     setState(() {
       _filasPrevia = filas;
-      _errorSheets = null;
+      _resultado = null;
     });
   }
 
-  Future<void> _cargarDesdeGoogleSheets() async {
-    final url = normalizarUrlGoogleSheetsCsv(_sheetsUrlCtrl.text);
-    if (url.isEmpty) {
-      setState(() => _errorSheets = 'Pega el enlace o ID de tu hoja de Google Sheets.');
+  void _revalidar() {
+    for (final f in _filasPrevia ?? const <FilaPreviaImportacionCsv>[]) {
+      widget.ctrl.revalidarFilaPreviaCsv(f, _filasPrevia!);
+    }
+  }
+
+  void _guardar() {
+    if (_guardando) return;
+    _guardando = true;
+    final filas = _filasPrevia!;
+    final resultado = widget.ctrl.guardarFilasPreviaCsv(
+      filas,
+      confirmaAutorizacionFirmada: _autorizacionFirmada,
+      confirmaAvisoEntregado: _avisoEntregado,
+    );
+    if (resultado != null && !resultado.tuvoErrores) {
+      Navigator.of(context).pop();
       return;
     }
+    // Lo que no se guardó se queda aquí para corregirlo.
     setState(() {
-      _descargandoSheets = true;
-      _errorSheets = null;
-    });
-    try {
-      final csv = await descargarTextoHttp(url);
-      if (!mounted) return;
-      _csvCtrl.text = csv;
-      _cargarPrevia(csv);
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _errorSheets = '$e');
-    } finally {
-      if (mounted) {
-        setState(() => _descargandoSheets = false);
+      _guardando = false;
+      if (resultado == null) {
+        _resultado = 'No se pudo guardar. Intenta de nuevo.';
+        return;
       }
-    }
+      final pendientes = resultado.errores.map((e) => e.numeroFila).toSet();
+      _filasPrevia =
+          filas.where((f) => pendientes.contains(f.numeroFila)).toList();
+      _revalidar();
+      _resultado = 'Se guardaron ${resultado.alumnosRegistrados}. '
+          'Faltan ${pendientes.length}: corrígelos o descártalos.';
+    });
   }
 
   Future<void> _editarFila(FilaPreviaImportacionCsv fila) async {
-    final nombreTutor = TextEditingController(text: fila.nombreTutor);
-    final whatsapp = TextEditingController(text: fila.whatsappTutor);
-    final alterno = TextEditingController(text: fila.whatsappAlterno);
-    final nombre = TextEditingController(text: fila.nombreAlumno);
-    final apellidos = TextEditingController(text: fila.apellidosAlumno);
-    final nacimiento = TextEditingController(text: fila.fechaNacimiento);
-    final rama = TextEditingController(text: fila.rama);
-
-    final guardar = await showDialog<bool>(
+    final corregida = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Corregir fila ${fila.numeroFila}'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                TextField(controller: nombreTutor, decoration: const InputDecoration(labelText: 'nombre_tutor')),
-                const SizedBox(height: 8),
-                TextField(controller: whatsapp, decoration: const InputDecoration(labelText: 'whatsapp_tutor (10 dígitos)')),
-                const SizedBox(height: 8),
-                TextField(controller: alterno, decoration: const InputDecoration(labelText: 'whatsapp_alterno (opcional)')),
-                const SizedBox(height: 8),
-                TextField(controller: nombre, decoration: const InputDecoration(labelText: 'nombre_alumno')),
-                const SizedBox(height: 8),
-                TextField(controller: apellidos, decoration: const InputDecoration(labelText: 'apellidos_alumno')),
-                const SizedBox(height: 8),
-                TextField(controller: nacimiento, decoration: const InputDecoration(labelText: 'fecha_nacimiento (DD/MM/AAAA)')),
-                const SizedBox(height: 8),
-                TextField(controller: rama, decoration: const InputDecoration(labelText: 'rama (Femenil / Varonil)')),
-              ],
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Aplicar')),
-        ],
-      ),
+      builder: (_) => _DialogoCorregirFila(fila: fila, grados: widget.grados),
     );
-    if (guardar == true && _filasPrevia != null) {
-      setState(() {
-        fila.nombreTutor = nombreTutor.text.trim();
-        fila.whatsappTutor = whatsapp.text.trim();
-        fila.whatsappAlterno = alterno.text.trim();
-        fila.nombreAlumno = nombre.text.trim();
-        fila.apellidosAlumno = apellidos.text.trim();
-        fila.fechaNacimiento = nacimiento.text.trim();
-        fila.rama = rama.text.trim();
-        for (final f in _filasPrevia!) {
-          widget.ctrl.revalidarFilaPreviaCsv(f, _filasPrevia!);
-        }
-      });
-    }
-    nombreTutor.dispose();
-    whatsapp.dispose();
-    alterno.dispose();
-    nombre.dispose();
-    apellidos.dispose();
-    nacimiento.dispose();
-    rama.dispose();
+    if (corregida == true && mounted) setState(_revalidar);
   }
 
   @override
   Widget build(BuildContext context) {
-    final filas = _filasPrevia;
-    final validas = filas?.where((f) => !f.descartada && f.esValida).length ?? 0;
-    final conError = filas?.where((f) => !f.descartada && !f.esValida).length ?? 0;
+    final filas = _filasPrevia?.where((f) => !f.descartada).toList();
+    final validas = filas?.where((f) => f.esValida).length ?? 0;
+    final conError = (filas?.length ?? 0) - validas;
 
     return AlertDialog(
-      title: const Text('Importar alumnos desde Excel o Google Sheets'),
+      title: const Text('Importar alumnos desde Excel'),
       content: SizedBox(
-        width: 680,
+        width: 720,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Text(
-                'Columnas: nombre_tutor, whatsapp_tutor, whatsapp_alterno, nombre_alumno, apellidos_alumno, fecha_nacimiento, rama.',
+                'En Excel selecciona todo, con los títulos de las columnas, cópialo y pégalo aquí. También sirve una hoja de Google: no hace falta compartirla.',
                 style: TipografiaDoyang.metadato(),
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      key: const Key('input-google-sheets-url'),
-                      controller: _sheetsUrlCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Enlace de Google Sheets (público)',
-                        hintText: 'https://docs.google.com/spreadsheets/d/...',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    key: const Key('btn-cargar-google-sheets'),
-                    onPressed: _descargandoSheets ? null : _cargarDesdeGoogleSheets,
-                    icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                    label: Text(_descargandoSheets ? 'Cargando...' : 'Google Sheets'),
-                  ),
-                ],
-              ),
-              if (_errorSheets != null) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  _errorSheets!,
-                  style: TipografiaDoyang.metadato(color: ColoresDoyang.selloHong),
-                ),
-              ],
-              const SizedBox(height: 10),
+              const SizedBox(height: DimensionesDoyang.espacioSm),
               TextField(
                 key: const Key('input-importar-excel-csv'),
                 controller: _csvCtrl,
-                minLines: 4,
-                maxLines: 8,
+                minLines: 3,
+                maxLines: 5,
+                // Lo revisado ya no es lo que está escrito.
+                onChanged: (_) {
+                  if (_filasPrevia != null) setState(() => _filasPrevia = null);
+                },
                 decoration: const InputDecoration(
-                  labelText: 'Contenido CSV de Excel (coma o punto y coma)',
+                  labelText: 'Filas copiadas de Excel',
                   alignLabelWithHint: true,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: DimensionesDoyang.espacioSm),
               Align(
                 alignment: Alignment.centerRight,
                 child: OutlinedButton.icon(
                   key: const Key('btn-previsualizar-excel'),
-                  onPressed: () => _cargarPrevia(_csvCtrl.text),
+                  onPressed: _revisar,
                   icon: const Icon(Icons.preview_outlined, size: 18),
-                  label: const Text('Previsualizar filas'),
+                  label: const Text('Revisar filas'),
                 ),
               ),
-              if (filas != null) ...<Widget>[
-                const SizedBox(height: 12),
+              if (_resultado != null) ...<Widget>[
+                const SizedBox(height: DimensionesDoyang.espacioSm),
                 Text(
-                  'Vista previa: $validas lista(s) · $conError con error',
+                  _resultado!,
+                  style: TipografiaDoyang.celda(
+                    color: ColoresDoyang.selloHong,
+                    peso: FontWeight.w700,
+                  ),
+                ),
+              ],
+              if (filas != null) ...<Widget>[
+                const SizedBox(height: DimensionesDoyang.espacioSm),
+                Text(
+                  filas.isEmpty
+                      ? 'No encontré alumnos. Revisa que hayas copiado también los títulos de las columnas.'
+                      : '$validas lista(s) · $conError por corregir',
                   style: TipografiaDoyang.celda(peso: FontWeight.w700),
                 ),
-                const SizedBox(height: 8),
-                if (filas.isEmpty)
-                  Text('No se detectaron filas de alumnos.', style: TipografiaDoyang.metadato())
-                else
+                const SizedBox(height: DimensionesDoyang.espacioSm),
+                if (filas.isNotEmpty)
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 260),
                     child: ListView.builder(
                       shrinkWrap: true,
                       itemCount: filas.length,
-                      itemBuilder: (ctx, i) {
-                        final f = filas[i];
-                        if (f.descartada) return const SizedBox.shrink();
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: f.esValida
-                                ? ColoresDoyang.fondoJadeSuave
-                                : ColoresDoyang.fondoHongSuave,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: f.esValida
-                                  ? ColoresDoyang.jadeAprobado
-                                  : ColoresDoyang.selloHong,
-                            ),
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      'Fila ${f.numeroFila}: ${f.nombreAlumno} ${f.apellidosAlumno} · Tutor: ${f.nombreTutor} (${f.whatsappTutor})',
-                                      style: TipografiaDoyang.celda(peso: FontWeight.w600),
-                                    ),
-                                    Text(
-                                      f.esValida
-                                          ? 'Lista para importar'
-                                          : (f.errorValidacion ?? 'Error'),
-                                      style: TipografiaDoyang.metadato(
-                                        color: f.esValida
-                                            ? ColoresDoyang.jadeAprobado
-                                            : ColoresDoyang.selloHong,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Corregir fila',
-                                onPressed: () => _editarFila(f),
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                              ),
-                              IconButton(
-                                tooltip: 'Descartar fila',
-                                onPressed: () {
-                                  setState(() {
-                                    f.descartada = true;
-                                    for (final x in filas) {
-                                      widget.ctrl.revalidarFilaPreviaCsv(x, filas);
-                                    }
-                                  });
-                                },
-                                icon: const Icon(Icons.delete_outline, size: 18),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                      itemBuilder: (ctx, i) => _FilaPorImportar(
+                        fila: filas[i],
+                        grado: resolverCintaDeTexto(
+                          widget.grados,
+                          filas[i].grado,
+                        ),
+                        alCorregir: () => _editarFila(filas[i]),
+                        alDescartar: () => setState(() {
+                          filas[i].descartada = true;
+                          _revalidar();
+                        }),
+                      ),
                     ),
                   ),
+                if (filas.isNotEmpty) ...<Widget>[
+                  CheckboxListTile(
+                    key: const Key('importar-autorizacion-firmada'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _autorizacionFirmada,
+                    onChanged: (v) =>
+                        setState(() => _autorizacionFirmada = v ?? false),
+                    title: const Text(
+                      'Tengo firmada la autorización de quien ejerce la patria potestad o tutela de cada uno de estos alumnos.',
+                    ),
+                  ),
+                  CheckboxListTile(
+                    key: const Key('importar-aviso-entregado'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _avisoEntregado,
+                    onChanged: (v) =>
+                        setState(() => _avisoEntregado = v ?? false),
+                    title: const Text(
+                      'Cada tutor recibió y aceptó el aviso de privacidad.',
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -3859,23 +3803,209 @@ class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
+          child: const Text('Cerrar'),
         ),
         FilledButton(
           key: const Key('btn-confirmar-importar-excel'),
-          onPressed: () {
-            if (_filasPrevia == null) {
-              widget.ctrl.importarAlumnosExcelCsv(_csvCtrl.text);
-            } else {
-              widget.ctrl.guardarFilasPreviaCsv(_filasPrevia!);
-            }
-            Navigator.of(context).pop();
-          },
+          onPressed: validas > 0 && _autorizacionFirmada && _avisoEntregado
+              ? _guardar
+              : null,
           child: Text(
-            _filasPrevia == null
-                ? 'Importar alumnos'
-                : 'Guardar $validas alumno(s)',
+            validas == 0 ? 'Guardar alumnos' : 'Guardar $validas alumno(s)',
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FilaPorImportar extends StatelessWidget {
+  final FilaPreviaImportacionCsv fila;
+  final GradoCinta? grado;
+  final VoidCallback alCorregir;
+  final VoidCallback alDescartar;
+
+  const _FilaPorImportar({
+    required this.fila,
+    required this.grado,
+    required this.alCorregir,
+    required this.alDescartar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final f = fila;
+    final detalle = f.errorValidacion ?? f.advertencia;
+    return Container(
+      margin: const EdgeInsets.only(bottom: DimensionesDoyang.espacioXs),
+      padding: const EdgeInsets.all(DimensionesDoyang.espacioSm),
+      decoration: BoxDecoration(
+        color: f.esValida
+            ? ColoresDoyang.fondoJadeSuave
+            : ColoresDoyang.fondoHongSuave,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(DimensionesDoyang.radioInterno),
+        ),
+        border: Border.all(
+          color: f.esValida ? ColoresDoyang.jadeAprobado : ColoresDoyang.selloHong,
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '${f.nombreAlumno} ${f.apellidosAlumno} · ${grado?.nombre ?? 'Sin cinta'}',
+                  style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                ),
+                Text(
+                  'Fila ${f.numeroFila} · Nació ${f.fechaNacimiento} · ${f.rama} · Tutor: ${f.nombreTutor} (${f.whatsappTutor})',
+                  style: TipografiaDoyang.metadato(),
+                ),
+                if (detalle != null)
+                  Text(
+                    detalle,
+                    style: TipografiaDoyang.metadato(
+                      color: f.esValida
+                          ? ColoresDoyang.tintaPrincipal
+                          : ColoresDoyang.selloHong,
+                      peso: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: Key('importar-corregir-${f.numeroFila}'),
+            tooltip: 'Corregir a ${f.nombreAlumno}',
+            onPressed: alCorregir,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
+          IconButton(
+            key: Key('importar-descartar-${f.numeroFila}'),
+            tooltip: 'Descartar a ${f.nombreAlumno}',
+            onPressed: alDescartar,
+            icon: const Icon(Icons.delete_outline, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DialogoCorregirFila extends StatefulWidget {
+  final FilaPreviaImportacionCsv fila;
+  final List<GradoCinta> grados;
+
+  const _DialogoCorregirFila({required this.fila, required this.grados});
+
+  @override
+  State<_DialogoCorregirFila> createState() => _DialogoCorregirFilaState();
+}
+
+class _DialogoCorregirFilaState extends State<_DialogoCorregirFila> {
+  late final _tutor = TextEditingController(text: widget.fila.nombreTutor);
+  late final _whatsapp = TextEditingController(text: widget.fila.whatsappTutor);
+  late final _alterno = TextEditingController(text: widget.fila.whatsappAlterno);
+  late final _nombre = TextEditingController(text: widget.fila.nombreAlumno);
+  late final _apellidos =
+      TextEditingController(text: widget.fila.apellidosAlumno);
+  late final _nacimiento =
+      TextEditingController(text: widget.fila.fechaNacimiento);
+  late final _rama = TextEditingController(text: widget.fila.rama);
+  late final _ultimaCinta =
+      TextEditingController(text: widget.fila.fechaUltimaCinta);
+  late String? _gradoId =
+      resolverCintaDeTexto(widget.grados, widget.fila.grado)?.id;
+
+  @override
+  void dispose() {
+    for (final c in <TextEditingController>[
+      _tutor,
+      _whatsapp,
+      _alterno,
+      _nombre,
+      _apellidos,
+      _nacimiento,
+      _rama,
+      _ultimaCinta,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _aplicar() {
+    widget.fila
+      ..nombreTutor = _tutor.text.trim()
+      ..whatsappTutor = _whatsapp.text.trim()
+      ..whatsappAlterno = _alterno.text.trim()
+      ..nombreAlumno = _nombre.text.trim()
+      ..apellidosAlumno = _apellidos.text.trim()
+      ..fechaNacimiento = _nacimiento.text.trim()
+      ..rama = _rama.text.trim()
+      ..fechaUltimaCinta = _ultimaCinta.text.trim()
+      ..grado = _gradoId ?? widget.fila.grado;
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget campo(TextEditingController c, String etiqueta) => Padding(
+          padding: const EdgeInsets.only(top: DimensionesDoyang.espacioSm),
+          child: TextField(
+            controller: c,
+            decoration: InputDecoration(labelText: etiqueta),
+          ),
+        );
+    return AlertDialog(
+      title: Text('Corregir fila ${widget.fila.numeroFila}'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              campo(_nombre, 'Nombre del alumno'),
+              campo(_apellidos, 'Apellidos del alumno'),
+              campo(_nacimiento, 'Fecha de nacimiento (DD/MM/AAAA)'),
+              campo(_rama, 'Rama (varonil o femenil)'),
+              const SizedBox(height: DimensionesDoyang.espacioSm),
+              DropdownButtonFormField<String>(
+                key: const Key('importar-cinta'),
+                initialValue: _gradoId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Cinta que tiene hoy',
+                ),
+                items: <DropdownMenuItem<String>>[
+                  for (final g in widget.grados)
+                    DropdownMenuItem<String>(
+                      value: g.id,
+                      child: Text('${g.nombre} (${g.codigo})'),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _gradoId = v),
+              ),
+              campo(_ultimaCinta, 'Fecha de su última cinta (opcional)'),
+              campo(_tutor, 'Nombre del tutor'),
+              campo(_whatsapp, 'WhatsApp del tutor (10 dígitos)'),
+              campo(_alterno, 'Otro WhatsApp (opcional)'),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('importar-aplicar-correccion'),
+          onPressed: _aplicar,
+          child: const Text('Aplicar'),
         ),
       ],
     );
@@ -4236,7 +4366,9 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
     final motor = widget.estado.motor;
     final puestos = motor.puestosPersonal;
     final personal = motor.personalAcademia;
-    final puestoSeleccionado = _puestoId ?? (puestos.isNotEmpty ? puestos.first.id : null);
+    final activos = puestos.where((p) => p.activo).map((p) => p.id);
+    final puestoSeleccionado =
+        activos.contains(_puestoId) ? _puestoId : activos.firstOrNull;
 
     return SingleChildScrollView(
       child: Column(

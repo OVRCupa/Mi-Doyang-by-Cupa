@@ -96,6 +96,7 @@ void main() {
     );
 
     List<String>? ultimoOrden;
+    final comentarios = <SeccionExamen, String>{};
     final calificaciones = <String, Map<SeccionExamen, double>>{};
 
     await tester.pumpWidget(
@@ -124,6 +125,7 @@ void main() {
                     calificaciones.putIfAbsent(i.id, () => <SeccionExamen, double>{})[s] = v;
                   });
                 },
+                alGuardarComentario: (i, s, texto) => comentarios[s] = texto,
                 alReordenar: (ids) {
                   setState(() {
                     ultimoOrden = ids;
@@ -153,6 +155,11 @@ void main() {
     await tester.tap(find.byKey(Key('tarjeta-tablero-${ins[1].id}')));
     await tester.pumpAndSettle();
 
+    await tester.enterText(
+      find.byKey(const Key('modal-comentario-examen')),
+      'Baja la guardia',
+    );
+
     // Tocar nota 9 en Básicos -> debe guardar 9 y avanzar a Pateo
     await tester.tap(find.byKey(const Key('modal-nota-9')));
     await tester.pumpAndSettle();
@@ -163,12 +170,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(calificaciones[ins[1].id]?[SeccionExamen.balKisul], equals(10.0));
 
+    // El comentario escrito no se pierde al poner la nota (BUG-087).
+    expect(comentarios, <SeccionExamen, String>{
+      SeccionExamen.soguiKisul: 'Baja la guardia',
+    });
+
+    // Medio punto: se ve 8.5, no 8 ni 9.
+    await tester.tap(find.byKey(const Key('modal-medio-punto')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('modal-nota-8')));
+    await tester.pumpAndSettle();
+    expect(calificaciones[ins[1].id]?[SeccionExamen.poomsae], equals(8.5));
+    expect(find.textContaining('(8.5)'), findsOneWidget);
+
     // Pasar al siguiente alumno sin cerrar
     await tester.tap(find.byKey(const Key('modal-alumno-siguiente')));
     await tester.pumpAndSettle();
     expect(
       find.textContaining(motor.obtenerAlumnoPorId(ins[0].alumnoId).nombreCompleto),
       findsWidgets,
+    );
+
+    // Ya con calificaciones, los números no se mueven.
+    await tester.tap(find.byTooltip('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('tablero-subir-${ins[0].id}')), findsNothing);
+  });
+
+  test('un QR que no es del servidor de Mi Doyang no se manda a ningún lado', () async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final ctrl = c.read(controladorDoyangProvider.notifier);
+    expect(await ctrl.conectarConQr('DOYANG-QR-alumno-mateo-12345'), contains('no es de Mi Doyang'));
+    expect(await ctrl.conectarConQr('https://wa.me/5215512345678'), contains('no es de Mi Doyang'));
+    expect(
+      await ctrl.conectarConQr(
+        'midoyang://entrar?servidor=http://192.168.1.5:8097&codigo=abcdefghijklmnop1234',
+      ),
+      contains('entra por Sinodal'),
     );
   });
 }

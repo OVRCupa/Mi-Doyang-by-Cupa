@@ -596,7 +596,7 @@ class _DialogoEnlazarDispositivoState
     final enlaceTexto = _qr?.enlace.aTexto() ?? '';
     return AlertDialog(
       scrollable: true,
-      title: const Text('Enlazar otro dispositivo (QR)'),
+      title: const Text('Enlazar otro equipo de la academia'),
       content: SizedBox(
         width: 400,
         child: Column(
@@ -605,7 +605,9 @@ class _DialogoEnlazarDispositivoState
           children: <Widget>[
             Text(
               'Escanea este código desde tu otro celular, tablet o computadora '
-              'en "Iniciar sesión → Iniciar con QR".',
+              'en "Iniciar sesión → Iniciar con QR". Da acceso a los datos de la '
+              'academia: no es para el sinodal. El suyo está en Exámenes, en '
+              '"QR del sinodal".',
               style: TipografiaDoyang.cuerpo(),
             ),
             const SizedBox(height: DimensionesDoyang.espacioMd),
@@ -616,7 +618,7 @@ class _DialogoEnlazarDispositivoState
                 ChoiceChip(
                   label: const Text('Recepción / Caja'),
                   selected: _rolDestino == 'recepcion',
-                  onSelected: (_) {
+                  onSelected: _generando ? null : (_) {
                     setState(() => _rolDestino = 'recepcion');
                     _generar();
                   },
@@ -624,7 +626,7 @@ class _DialogoEnlazarDispositivoState
                 ChoiceChip(
                   label: const Text('Dueño (acceso total)'),
                   selected: _rolDestino == 'dueno',
-                  onSelected: (_) {
+                  onSelected: _generando ? null : (_) {
                     setState(() => _rolDestino = 'dueno');
                     _generar();
                   },

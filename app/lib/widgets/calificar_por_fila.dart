@@ -86,26 +86,26 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
 
   int _porFila = alumnosPorFilaExamen;
 
-  void _alCalificarEnTarjeta(
-    InscripcionExamen insc,
-    List<InscripcionExamen> alumnosFila,
-    int indiceFila,
-    int totalFilas,
-    double valor,
-  ) {
-    final faltabaEste = alumnosFila.every(
-      (a) =>
-          a.id == insc.id ||
-          (a.evaluacionOpcional?.calificaciones.containsKey(_seccion) ?? false),
+  /// Todos los del bloque por número, también los que faltaron.
+  List<InscripcionExamen> get _delBloque => widget.inscripciones
+      .where((i) => i.bloqueOpcional == widget.bloque)
+      .toList()
+    ..sort(
+      (a, b) =>
+          (a.numeroOpcional ?? 1 << 30).compareTo(b.numeroOpcional ?? 1 << 30),
     );
-    widget.alCalificar(insc, _seccion, valor);
-    if (faltabaEste && indiceFila + 1 < totalFilas) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _filaActual == indiceFila) {
-          _irAFila(indiceFila + 1);
-        }
-      });
-    }
+
+  /// El tablero no muestra a quien faltó, pero conserva su lugar en el bloque:
+  /// si llega tarde todavía puede pasar.
+  void _reordenarPresentes(List<String> presentes) {
+    final siguiente = presentes.iterator;
+    widget.alReordenar!(<String>[
+      for (final i in _delBloque)
+        if (i.falto)
+          i.id
+        else if (siguiente.moveNext())
+          siguiente.current,
+    ]);
   }
 
   /// En una tarjeta más angosta los botones de 48 dp quedarían uno por renglón.
@@ -211,13 +211,10 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     final ultimaFila = filaActual == filas.length - 1;
     final siguiente = _siguienteSeccion;
 
-    final delBloqueOrdenados = widget.inscripciones
-        .where((i) => i.bloqueOpcional == widget.bloque && !i.falto)
-        .toList()
-      ..sort(
-        (a, b) =>
-            (a.numeroOpcional ?? 1 << 30).compareTo(b.numeroOpcional ?? 1 << 30),
-      );
+    final delBloqueOrdenados = _delBloque.where((i) => !i.falto).toList();
+    // Con calificaciones puestas, cambiar los números confundiría a todos.
+    final sinCalificar =
+        _delBloque.every((i) => i.evaluacionOpcional == null);
 
     if (_modoTablero) {
       return Column(
@@ -260,15 +257,20 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
               datosDe: widget.datosDe,
               firmado: firmado,
               numerosFijos: widget.convocatoria.numerosFijos,
-              alReordenar: widget.alReordenar,
+              alReordenar: widget.alReordenar == null || !sinCalificar
+                  ? null
+                  : _reordenarPresentes,
               alTocarAlumno: (indice) {
                 showDialog<void>(
                   context: context,
                   builder: (_) => _DialogoCalificarAlumnoTablero(
                     alumnos: delBloqueOrdenados,
                     indiceInicial: indice,
+                    vigente: (id) =>
+                        widget.inscripciones.where((i) => i.id == id).firstOrNull,
                     datosDe: widget.datosDe,
-                    firmado: firmado,
+                    estaFirmado: () =>
+                        widget.convocatoria.bloque(widget.bloque)?.firmado ?? false,
                     alCalificar: widget.alCalificar,
                     alGuardarComentario: widget.alGuardarComentario,
                   ),
@@ -409,13 +411,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                                           seccion: _seccion,
                                           bloqueado: firmado,
                                           alCalificar: (v) =>
-                                              _alCalificarEnTarjeta(
-                                            alumnosFila[i],
-                                            alumnosFila,
-                                            indiceFila,
-                                            filas.length,
-                                            v,
-                                          ),
+                                              widget.alCalificar(alumnosFila[i], _seccion, v),
                                           alComentar: widget.alComentar == null
                                               ? null
                                               : () => widget.alComentar!(alumnosFila[i], _seccion),
@@ -1118,7 +1114,6 @@ class _TableroBloqueExamen extends StatelessWidget {
                                 IconButton(
                                   key: Key('tablero-subir-${insc.id}'),
                                   tooltip: 'Subir lugar',
-                                  visualDensity: VisualDensity.compact,
                                   iconSize: 18,
                                   onPressed: index > 0
                                       ? () => _mover(index, index - 1)
@@ -1128,7 +1123,6 @@ class _TableroBloqueExamen extends StatelessWidget {
                                 IconButton(
                                   key: Key('tablero-bajar-${insc.id}'),
                                   tooltip: 'Bajar lugar',
-                                  visualDensity: VisualDensity.compact,
                                   iconSize: 18,
                                   onPressed: index + 1 < alumnos.length
                                       ? () => _mover(index, index + 1)
@@ -1181,8 +1175,11 @@ class _TableroBloqueExamen extends StatelessWidget {
 class _DialogoCalificarAlumnoTablero extends StatefulWidget {
   final List<InscripcionExamen> alumnos;
   final int indiceInicial;
+
+  /// La inscripción como está guardada ahora, no como estaba al abrir.
+  final InscripcionExamen? Function(String id) vigente;
   final DatosAlumnoExamen Function(InscripcionExamen) datosDe;
-  final bool firmado;
+  final bool Function() estaFirmado;
   final void Function(InscripcionExamen insc, SeccionExamen seccion, double calificacion)
       alCalificar;
   final void Function(
@@ -1194,8 +1191,9 @@ class _DialogoCalificarAlumnoTablero extends StatefulWidget {
   const _DialogoCalificarAlumnoTablero({
     required this.alumnos,
     required this.indiceInicial,
+    required this.vigente,
     required this.datosDe,
-    required this.firmado,
+    required this.estaFirmado,
     required this.alCalificar,
     this.alGuardarComentario,
   });
@@ -1210,8 +1208,10 @@ class _DialogoCalificarAlumnoTableroState
   late int _indiceAlumno;
   SeccionExamen _seccion = SeccionExamen.soguiKisul;
   late final TextEditingController _comentarioCtrl;
-  final Map<String, Map<SeccionExamen, double>> _cacheLocal =
-      <String, Map<SeccionExamen, double>>{};
+  String _comentarioGuardado = '';
+
+  /// Medio punto elegido antes del número: 8 y medio se guarda de un toque.
+  bool _medio = false;
 
   @override
   void initState() {
@@ -1227,40 +1227,77 @@ class _DialogoCalificarAlumnoTableroState
     super.dispose();
   }
 
-  InscripcionExamen get _alumnoActual => widget.alumnos[_indiceAlumno];
+  InscripcionExamen get _alumnoActual {
+    final alAbrir = widget.alumnos[_indiceAlumno];
+    return widget.vigente(alAbrir.id) ?? alAbrir;
+  }
 
   void _cargarComentarioDeAlumno() {
     final eval = _alumnoActual.evaluacionOpcional;
     final notaSeccion = eval?.notasPorSeccion[_seccion] ?? '';
     _comentarioCtrl.text =
         notaSeccion.isNotEmpty ? notaSeccion : (eval?.observaciones ?? '');
+    _comentarioGuardado = _comentarioCtrl.text.trim();
   }
 
-  double? _calificacionActual(SeccionExamen s) {
-    final local = _cacheLocal[_alumnoActual.id]?[s];
-    if (local != null) return local;
-    return _alumnoActual.evaluacionOpcional?.calificaciones[s];
+  /// Se guarda solo al cambiar de sección, de alumno o al cerrar.
+  void _guardarComentario() {
+    final texto = _comentarioCtrl.text.trim();
+    if (texto == _comentarioGuardado || widget.estaFirmado()) return;
+    _comentarioGuardado = texto;
+    widget.alGuardarComentario?.call(_alumnoActual, _seccion, texto);
   }
 
-  void _seleccionarCalificacion(double valor) {
-    if (widget.firmado) return;
+  double? _calificacionActual(SeccionExamen s) =>
+      _alumnoActual.evaluacionOpcional?.calificaciones[s];
+
+  static String _texto(double v) =>
+      v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+  void _tocarMedio(double? actual) {
+    if (actual == null) {
+      setState(() => _medio = !_medio);
+      return;
+    }
+    _seleccionarCalificacion(
+      actual % 1 == 0 ? actual + 0.5 : actual.floorToDouble(),
+      avanzar: false,
+    );
+  }
+
+  void _seleccionarCalificacion(double valor, {bool avanzar = true}) {
+    if (widget.estaFirmado()) return;
+    _guardarComentario();
     final insc = _alumnoActual;
-    widget.alCalificar(insc, _seccion, valor);
-    setState(() {
-      _cacheLocal.putIfAbsent(insc.id, () => <SeccionExamen, double>{})[_seccion] =
-          valor;
-      final actualIdx = SeccionExamen.values.indexOf(_seccion);
-      if (actualIdx + 1 < SeccionExamen.values.length) {
-        _seccion = SeccionExamen.values[actualIdx + 1];
-        _cargarComentarioDeAlumno();
-      }
+    final seccion = _seccion;
+    widget.alCalificar(insc, seccion, valor);
+    // Solo avanza si de verdad quedó guardada.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        if (!avanzar ||
+            _alumnoActual.id != insc.id ||
+            _seccion != seccion ||
+            _calificacionActual(seccion) != valor) {
+          return;
+        }
+        _medio = false;
+        final i = SeccionExamen.values.indexOf(seccion);
+        if (i + 1 < SeccionExamen.values.length) {
+          _seccion = SeccionExamen.values[i + 1];
+          _cargarComentarioDeAlumno();
+        }
+      });
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _cambiarAlumno(int nuevoIndice) {
+    _guardarComentario();
     setState(() {
       _indiceAlumno = nuevoIndice;
       _seccion = SeccionExamen.soguiKisul;
+      _medio = false;
       _cargarComentarioDeAlumno();
     });
   }
@@ -1270,8 +1307,12 @@ class _DialogoCalificarAlumnoTableroState
     final insc = _alumnoActual;
     final datos = widget.datosDe(insc);
     final actual = _calificacionActual(_seccion);
+    final firmado = widget.estaFirmado();
 
-    return AlertDialog(
+    return PopScope(
+      // También al tocar afuera o con Atrás.
+      onPopInvokedWithResult: (_, _) => _guardarComentario(),
+      child: AlertDialog(
       title: Row(
         children: <Widget>[
           Expanded(
@@ -1313,13 +1354,15 @@ class _DialogoCalificarAlumnoTableroState
                       label: Text(
                         _TableroBloqueExamen._etiquetaCortoSeccion(s) +
                             (_calificacionActual(s) != null
-                                ? ' (${_calificacionActual(s)!.toInt()})'
+                                ? ' (${_texto(_calificacionActual(s)!)})'
                                 : ''),
                       ),
                       selected: _seccion == s,
                       onSelected: (_) {
+                        _guardarComentario();
                         setState(() {
                           _seccion = s;
+                          _medio = false;
                           _cargarComentarioDeAlumno();
                         });
                       },
@@ -1343,11 +1386,21 @@ class _DialogoCalificarAlumnoTableroState
                     ChoiceChip(
                       key: Key('modal-nota-$n'),
                       label: Text('$n'),
-                      selected: actual?.round() == n,
-                      onSelected: widget.firmado
+                      selected: actual?.floor() == n,
+                      onSelected: firmado
                           ? null
-                          : (_) => _seleccionarCalificacion(n.toDouble()),
+                          : (_) => _seleccionarCalificacion(
+                                _medio && n < 10 ? n + 0.5 : n.toDouble(),
+                              ),
                     ),
+                  ChoiceChip(
+                    key: const Key('modal-medio-punto'),
+                    label: const Text('+½'),
+                    selected: actual == null ? _medio : actual % 1 != 0,
+                    onSelected: firmado || (actual != null && actual >= 10)
+                        ? null
+                        : (_) => _tocarMedio(actual),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -1355,31 +1408,19 @@ class _DialogoCalificarAlumnoTableroState
                 key: const Key('modal-comentario-examen'),
                 controller: _comentarioCtrl,
                 maxLines: 2,
-                enabled: !widget.firmado,
+                enabled: !firmado,
                 decoration: InputDecoration(
                   labelText: 'Comentario breve (opcional)',
-                  suffixIcon: widget.alGuardarComentario == null || widget.firmado
+                  suffixIcon: widget.alGuardarComentario == null || firmado
                       ? null
                       : IconButton(
                           key: const Key('modal-guardar-comentario'),
                           tooltip: 'Guardar comentario',
-                          onPressed: () {
-                            widget.alGuardarComentario!(
-                              insc,
-                              _seccion,
-                              _comentarioCtrl.text.trim(),
-                            );
-                          },
+                          onPressed: _guardarComentario,
                           icon: const Icon(Icons.check_rounded),
                         ),
                 ),
-                onSubmitted: widget.alGuardarComentario == null || widget.firmado
-                    ? null
-                    : (txt) => widget.alGuardarComentario!(
-                          insc,
-                          _seccion,
-                          txt.trim(),
-                        ),
+                onSubmitted: (_) => _guardarComentario(),
               ),
             ],
           ),
@@ -1403,6 +1444,7 @@ class _DialogoCalificarAlumnoTableroState
           label: const Text('Siguiente'),
         ),
       ],
+      ),
     );
   }
 }

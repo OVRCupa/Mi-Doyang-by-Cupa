@@ -451,6 +451,9 @@ class MotorDoyang {
     empezadoEnIsoOpcional = ahoraIso();
     for (final lista in <List<Object?>>[
       tutores,
+      personalAcademia,
+      pagosSueldo,
+      gruposAcademia,
       alumnos,
       asistencias,
       cargos,
@@ -3804,6 +3807,9 @@ class MotorDoyang {
           if (nuevoPayload.containsKey('telefonoWhatsapp')) {
             nuevoPayload['telefonoWhatsapp'] = '0000000000';
           }
+          if (nuevoPayload.containsKey('telefonoAlternoOpcional')) {
+            nuevoPayload['telefonoAlternoOpcional'] = null;
+          }
           if (nuevoPayload.containsKey('correo')) {
             nuevoPayload['correo'] = 'cancelado.arco@anonimo.local';
           }
@@ -3859,6 +3865,7 @@ class MotorDoyang {
         tutores[idxTutor] = tutores[idxTutor].copyWith(
           nombreCompleto: 'TUTOR CANCELADO ARCO',
           telefonoWhatsapp: '0000000000',
+          limpiarTelefonoAlterno: true,
           correo: 'cancelado.arco@anonimo.local',
           bloqueadoArco: true,
           consentimiento: tutores[idxTutor].consentimiento.copyWith(

@@ -196,12 +196,13 @@ void main() {
     expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 
-  testWidgets('al calificar los 5 alumnos de la Fila 1 avanza automáticamente a la Fila 2', (tester) async {
-    tester.view.physicalSize = const Size(1280, 800);
+  testWidgets('BUG-084 · al completar la fila no se mueve sola: cabe el +½', (tester) async {
+    tester.view.physicalSize = const Size(1205, 753);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     var lista = _inscritos();
+    final notas = <String, double>{};
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -211,39 +212,62 @@ void main() {
               bloque: 2,
               inscripciones: lista,
               datosDe: (i) => (nombre: 'Alumno ${i.numeroOpcional}', grado: _grado),
-              alCalificar: (insc, sec, val) {
-                setState(() {
-                  lista = lista.map((e) {
-                    if (e.id != insc.id) return e;
-                    final prev = e.evaluacionOpcional?.calificaciones ??
-                        const <SeccionExamen, double>{};
-                    return e.copyWith(
-                      evaluacionOpcional: EvaluacionExamen(
-                        evaluadoEnIso: '2026-12-15T10:00:00Z',
-                        calificaciones: <SeccionExamen, double>{
-                          ...prev,
-                          sec: val,
-                        },
-                      ),
-                    );
-                  }).toList();
-                });
-              },
+              alCalificar: (insc, sec, val) => setState(() {
+                notas[insc.id] = val;
+                lista = <InscripcionExamen>[
+                  for (final e in lista)
+                    e.id != insc.id
+                        ? e
+                        : e.copyWith(
+                            evaluacionOpcional: EvaluacionExamen(
+                              evaluadoEnIso: '2026-12-15T10:00:00Z',
+                              calificaciones: <SeccionExamen, double>{sec: val},
+                            ),
+                          ),
+                ];
+              }),
             ),
           ),
         ),
       ),
     );
-    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
-
-    final botonesNueve = find.text('9');
     for (var i = 0; i < 5; i++) {
-      await tester.tap(botonesNueve.at(i));
+      await tester.tap(find.text('8').at(i));
       await tester.pump();
     }
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
+    await tester.tap(find.text('+½').at(4));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(notas, hasLength(5));
+    expect(notas.values.where((v) => v == 8.5), hasLength(1));
+  });
 
-    expect(find.textContaining('Bloque 2 · Fila 2 de 3'), findsOneWidget);
-    expect(find.text('Alumno 206'), findsOneWidget);
+  testWidgets('BUG-078 · el aviso de cambio de fila no recorre los botones', (tester) async {
+    tester.view.physicalSize = const Size(1205, 753);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CalificarPorFila(
+            convocatoria: _convocatoria(),
+            bloque: 2,
+            inscripciones: _inscritos(),
+            datosDe: (i) => (nombre: 'Alumno ${i.numeroOpcional}', grado: _grado),
+            alCalificar: (_, _, _) {},
+          ),
+        ),
+      ),
+    );
+    final alto = tester.getTopLeft(find.text('8').first).dy;
+    await tester.tap(find.byKey(const Key('examen-siguiente')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.textContaining('Sigues en'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('8').first).dy, alto);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.textContaining('Sigues en'), findsNothing);
+    expect(tester.getTopLeft(find.text('8').first).dy, alto);
   });
 }

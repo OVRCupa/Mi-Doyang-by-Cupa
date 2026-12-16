@@ -1590,23 +1590,28 @@ void main() {
         expect(
           plantillaVacia,
           contains(
-            'nombre_tutor,whatsapp_tutor,whatsapp_alterno,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama',
+            'nombre_tutor,whatsapp_tutor,whatsapp_alterno,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama,cinta,fecha_ultima_cinta',
           ),
         );
 
         final plantillaConEjemplo =
             generarPlantillaExcelCsvAlumnos(conEjemplo: true);
         final resPlantilla =
-            importarAlumnosDesdeCsv(motor, plantillaConEjemplo);
+            importarAlumnosDesdeCsv(
+          motor,
+          plantillaConEjemplo,
+          confirmaAutorizacionFirmada: true,
+          confirmaAvisoEntregado: true,
+        );
         expect(resPlantilla.alumnosRegistrados, equals(1));
         expect(resPlantilla.familiasCreadas, equals(1));
         expect(resPlantilla.tuvoErrores, isFalse);
 
         // Vista previa detecta teléfono != 10 dígitos, duplicado y deja corregir antes de guardar
         const csvConErrores =
-            'nombre_tutor;whatsapp_tutor;whatsapp_alterno;nombre_alumno;apellidos_alumno;fecha_nacimiento;rama\n'
-            'Pedro Ríos;559988;5511223344;Camila;Ríos Luna;12/05/2017;femenil\n'
-            'María Gómez Ruiz;5512345678;;Valentina;Pérez Gómez;15/08/2016;femenil\n';
+            'nombre_tutor;whatsapp_tutor;whatsapp_alterno;nombre_alumno;apellidos_alumno;fecha_nacimiento;rama;cinta\n'
+            'Pedro Ríos;559988;5511223344;Camila;Ríos Luna;12/05/2017;femenil;Cinta Blanca\n'
+            'María Gómez Ruiz;5512345678;;Valentina;Pérez Gómez;15/08/2016;femenil;Cinta Verde\n';
 
         final previa = previsualizarImportacionCsv(motor, csvConErrores);
         expect(previa.length, equals(2));
@@ -1616,7 +1621,12 @@ void main() {
         // Corregimos el teléfono de la fila 1 y descartamos la duplicada
         previa[0].whatsappTutor = '5599887766';
         previa[1].descartada = true;
-        final resFinal = guardarFilasPreviaImportacion(motor, previa);
+        final resFinal = guardarFilasPreviaImportacion(
+          motor,
+          previa,
+          confirmaAutorizacionFirmada: true,
+          confirmaAvisoEntregado: true,
+        );
         expect(resFinal.alumnosRegistrados, equals(1));
         expect(resFinal.tuvoErrores, isFalse);
       },

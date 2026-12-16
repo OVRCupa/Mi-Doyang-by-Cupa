@@ -60,7 +60,9 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
     final primario = ColoresDoyang.primarioAcademiaAccesible(
       estado.motor.academia.colorPrimarioHex,
     );
-    final conectada = ref.watch(conexionServidorProvider).estaConfigurado;
+    final conexion = ref.watch(conexionServidorProvider);
+    final conectada = conexion.estaConfigurado;
+    final puedeEnlazar = conexion.puedeEnlazarEquipos;
     final pendientesOutbox =
         estado.motor.colaOutbox.where((e) => !e.sincronizado).length;
 
@@ -276,10 +278,10 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               colorActivo: primario,
                               alTocar: () => mostrarDialogoConexion(context),
                             ),
-                          if (esEscritorio && conectada && mostrarChipsAdministrativos)
+                          if (esEscritorio && puedeEnlazar && mostrarChipsAdministrativos)
                             _ChipSelectorVista(
                               llave: const Key('btn-enlazar-dispositivo-qr'),
-                              etiqueta: 'Enlazar QR',
+                              etiqueta: 'Enlazar equipo',
                               icono: Icons.qr_code_2_rounded,
                               activo: false,
                               colorActivo: primario,

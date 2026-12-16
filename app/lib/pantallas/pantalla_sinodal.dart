@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../estado/controlador_doyang.dart';
 import '../estado/controlador_sinodal.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
@@ -178,24 +177,6 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
               key: const Key('sinodal-entrar'),
               onPressed: estado.cargando ? null : () => _probar(_enlace.text),
               child: const Text('Entrar al examen'),
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioMd),
-            OutlinedButton.icon(
-              key: const Key('btn-sinodal-sin-qr'),
-              onPressed: () {
-                ref.read(controladorSinodalProvider.notifier).cerrar();
-                final ctrl = ref.read(controladorDoyangProvider.notifier);
-                final rolSesion =
-                    ref.read(controladorDoyangProvider).rolDeSesion;
-                if (rolSesion == RolUsuario.dueno ||
-                    rolSesion == RolUsuario.recepcion) {
-                  ctrl.abrirRecepcionSeccion(2);
-                } else {
-                  ctrl.cambiarRolActivo(RolUsuario.instructor);
-                }
-              },
-              icon: const Icon(Icons.fact_check_outlined, size: 18),
-              label: const Text('Iniciar examen sin QR (con esta cuenta)'),
             ),
           ],
         ),

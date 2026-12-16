@@ -241,7 +241,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           {
             ok: true,
             servicio: 'mi-doyang-api',
-            version: '1.2.0',
+            version: '1.3.0',
             motor: repo.motor,
           },
           origenPermitidoCors,

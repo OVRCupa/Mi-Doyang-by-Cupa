@@ -301,12 +301,11 @@ const GRUPO_ACADEMIA = [
   'id',
   'academiaId',
   'nombre',
-  'rama',
-  'dias',
+  'ramaOpcional',
+  'diasTexto',
   'horaInicio',
   'horaFin',
-  'instructorIdOpcional',
-  'instructorNombreOpcional',
+  'instructorId',
   'activo',
 ] as const;
 
@@ -332,7 +331,7 @@ function vistaInstructor(snapshot: Fila, instructorUsuarioId?: string): Fila {
   const gruposAcademia = recortarTodos(
     snapshot.gruposAcademia,
     GRUPO_ACADEMIA,
-    (g) => !instructorUsuarioId || texto(g.instructorIdOpcional) === instructorUsuarioId,
+    (g) => !instructorUsuarioId || texto(g.instructorId) === instructorUsuarioId,
   );
 
   return {

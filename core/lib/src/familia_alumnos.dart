@@ -145,14 +145,16 @@ class TutorFamilia {
     String? parentesco,
     ConsentimientoTutor? consentimiento,
     bool? bloqueadoArco,
+    bool limpiarTelefonoAlterno = false,
   }) {
     return TutorFamilia(
       id: id ?? this.id,
       academiaId: academiaId ?? this.academiaId,
       nombreCompleto: nombreCompleto ?? this.nombreCompleto,
       telefonoWhatsapp: telefonoWhatsapp ?? this.telefonoWhatsapp,
-      telefonoAlternoOpcional:
-          telefonoAlternoOpcional ?? this.telefonoAlternoOpcional,
+      telefonoAlternoOpcional: limpiarTelefonoAlterno
+          ? null
+          : telefonoAlternoOpcional ?? this.telefonoAlternoOpcional,
       correo: correo ?? this.correo,
       parentesco: parentesco ?? this.parentesco,
       consentimiento: consentimiento ?? this.consentimiento,

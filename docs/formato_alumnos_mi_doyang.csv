@@ -1,3 +1,3 @@
-﻿nombre_tutor,whatsapp_tutor,whatsapp_alterno,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama
-María Gómez Ruiz,5512345678,5587654321,Valentina,Pérez Gómez,15/08/2016,femenil
-María Gómez Ruiz,5512345678,,Emiliano,Pérez Gómez,10/03/2018,varonil
+﻿nombre_tutor,whatsapp_tutor,whatsapp_alterno,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama,cinta,fecha_ultima_cinta
+María Gómez Ruiz,5512345678,5587654321,Valentina,Pérez Gómez,15/08/2016,femenil,Cinta Verde,20/06/2026
+María Gómez Ruiz,5512345678,,Emiliano,Pérez Gómez,10/03/2018,varonil,Cinta Blanca,

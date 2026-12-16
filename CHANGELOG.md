@@ -30,6 +30,17 @@
   - Arreglo: una tablet que mandaba más de 1 MB se quedaba esperando en vez de recibir el aviso de "demasiado grande".
   - `Dockerfile` para desplegar el servidor y guía en `backend/README.md`.
 
+## [1.3.0] · 2026-12-16
+Cambios de Antigravity del 15 de diciembre, revisados y corregidos para el examen del 17.
+- **Nuevo:** logo de la academia, nómina por persona, grupos, tablero de examen para el instructor, WhatsApp alterno, recibo por WhatsApp y revisión de las filas antes de importar de Excel.
+- **Importar alumnos de Excel:** pide la cinta de cada uno y no la adivina; pide confirmar que hay autorización firmada y aviso de privacidad entregado; junta hermanos por WhatsApp, no por nombre; entiende las fechas como las copia Excel. Las filas con error se quedan para corregirlas.
+- **Calificar:** la fila ya no avanza sola: se corregía a un alumno y la nota caía en otro. El tablero muestra y acepta medios puntos, guarda el comentario, no saca a quien faltó y no cambia números si ya hay notas.
+- **Aprobar desde recepción** y **Baja ARCO** siempre piden confirmar.
+- **Se quitó:** "Iniciar examen sin QR" (no abría el examen), el enlace público de Google Sheets (exponía datos de menores) y "Enlazar equipo" cuando la computadora usa su propio servidor (ese QR no servía).
+- **"Iniciar con QR"** solo acepta códigos del servidor de Mi Doyang.
+- **Pendiente antes de usar la nube con datos reales:** recepción recibe los sueldos y puede pisar la nómina, los grupos y los exámenes al subir su estado; no hay pantalla para desconectar un equipo perdido; el aviso de privacidad no menciona a Render ni Neon. Ver BUG-091 a 093 en `docs/bugs.md`.
+- **Pendiente:** en Windows no funciona elegir el logo desde un archivo.
+
 ## [1.1.0] · 2026-12-14
 - **Puerta de calidad:** pasan código, cazador de bugs, seguridad y diseño, sin hallazgos críticos ni altos abiertos. Pruebas: core 88, backend 42, escritorio 3 y app 101. Sin probar: tablet real por Wi-Fi y Postgres. No usar con alumnos reales hasta cerrar HTTPS local y los pendientes legales.
 - **Segunda vuelta de la revisión (14 dic 2026):**

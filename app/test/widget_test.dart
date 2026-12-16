@@ -335,7 +335,12 @@ void main() {
         find.byKey(const Key('btn-aprobar-examen-alumno-mateo')),
       );
       await tester.pumpAndSettle();
-      // Con bloque lo califica el sinodal: aprobarlo aquí pide confirmar.
+      // Sale donde estaba "Cobrar": un segundo toque no lo sube (BUG-086).
+      await tester.tap(find.byKey(const Key('btn-aprobar-examen-alumno-mateo')));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Aprobar sin calificar?'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
       final contenedor = ProviderScope.containerOf(
         tester.element(find.byKey(const Key('btn-aprobar-examen-alumno-mateo'))),
       );
@@ -472,8 +477,49 @@ void main() {
         find.byKey(const Key('input-importar-excel-csv')),
         csv,
       );
-      await tester.tap(find.byKey(const Key('btn-confirmar-importar-excel')));
+      Future<void> tocar(String llave) async {
+        await tester.ensureVisible(find.byKey(Key(llave)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key(llave)));
+        await tester.pumpAndSettle();
+      }
+
+      bool puedeGuardar() =>
+          tester
+              .widget<FilledButton>(
+                find.byKey(const Key('btn-confirmar-importar-excel')),
+              )
+              .onPressed !=
+          null;
+      // Sin revisar ni confirmar la autorización no se puede guardar.
+      expect(puedeGuardar(), isFalse);
+      await tocar('btn-previsualizar-excel');
+      expect(find.textContaining('Diego Vega Solís · Cinta Blanca'), findsOneWidget);
+      expect(puedeGuardar(), isFalse);
+      await tocar('importar-autorizacion-firmada');
+      expect(puedeGuardar(), isFalse);
+      await tocar('importar-aviso-entregado');
+      expect(puedeGuardar(), isTrue);
+
+      // Cambiar lo pegado obliga a revisar otra vez (BUG-085).
+      await tester.enterText(
+        find.byKey(const Key('input-importar-excel-csv')),
+        csv.replaceAll('femenil,10.º Kup', 'femenil,Amarrilla'),
+      );
       await tester.pumpAndSettle();
+      expect(puedeGuardar(), isFalse);
+      await tocar('btn-previsualizar-excel');
+      await tocar('btn-confirmar-importar-excel');
+      // La fila con error se queda para corregirla, no se pierde.
+      expect(find.textContaining('Se guardaron 1'), findsOneWidget);
+      expect(find.textContaining('No reconozco la cinta'), findsOneWidget);
+      await tocar('importar-corregir-3');
+      await tocar('importar-cinta');
+      await tester.tap(find.text('Cinta Amarilla (8.º Kup)').last);
+      await tester.pumpAndSettle();
+      await tocar('importar-aplicar-correccion');
+      await tocar('btn-confirmar-importar-excel');
+      expect(find.byType(AlertDialog), findsNothing);
 
       expect(tester.takeException(), isNull);
       expect(

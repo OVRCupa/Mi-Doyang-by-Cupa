@@ -733,5 +733,91 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ### BUG-078 · [RESUELTO] · [Severidad: Alta] · La pantalla se recorría al calificar después de firmar un bloque
 - Qué pasaba: el aviso "Bloque 1 firmado" empujaba las tarjetas y desaparecía con la primera nota del bloque 2. Todo subía un renglón y el siguiente toque podía poner otra calificación. El aviso de cambio de fila también movía los botones.
-- Prueba que lo demuestra: `app/test/sinodal_test.dart` y `app/test/calificar_por_fila_test.dart`
+- Prueba que lo demuestra: `app/test/calificar_por_fila_test.dart` (aviso de cambio de fila). El de bloque firmado usa el mismo renglón, pero no tiene prueba propia.
 
+---
+
+### BUG-079 · [RESUELTO] · [Severidad: Crítica] · Importar de Excel registraba consentimientos que nadie dio
+- Qué pasaba: patria potestad y aviso quedaban aceptados si la hoja no traía esas columnas.
+- Prueba que lo demuestra: `core/test/importador_alumnos_test.dart`
+
+---
+
+### BUG-080 · [RESUELTO] · [Severidad: Crítica] · Importar dejaba a todos en cinta blanca sin avisar
+- Qué pasaba: el formato no pedía la cinta, y una mal escrita se volvía blanca.
+- Prueba que lo demuestra: `core/test/importador_alumnos_test.dart`
+
+---
+
+### BUG-081 · [RESUELTO] · [Severidad: Alta] · Dos tutores con el mismo nombre se volvían una familia
+- Qué pasaba: se juntaban por nombre aunque el WhatsApp fuera otro.
+- Prueba que lo demuestra: `core/test/importador_alumnos_test.dart`
+
+---
+
+### BUG-082 · [RESUELTO] · [Severidad: Media] · La importación aceptaba datos dudosos y rechazaba fechas comunes de Excel
+- Qué pasaba: "M" quedaba varonil, entraban repetidos por un acento y nacimientos futuros.
+- Prueba que lo demuestra: `core/test/importador_alumnos_test.dart`
+
+---
+
+### BUG-083 · [RESUELTO] · [Severidad: Media] · La baja ARCO conservaba el WhatsApp alterno
+- Qué pasaba: no se borraba del tutor ni de la cola de envíos.
+- Prueba que lo demuestra: `core/test/importador_alumnos_test.dart`
+
+---
+
+### BUG-084 · [RESUELTO] · [Severidad: Crítica] · Al corregir, la nota caía en otro alumno
+- Qué pasaba: la fila avanzaba sola al completarse y el siguiente toque era para la fila nueva.
+- Prueba que lo demuestra: `app/test/calificar_por_fila_test.dart` y `app/test/examen_jueves17_test.dart`
+
+---
+
+### BUG-085 · [RESUELTO] · [Severidad: Alta] · Se podía guardar algo distinto de lo escrito al importar
+- Qué pasaba: la revisión no se borraba al cambiar lo pegado, o se podía saltar.
+- Prueba que lo demuestra: `app/test/widget_test.dart`
+
+---
+
+### BUG-086 · [RESUELTO] · [Severidad: Alta] · Un segundo toque en "Cobrar examen" subía de cinta
+- Qué pasaba: "Aprobar y promover" salía en el mismo lugar y solo pedía confirmar si había bloque.
+- Prueba que lo demuestra: `app/test/widget_test.dart`
+
+---
+
+### BUG-087 · [RESUELTO] · [Severidad: Alta] · El tablero perdía comentarios y mostraba mal los medios puntos
+- Qué pasaba: un 8.5 se veía como 8 con el 9 elegido, y el comentario sin palomita se borraba.
+- Prueba que lo demuestra: `app/test/cambios_pendientes_test.dart` y `app/test/examen_jueves17_test.dart`
+
+---
+
+### BUG-088 · [RESUELTO] · [Severidad: Alta] · Reordenar en el tablero sacaba del bloque a quien faltó
+- Qué pasaba: si llegaba tarde ya no aparecía en la tablet.
+- Prueba que lo demuestra: `app/test/examen_jueves17_test.dart`
+
+---
+
+### BUG-089 · [RESUELTO] · [Severidad: Media] · Un texto cualquiera en "Iniciar con QR" se mandaba al servidor de internet
+- Qué pasaba: ahora solo se aceptan códigos de Mi Doyang, y el QR del sinodal ya no se gasta ahí.
+- Prueba que lo demuestra: `app/test/cambios_pendientes_test.dart`
+
+---
+
+### BUG-090 · [RESUELTO] · [Severidad: Baja] · Desactivar el primer puesto rompía la pantalla de nómina
+- Qué pasaba: el selector buscaba un puesto que ya no estaba.
+- Prueba que lo demuestra: `app/test/examen_jueves17_test.dart`
+
+---
+
+### BUG-091 · [ABIERTO] · [Severidad: Alta] · Con la nube, recepción recibe los sueldos
+- Qué pasa: `/estado` y `/sync/cambios` no filtran por rol. No afecta a una sola computadora con su propio servidor.
+
+---
+
+### BUG-092 · [ABIERTO] · [Severidad: Alta] · Un segundo equipo de recepción pisa nómina, grupos y exámenes en el servidor
+- Qué pasa: esos cambios no se reparten entre equipos y gana el último estado subido. Usar una sola computadora.
+
+---
+
+### BUG-093 · [ABIERTO] · [Severidad: Alta] · No se puede desconectar un equipo perdido desde la app
+- Qué pasa: el acceso por QR dura 180 días. No usar "Enlazar equipo" con datos reales hasta corregirlo.

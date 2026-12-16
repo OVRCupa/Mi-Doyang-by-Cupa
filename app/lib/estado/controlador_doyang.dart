@@ -585,6 +585,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       final esAdmin = rolSesion == RolUsuario.dueno || rolSesion == RolUsuario.recepcion;
       final pideAdmin = nuevoRol == RolUsuario.dueno || nuevoRol == RolUsuario.recepcion;
       if (!(esAdmin && pideAdmin)) return;
+      // Recepción no se vuelve dueño con un botón: vería los sueldos.
+      if (rolSesion == RolUsuario.recepcion) nuevoRol = rolSesion;
     }
     state = state.copyWith(
       rolActivo: nuevoRol,
@@ -1020,11 +1022,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (limpio.isEmpty) {
       return 'Escanea el código QR o pega el enlace de vinculación.';
     }
-    final enlace = EnlaceEntrada.leer(limpio) ??
-        EnlaceEntrada(
-          servidor: ConfigBackendDoyang.servidorFijoPorDefecto,
-          codigo: limpio,
-        );
+    // Solo enlaces de Mi Doyang: otro texto no se manda a ningún servidor.
+    final enlace = EnlaceEntrada.leer(limpio);
+    if (enlace == null) {
+      return 'Ese código no es de Mi Doyang. Pide uno nuevo en la computadora de recepción.';
+    }
+    if (!ConfigBackendDoyang.esServidorConocido(enlace.servidor)) {
+      return 'Ese código lleva a un servidor que no es el de Mi Doyang. Si es el QR del examen, entra por Sinodal.';
+    }
     final anterior = ref.read(conexionServidorProvider);
     try {
       final res = await ref
@@ -1754,7 +1759,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         final nombre =
             state.motor.obtenerAlumnoPorId(insc0.alumnoId).nombreCompleto;
         throw StateError(
-          'El sinodal ya empezó a calificar a $nombre. Sube de cinta cuando firme su bloque.',
+          'El sinodal ya empezó a calificar a $nombre. Si aprueba, sube de cinta cuando se firme su bloque.',
         );
       }
       final minima = state.motor.convocatoriasExamen
@@ -2073,42 +2078,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   String generarPlantillaExcelCsv() {
-    final csv = generarPlantillaExcelCsvAlumnos();
+    final csv = generarPlantillaExcelCsvAlumnos(paraPegar: true);
     _persistir(
       exito:
-          'Formato Excel (.csv) generado. Ábrelo en Excel, llena tus alumnos y pégalo en Importar.',
+          'Formato copiado. Pégalo en la celda A1 de una hoja de Excel, llena a tus alumnos, copia todo y pégalo en Importar.',
       textoExportado: csv,
     );
     return csv;
-  }
-
-  ResultadoImportacionCsv? importarAlumnosExcelCsv(String contenidoCsv) {
-    try {
-      final resultado = importarAlumnosDesdeCsv(
-        state.motor,
-        contenidoCsv,
-        rolActor: state.rolActivo,
-      );
-      final resumenErrores = resultado.tuvoErrores
-          ? ' (${resultado.errores.length} fila(s) con error: ${resultado.errores.first})'
-          : '';
-      if (resultado.alumnosRegistrados > 0) {
-        _persistir(
-          exito:
-              'Se importaron ${resultado.alumnosRegistrados} alumno(s) y ${resultado.familiasCreadas} familia(s) desde Excel.$resumenErrores',
-        );
-      } else {
-        _persistir(
-          error: resultado.tuvoErrores
-              ? 'No se importó ningún alumno: ${resultado.errores.first}'
-              : 'No se encontraron filas de alumnos para importar.',
-        );
-      }
-      return resultado;
-    } on Object catch (e) {
-      _persistir(error: mensajeDeError(e));
-      return null;
-    }
   }
 
   Future<void> exportarTicketImprimible(TicketPago ticket) async {
@@ -2313,16 +2289,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   ResultadoImportacionCsv? guardarFilasPreviaCsv(
-    List<FilaPreviaImportacionCsv> filas,
-  ) {
+    List<FilaPreviaImportacionCsv> filas, {
+    bool confirmaAutorizacionFirmada = false,
+    bool confirmaAvisoEntregado = false,
+  }) {
     try {
       final resultado = guardarFilasPreviaImportacion(
         state.motor,
         filas,
         rolActor: state.rolActivo,
+        confirmaAutorizacionFirmada: confirmaAutorizacionFirmada,
+        confirmaAvisoEntregado: confirmaAvisoEntregado,
       );
       final resumenErrores = resultado.tuvoErrores
-          ? ' (${resultado.errores.length} fila(s) omitida(s))'
+          ? ' Faltan ${resultado.errores.length} fila(s) por corregir.'
           : '';
       if (resultado.alumnosRegistrados > 0) {
         _persistir(

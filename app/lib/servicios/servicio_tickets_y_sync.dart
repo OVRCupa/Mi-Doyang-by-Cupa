@@ -33,6 +33,20 @@ class ConfigBackendDoyang {
 
   bool get tieneDireccion => apiUrl.trim().isNotEmpty;
 
+  /// Un QR solo puede llevar al servidor central: en la primera conexión la app
+  /// sube todos los datos, y otro servidor se quedaría con ellos.
+  static bool esServidorConocido(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host == Uri.parse(servidorFijoPorDefecto).host;
+  }
+
+  /// `true` si se puede dar un QR para entrar desde otro aparato. Con el
+  /// servidor de esta computadora (127.0.0.1) ese QR no serviría.
+  bool get puedeEnlazarEquipos =>
+      estaConfigurado && !EnlaceEntrada.servidorSoloLocal(apiUrl);
+
   /// Dirección y con qué entrar. Sin eso la app trabaja sola, sin servidor.
   bool get estaConfigurado =>
       tieneDireccion &&

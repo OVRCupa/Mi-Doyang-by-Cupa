@@ -186,8 +186,8 @@ test('R4 · Dueño ve todo y recepción no ve nómina ni sueldos', () => {
     {
       ...conNomina,
       gruposAcademia: [
-        { id: 'g-1', nombre: 'Infantil A', instructorIdOpcional: 'inst-1', rama: 'Varonil', dias: 'L-M-V', horaInicio: '17:00', horaFin: '18:00', activo: true },
-        { id: 'g-2', nombre: 'Juvenil B', instructorIdOpcional: 'inst-2', rama: 'Mixto', dias: 'M-J', horaInicio: '18:00', horaFin: '19:00', activo: true },
+        { id: 'g-1', nombre: 'Infantil A', instructorId: 'inst-1', ramaOpcional: 'varonil', diasTexto: 'L-M-V', horaInicio: '17:00', horaFin: '18:00', activo: true },
+        { id: 'g-2', nombre: 'Juvenil B', instructorId: 'inst-2', ramaOpcional: null, diasTexto: 'M-J', horaInicio: '18:00', horaFin: '19:00', activo: true },
       ],
     },
     { rol: 'instructor', sub: 'inst-1' },
