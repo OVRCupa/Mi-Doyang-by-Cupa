@@ -44,8 +44,17 @@ class ExportadorComprobantesLocal {
   static Future<String> guardarComprobanteHtml({
     required TicketPago ticket,
     required AcademiaConfig academia,
+    String? nombreTutor,
+    String? nombreAlumno,
+    String? nombreCajero,
   }) =>
-      impl.guardarComprobanteHtmlImpl(ticket: ticket, academia: academia);
+      impl.guardarComprobanteHtmlImpl(
+        ticket: ticket,
+        academia: academia,
+        nombreTutor: nombreTutor,
+        nombreAlumno: nombreAlumno,
+        nombreCajero: nombreCajero,
+      );
 
   static Future<String> guardarComprobanteEscPos({
     required TicketPago ticket,

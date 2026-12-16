@@ -180,14 +180,12 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
             // ── Navbar superior ampliada (sin controles de color) ────────
             _NavbarMinimalistaDoyang(
               colorPrimarioHex: academia.colorPrimarioHex,
+              nombreAcademia: academia.nombre,
+              logoBase64Opcional: academia.logoBase64Opcional,
               pendientesOutbox: pendientesOutbox,
               sincronizando: estado.sincronizando,
               alIrACaja: () => ctrl.abrirRecepcionSeccion(0),
               alIrAIntegrantes: () => ctrl.abrirRecepcionSeccion(1),
-              alIrAPadres: () {
-                ctrl.cambiarRolActivo(RolUsuario.tutor);
-                ctrl.salirDeInicio();
-              },
               alIrATatami: () {
                 ctrl.cambiarRolActivo(RolUsuario.instructor);
                 ctrl.salirDeInicio();
@@ -963,22 +961,24 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
 /// personalización visual (todos trasladados a Ajustes).
 class _NavbarMinimalistaDoyang extends StatelessWidget {
   final String colorPrimarioHex;
+  final String nombreAcademia;
+  final String? logoBase64Opcional;
   final int pendientesOutbox;
   final bool sincronizando;
   final VoidCallback alIrACaja;
   final VoidCallback alIrAIntegrantes;
-  final VoidCallback alIrAPadres;
   final VoidCallback alIrATatami;
   final VoidCallback alIrASinodal;
   final VoidCallback alIrAAjustes;
 
   const _NavbarMinimalistaDoyang({
     required this.colorPrimarioHex,
+    required this.nombreAcademia,
+    this.logoBase64Opcional,
     required this.pendientesOutbox,
     required this.sincronizando,
     required this.alIrACaja,
     required this.alIrAIntegrantes,
-    required this.alIrAPadres,
     required this.alIrATatami,
     required this.alIrASinodal,
     required this.alIrAAjustes,
@@ -1004,18 +1004,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               ),
               _ItemNavbarMinimal(
                 llave: const Key('nav-inicio-caja'),
-                etiqueta: 'Recepción y Caja',
+                etiqueta: 'Recepción',
                 alTocar: alIrACaja,
-              ),
-              _ItemNavbarMinimal(
-                llave: const Key('nav-inicio-integrantes'),
-                etiqueta: 'Integrantes',
-                alTocar: alIrAIntegrantes,
-              ),
-              _ItemNavbarMinimal(
-                llave: const Key('inicio-entrar-padres'),
-                etiqueta: 'Portal Padres',
-                alTocar: alIrAPadres,
               ),
               _ItemNavbarMinimal(
                 llave: const Key('inicio-entrar-instructor'),
@@ -1026,6 +1016,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 llave: const Key('inicio-entrar-sinodal'),
                 etiqueta: 'Sinodal',
                 alTocar: alIrASinodal,
+              ),
+              _ItemNavbarMinimal(
+                llave: const Key('nav-inicio-general'),
+                etiqueta: 'General',
+                alTocar: alIrAAjustes,
               ),
             ],
           );
@@ -1067,6 +1062,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               OutlinedButton.icon(
                 key: const Key('inicio-sesion-o-qr'),
                 style: OutlinedButton.styleFrom(
+                  backgroundColor:
+                      ColoresDoyang.superficieTatami.withValues(alpha: 0.14),
                   foregroundColor: ColoresDoyang.superficieTatami,
                   side: BorderSide(
                     color: ColoresDoyang.superficieTatami.withValues(alpha: 0.35),
@@ -1154,10 +1151,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  const LogoMiDoyang(
-                    compacto: false,
+                  LogoAcademia(
+                    logoBase64Opcional: logoBase64Opcional,
+                    nombreAcademia: nombreAcademia,
                     sobreOscuro: true,
-                    altoPersonalizado: 50,
+                    alto: 50,
                   ),
                   Expanded(
                     child: Center(child: enlacesCentro),
@@ -1177,10 +1175,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
-                  const LogoMiDoyang(
-                    compacto: true,
+                  LogoAcademia(
+                    logoBase64Opcional: logoBase64Opcional,
+                    nombreAcademia: nombreAcademia,
                     sobreOscuro: true,
-                    altoPersonalizado: 38,
+                    alto: 38,
                   ),
                   bloqueDerecha,
                 ],

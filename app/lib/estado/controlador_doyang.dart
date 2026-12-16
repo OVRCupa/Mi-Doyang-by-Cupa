@@ -669,6 +669,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
     required String telefonoWhatsapp,
+    String? telefonoAlternoOpcional,
     required String correoTutor,
     required String parentesco,
     required bool declaracionPatriaPotestad,
@@ -686,6 +687,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     int asistenciasEnGradoActual = 0,
     String? tipoSangreOpcional,
     String? alergiasCuidadosOpcional,
+    List<String> gruposIds = const <String>[],
     String? tutorExistenteId,
   }) {
     try {
@@ -719,8 +721,18 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       }
       final esHermano = tutorExistenteId != null && tutorExistenteId.isNotEmpty;
       if (!esHermano &&
-          telefonoWhatsapp.replaceAll(RegExp(r'\D'), '').length < 10) {
+          normalizarWhatsapp10Digitos(telefonoWhatsapp) == null) {
         throw ArgumentError('Escribe el WhatsApp del tutor a 10 dígitos.');
+      }
+      final alternoLimpio = (telefonoAlternoOpcional ?? '').trim();
+      String? alternoNormalizado;
+      if (!esHermano && alternoLimpio.isNotEmpty) {
+        alternoNormalizado = normalizarWhatsapp10Digitos(alternoLimpio);
+        if (alternoNormalizado == null) {
+          throw ArgumentError(
+            'El WhatsApp alterno debe tener exactamente 10 dígitos.',
+          );
+        }
       }
       late final TutorFamilia tutor;
       if (tutorExistenteId != null && tutorExistenteId.isNotEmpty) {
@@ -755,7 +767,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           id: nuevoTutorId,
           academiaId: motor.academia.id,
           nombreCompleto: nombreTutor.trim(),
-          telefonoWhatsapp: telefonoWhatsapp.trim(),
+          telefonoWhatsapp:
+              normalizarWhatsapp10Digitos(telefonoWhatsapp) ??
+              telefonoWhatsapp.trim(),
+          telefonoAlternoOpcional: alternoNormalizado,
           correo: correoTutor.trim(),
           parentesco: parentesco.trim(),
           consentimiento: ConsentimientoTutor(
@@ -2098,9 +2113,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   Future<void> exportarTicketImprimible(TicketPago ticket) async {
     try {
+      final motor = state.motor;
+      final tutor = motor.tutores
+          .where((t) => t.id == ticket.tutorId)
+          .firstOrNull;
+      final cargoIds = ticket.lineas.map((l) => l.cargoId).toSet();
+      final alumnoIds = motor.cargos
+          .where((c) => cargoIds.contains(c.id))
+          .map((c) => c.alumnoId)
+          .toSet();
+      final nombresAlumnos = motor.alumnos
+          .where((a) => alumnoIds.contains(a.id))
+          .map((a) => a.nombreCompleto)
+          .toList();
       final ruta = await ExportadorComprobantesLocal.guardarComprobanteHtml(
         ticket: ticket,
-        academia: state.motor.academia,
+        academia: motor.academia,
+        nombreTutor: tutor?.nombreCompleto,
+        nombreAlumno: nombresAlumnos.isEmpty ? null : nombresAlumnos.join(', '),
+        nombreCajero: state.rolActivo.name,
       );
       _persistir(
         exito: 'Comprobante HTML/PDF guardado: $ruta',
@@ -2123,6 +2154,192 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
     } on Object catch (e) {
       _persistir(error: 'No se pudo generar el ticket ESC/POS: $e');
+    }
+  }
+
+  // ── Nómina, Puestos y Grupos ──────────────────────────────────────────────
+
+  bool guardarPuestoPersonal({
+    String? id,
+    required String nombre,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarPuestoPersonal(
+        id: id,
+        nombre: nombre,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Puesto "$nombre" guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarPersonalAcademia({
+    String? id,
+    required String nombre,
+    required String puestoId,
+    required int montoSueldoCentavos,
+    required PeriodoSueldo periodoSueldo,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarPersonalAcademia(
+        id: id,
+        nombre: nombre,
+        puestoId: puestoId,
+        montoSueldoCentavos: montoSueldoCentavos,
+        periodoSueldo: periodoSueldo,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Personal "$nombre" guardado en nómina.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool registrarPagoSueldo({
+    required String personalId,
+    int? montoCentavosOpcional,
+    String notas = '',
+  }) {
+    try {
+      final pago = state.motor.registrarPagoSueldo(
+        personalId: personalId,
+        montoCentavosOpcional: montoCentavosOpcional,
+        notas: notas,
+        rolActor: state.rolActivo,
+      );
+      _persistir(
+        exito:
+            'Pago de sueldo registrado a ${pago.nombrePersonalSnapshot} (${formatearMxn(pago.montoCentavos)}).',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarGrupoAcademia({
+    String? id,
+    required String nombre,
+    SexoRama? ramaOpcional,
+    required String diasTexto,
+    required String horaInicio,
+    required String horaFin,
+    required String instructorId,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarGrupoAcademia(
+        id: id,
+        nombre: nombre,
+        ramaOpcional: ramaOpcional,
+        diasTexto: diasTexto,
+        horaInicio: horaInicio,
+        horaFin: horaFin,
+        instructorId: instructorId,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Grupo "$nombre" guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool actualizarAlumnoEnGrupo({
+    required String grupoId,
+    required String alumnoId,
+    required bool incluir,
+  }) {
+    try {
+      state.motor.actualizarAlumnoEnGrupo(
+        grupoId: grupoId,
+        alumnoId: alumnoId,
+        asignar: incluir,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Grupos del alumno actualizados.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool actualizarLogoYNombreAcademia({
+    required String nombre,
+    String? logoBase64Opcional,
+    bool limpiarLogo = false,
+  }) {
+    final limpio = nombre.trim();
+    if (limpio.isEmpty) {
+      _persistir(error: 'Escribe el nombre de la academia.');
+      return false;
+    }
+    return actualizarConfiguracionAcademia(
+      state.motor.academia.copyWith(
+        nombre: limpio,
+        logoBase64Opcional: logoBase64Opcional,
+        limpiarLogo: limpiarLogo,
+      ),
+    );
+  }
+
+  List<FilaPreviaImportacionCsv> previsualizarImportacionExcelCsv(
+    String contenidoCsv,
+  ) {
+    return previsualizarImportacionCsv(state.motor, contenidoCsv);
+  }
+
+  void revalidarFilaPreviaCsv(
+    FilaPreviaImportacionCsv fila,
+    List<FilaPreviaImportacionCsv> todas,
+  ) {
+    final idx = todas.indexOf(fila);
+    final anteriores = idx > 0 ? todas.sublist(0, idx) : <FilaPreviaImportacionCsv>[];
+    validarFilaPrevia(state.motor, fila, anteriores);
+  }
+
+  ResultadoImportacionCsv? guardarFilasPreviaCsv(
+    List<FilaPreviaImportacionCsv> filas,
+  ) {
+    try {
+      final resultado = guardarFilasPreviaImportacion(
+        state.motor,
+        filas,
+        rolActor: state.rolActivo,
+      );
+      final resumenErrores = resultado.tuvoErrores
+          ? ' (${resultado.errores.length} fila(s) omitida(s))'
+          : '';
+      if (resultado.alumnosRegistrados > 0) {
+        _persistir(
+          exito:
+              'Se importaron ${resultado.alumnosRegistrados} alumno(s) y ${resultado.familiasCreadas} familia(s).$resumenErrores',
+        );
+      } else {
+        _persistir(
+          error: resultado.tuvoErrores
+              ? 'No se importó ningún alumno: ${resultado.errores.first}'
+              : 'No hay filas válidas para importar.',
+        );
+      }
+      return resultado;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return null;
     }
   }
 

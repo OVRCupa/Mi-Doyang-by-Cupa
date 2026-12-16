@@ -165,11 +165,35 @@ test('R3 · El instructor no ve dinero y la salud solo con consentimiento', () =
   assert.equal(tutores[0].correo, undefined);
 });
 
-test('R4 · Dueño y recepción ven todo', () => {
-  for (const rol of ['dueno', 'recepcion'] as const) {
-    const vista = filtrarSnapshotPorRol(snapshotDemo(), { rol });
-    assert.deepEqual(vista, snapshotDemo());
-  }
+test('R4 · Dueño ve todo y recepción no ve nómina ni sueldos', () => {
+  const base = snapshotDemo();
+  const vistaDueno = filtrarSnapshotPorRol(base, { rol: 'dueno' });
+  assert.deepEqual(vistaDueno, base);
+
+  const conNomina = {
+    ...base,
+    puestosPersonal: [{ id: 'puesto-1', nombre: 'Instructor' }],
+    personalAcademia: [{ id: 'per-1', nombre: 'Carlos', montoSueldoCentavos: 200000 }],
+    pagosSueldo: [{ id: 'pago-1', personalId: 'per-1', montoCentavos: 200000 }],
+  };
+  const vistaRecepcion = filtrarSnapshotPorRol(conNomina, { rol: 'recepcion' });
+  assert.deepEqual(vistaRecepcion.puestosPersonal, []);
+  assert.deepEqual(vistaRecepcion.personalAcademia, []);
+  assert.deepEqual(vistaRecepcion.pagosSueldo, []);
+  assert.equal((vistaRecepcion.alumnos as unknown[]).length, (base.alumnos as unknown[]).length);
+
+  const vistaInst = filtrarSnapshotPorRol(
+    {
+      ...conNomina,
+      gruposAcademia: [
+        { id: 'g-1', nombre: 'Infantil A', instructorIdOpcional: 'inst-1', rama: 'Varonil', dias: 'L-M-V', horaInicio: '17:00', horaFin: '18:00', activo: true },
+        { id: 'g-2', nombre: 'Juvenil B', instructorIdOpcional: 'inst-2', rama: 'Mixto', dias: 'M-J', horaInicio: '18:00', horaFin: '19:00', activo: true },
+      ],
+    },
+    { rol: 'instructor', sub: 'inst-1' },
+  );
+  assert.deepEqual(vistaInst.personalAcademia, []);
+  assert.deepEqual((vistaInst.gruposAcademia as Array<{ id: string }>).map((g) => g.id), ['g-1']);
 });
 
 test('R5 · Estado completo y resumen de dinero solo para dueño y recepción', async () => {
@@ -636,6 +660,34 @@ test('R10c · Cada aparato de recepción recibe un prefijo que nadie más usa', 
     assert.equal((await pedir({ sugerido: 'X' })).status, 400);
     assert.equal((await pedir({ sugerido: 'TAB1' }, token('tutor-laura', 'tutor', 'tutor-laura'))).status, 403);
     assert.equal((await pedir({ sugerido: 'TAB1' }, token('instructor-1', 'instructor'))).status, 403);
+  } finally {
+    await ctx.cerrar();
+  }
+});
+
+test('R11 · Dueño puede generar QR para enlazar dispositivo recepcion/dueno y canjearlo', async () => {
+  const ctx = await levantar();
+  try {
+    const tkDueno = token('dueno-1', 'dueno');
+    const gen = await post(
+      ctx.baseUrl,
+      '/api/v1/dispositivos/codigo',
+      { tipo: 'dispositivo', rolDestino: 'recepcion' },
+      tkDueno,
+    );
+    assert.equal(gen.status, 200);
+    const genData = (await gen.json()) as { codigo: string; rol: string };
+    assert.equal(genData.rol, 'recepcion');
+    assert.ok(typeof genData.codigo === 'string' && genData.codigo.length > 10);
+
+    const canje = await post(ctx.baseUrl, '/api/v1/dispositivos/vincular', {
+      codigo: genData.codigo,
+      nombreDispositivo: 'Tablet Recepción',
+    });
+    assert.equal(canje.status, 200);
+    const canjeData = (await canje.json()) as { token: string; usuario: { rol: string } };
+    assert.equal(canjeData.usuario.rol, 'recepcion');
+    assert.ok(typeof canjeData.token === 'string' && canjeData.token.length > 10);
   } finally {
     await ctx.cerrar();
   }

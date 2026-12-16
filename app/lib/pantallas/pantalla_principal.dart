@@ -157,33 +157,12 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             etiqueta: 'Recepción',
                             icono: Icons.point_of_sale_outlined,
                             activo: esOperadorAdministrativo &&
-                                estado.seccionRecepcionIndex != 1 &&
-                                estado.seccionRecepcionIndex != 5,
+                                estado.seccionRecepcionIndex == 0,
                             colorActivo: primario,
                             alTocar: () {
                               ctrl.cambiarRolActivo(RolUsuario.dueno);
                               ctrl.cambiarSeccionRecepcion(0);
                             },
-                          ),
-                          if (mostrarChipsAdministrativos)
-                          _ChipSelectorVista(
-                            llave: const Key('selector-vista-integrantes'),
-                            etiqueta: 'Integrantes',
-                            icono: Icons.groups_outlined,
-                            activo: esOperadorAdministrativo &&
-                                estado.seccionRecepcionIndex == 1,
-                            colorActivo: primario,
-                            alTocar: () => ctrl.abrirRecepcionSeccion(1),
-                          ),
-                          if (modoDemostracion)
-                          _ChipSelectorVista(
-                            llave: const Key('selector-vista-padre'),
-                            etiqueta: 'Padres',
-                            icono: Icons.family_restroom_outlined,
-                            activo: estado.rolActivo == RolUsuario.tutor,
-                            colorActivo: primario,
-                            alTocar: () =>
-                                ctrl.cambiarRolActivo(RolUsuario.tutor),
                           ),
                           if (modoDemostracion)
                           _ChipSelectorVista(
@@ -206,6 +185,21 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               alTocar: () => ref
                                   .read(controladorSinodalProvider.notifier)
                                   .abrir(),
+                            ),
+                          if (mostrarChipsAdministrativos)
+                            _ChipSelectorVista(
+                              llave: const Key('selector-vista-general'),
+                              etiqueta: 'General',
+                              icono: Icons.tune_outlined,
+                              activo: esOperadorAdministrativo &&
+                                  estado.seccionRecepcionIndex != 0,
+                              colorActivo: primario,
+                              alTocar: () {
+                                ctrl.cambiarRolActivo(RolUsuario.dueno);
+                                ctrl.abrirRecepcionSeccion(
+                                  estado.seccionRecepcionIndex == 0 ? 5 : estado.seccionRecepcionIndex,
+                                );
+                              },
                             ),
                         ],
                       );

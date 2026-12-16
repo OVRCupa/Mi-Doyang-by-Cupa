@@ -63,21 +63,39 @@ class ClienteRedDoyang {
   static String _base(String servidor) =>
       servidor.trim().replaceAll(RegExp(r'/+$'), '');
 
+  static bool _esServidorNube(String url) {
+    final lower = url.toLowerCase();
+    return lower.startsWith('https://') &&
+        !lower.contains('localhost') &&
+        !lower.contains('127.0.0.1');
+  }
+
   static Future<Map<String, dynamic>> _pedir(
     String metodo,
     String url, {
     String? token,
     Map<String, dynamic>? cuerpo,
     required String debeTraer,
-    Duration espera = const Duration(seconds: 15),
+    Duration? espera,
   }) async {
+    final esNube = _esServidorNube(url);
+    final timeout = espera ??
+        (esNube ? const Duration(seconds: 65) : const Duration(seconds: 15));
     final ({int estado, Map<String, dynamic> json}) r;
     try {
-      r = await impl.pedirJson(metodo, url, token: token, cuerpo: cuerpo, espera: espera);
+      r = await impl.pedirJson(
+        metodo,
+        url,
+        token: token,
+        cuerpo: cuerpo,
+        espera: timeout,
+      );
     } on Object {
-      throw const ErrorRedDoyang(
-        'No encontré la computadora de la academia. Revisa que los dos equipos '
-        'estén en el mismo Wi-Fi y que Mi Doyang esté abierto en la computadora.',
+      throw ErrorRedDoyang(
+        esNube
+            ? 'No se pudo conectar al servidor en la nube (si estuvo inactivo, puede tardar hasta 50 segundos en despertar). Intenta de nuevo.'
+            : 'No encontré la computadora de la academia. Revisa que los dos equipos '
+                'estén en el mismo Wi-Fi y que Mi Doyang esté abierto en la computadora.',
       );
     }
     if (r.estado >= 200 && r.estado < 300) {

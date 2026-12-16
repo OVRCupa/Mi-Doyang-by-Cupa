@@ -8,6 +8,8 @@ import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
 import 'gastos.dart';
+import 'grupos.dart';
+import 'nomina.dart';
 import 'reloj.dart';
 import 'sincronizacion.dart';
 import 'torneos.dart';
@@ -162,6 +164,10 @@ class MotorDoyang {
   final List<InscripcionTorneo> inscripcionesTorneo;
   final List<EventoOutbox> colaOutbox;
   final List<EntradaBitacoraAuditoria> bitacoraAuditoria;
+  final List<PuestoPersonal> puestosPersonal;
+  final List<PersonalAcademia> personalAcademia;
+  final List<PagoSueldo> pagosSueldo;
+  final List<GrupoAcademia> gruposAcademia;
 
   int _secuenciaInterna;
 
@@ -223,6 +229,10 @@ class MotorDoyang {
     List<InscripcionTorneo>? inscripcionesTorneo,
     List<EventoOutbox>? colaOutbox,
     List<EntradaBitacoraAuditoria>? bitacoraAuditoria,
+    List<PuestoPersonal>? puestosPersonal,
+    List<PersonalAcademia>? personalAcademia,
+    List<PagoSueldo>? pagosSueldo,
+    List<GrupoAcademia>? gruposAcademia,
     int secuenciaInterna = 100,
     this.ultimaSecuenciaCambiosRemotos = 0,
     this.ultimoCambioRemotoIdOpcional,
@@ -252,6 +262,35 @@ class MotorDoyang {
         ),
         inscripcionesExamen = List<InscripcionExamen>.from(
           inscripcionesExamen ?? const <InscripcionExamen>[],
+        ),
+        puestosPersonal = List<PuestoPersonal>.from(
+          puestosPersonal ??
+              <PuestoPersonal>[
+                PuestoPersonal(
+                  id: 'puesto-instructor',
+                  academiaId: academia.id,
+                  nombre: 'Instructor',
+                ),
+                PuestoPersonal(
+                  id: 'puesto-asistente',
+                  academiaId: academia.id,
+                  nombre: 'Asistente',
+                ),
+                PuestoPersonal(
+                  id: 'puesto-recepcion',
+                  academiaId: academia.id,
+                  nombre: 'Recepción',
+                ),
+              ],
+        ),
+        personalAcademia = List<PersonalAcademia>.from(
+          personalAcademia ?? const <PersonalAcademia>[],
+        ),
+        pagosSueldo = List<PagoSueldo>.from(
+          pagosSueldo ?? const <PagoSueldo>[],
+        ),
+        gruposAcademia = List<GrupoAcademia>.from(
+          gruposAcademia ?? const <GrupoAcademia>[],
         ),
         historialGrados = List<RegistroHistorialGrado>.from(
           historialGrados ?? const <RegistroHistorialGrado>[],
@@ -1285,6 +1324,264 @@ class MotorDoyang {
   /// Ingresos obtenidos (lo ya cobrado con recibos vigentes en caja).
   int get ingresosObtenidosCentavos =>
       calcularCorteCaja().totalCobradoCentavos;
+
+  // ===========================================================================
+  // NÓMINA POR INSTRUCTOR, PUESTOS CONFIGURABLES Y GRUPOS (1 y 4)
+  // ===========================================================================
+
+  /// Crea o renombra un puesto del personal (solo jefe general / dueño).
+  PuestoPersonal guardarPuestoPersonal({
+    String? id,
+    required String nombre,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final puestoId = id ?? _siguienteId('puesto');
+    final nuevo = PuestoPersonal(
+      id: puestoId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      activo: activo,
+    );
+    final idx = puestosPersonal.indexWhere((p) => p.id == puestoId);
+    if (idx >= 0) {
+      puestosPersonal[idx] = nuevo;
+    } else {
+      puestosPersonal.add(nuevo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_PUESTO_PERSONAL',
+      entidadId: puestoId,
+      payload: nuevo.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'GUARDAR_PUESTO_PERSONAL',
+      entidad: 'puestos_personal',
+      registroId: puestoId,
+      detalle: 'Puesto "${nuevo.nombre}" (${nuevo.activo ? "activo" : "inactivo"}).',
+    );
+    return nuevo;
+  }
+
+  /// Lista del personal visible únicamente para el jefe general (dueño).
+  List<PersonalAcademia> personalVisiblePara(RolUsuario rolActor) {
+    exigirPermisoNominaDueno(rolActor);
+    return List<PersonalAcademia>.unmodifiable(personalAcademia);
+  }
+
+  /// Registra o actualiza a un integrante del personal con su puesto y sueldo.
+  PersonalAcademia guardarPersonalAcademia({
+    String? id,
+    required String nombre,
+    required String puestoId,
+    required int montoSueldoCentavos,
+    required PeriodoSueldo periodoSueldo,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    if (!puestosPersonal.any((p) => p.id == puestoId)) {
+      throw ArgumentError('El puesto seleccionado no existe.');
+    }
+    final personaId = id ?? _siguienteId('personal');
+    final nuevo = PersonalAcademia(
+      id: personaId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      puestoId: puestoId,
+      montoSueldoCentavos: montoSueldoCentavos,
+      periodoSueldo: periodoSueldo,
+      activo: activo,
+    );
+    final idx = personalAcademia.indexWhere((p) => p.id == personaId);
+    if (idx >= 0) {
+      personalAcademia[idx] = nuevo;
+    } else {
+      personalAcademia.add(nuevo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_PERSONAL_ACADEMIA',
+      entidadId: personaId,
+      payload: nuevo.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'GUARDAR_PERSONAL_ACADEMIA',
+      entidad: 'personal_academia',
+      registroId: personaId,
+      detalle: 'Personal "${nuevo.nombre}" (${nuevo.periodoSueldo.etiqueta}).',
+    );
+    return nuevo;
+  }
+
+  /// Registra un pago de sueldo en el historial de un integrante del personal.
+  PagoSueldo registrarPagoSueldo({
+    required String personalId,
+    int? montoCentavosOpcional,
+    String? fechaIsoOpcional,
+    String notas = '',
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final persona = personalAcademia.firstWhere(
+      (p) => p.id == personalId,
+      orElse: () => throw ArgumentError('Personal no encontrado: $personalId'),
+    );
+    final puesto = puestosPersonal.firstWhere(
+      (p) => p.id == persona.puestoId,
+      orElse: () => PuestoPersonal(
+        id: persona.puestoId,
+        academiaId: academia.id,
+        nombre: 'Personal',
+      ),
+    );
+    final monto = montoCentavosOpcional ?? persona.montoSueldoCentavos;
+    final pago = PagoSueldo(
+      id: _siguienteId('sueldo'),
+      academiaId: academia.id,
+      personalId: persona.id,
+      nombrePersonalSnapshot: persona.nombre,
+      puestoSnapshot: puesto.nombre,
+      montoCentavos: monto,
+      periodoSueldo: persona.periodoSueldo,
+      fechaIso: fechaIsoOpcional ?? hoyIso(),
+      notas: notas.trim(),
+      registradoPorUsuarioId: actorUsuarioId,
+    );
+    pagosSueldo.add(pago);
+    _encolarOutbox(
+      tipoOperacion: 'REGISTRAR_PAGO_SUELDO',
+      entidadId: pago.id,
+      payload: pago.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'REGISTRAR_PAGO_SUELDO',
+      entidad: 'pagos_sueldo',
+      registroId: pago.id,
+      detalle: 'Pago de sueldo ${formatearMxn(monto)} a ${persona.nombre}.',
+    );
+    return pago;
+  }
+
+  /// Historial de pagos de sueldo de un integrante (solo jefe general).
+  List<PagoSueldo> pagosDePersonal(
+    String personalId, {
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    return pagosSueldo
+        .where((p) => p.personalId == personalId)
+        .toList()
+        .reversed
+        .toList();
+  }
+
+  /// Crea o actualiza un grupo u horario de clase.
+  GrupoAcademia guardarGrupoAcademia({
+    String? id,
+    required String nombre,
+    SexoRama? ramaOpcional,
+    required String diasTexto,
+    required String horaInicio,
+    required String horaFin,
+    required String instructorId,
+    List<String>? alumnosIds,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el dueño o recepción pueden crear o editar grupos.',
+      );
+    }
+    final grupoId = id ?? _siguienteId('grupo');
+    final existente = gruposAcademia.where((g) => g.id == grupoId).firstOrNull;
+    final grupo = GrupoAcademia(
+      id: grupoId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      ramaOpcional: ramaOpcional,
+      diasTexto: diasTexto.trim(),
+      horaInicio: horaInicio.trim(),
+      horaFin: horaFin.trim(),
+      instructorId: instructorId.trim(),
+      alumnosIds: alumnosIds ?? existente?.alumnosIds ?? const <String>[],
+      activo: activo,
+    );
+    final idx = gruposAcademia.indexWhere((g) => g.id == grupoId);
+    if (idx >= 0) {
+      gruposAcademia[idx] = grupo;
+    } else {
+      gruposAcademia.add(grupo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRUPO_ACADEMIA',
+      entidadId: grupoId,
+      payload: grupo.toJson(),
+    );
+    return grupo;
+  }
+
+  /// Asigna o quita un alumno de un grupo.
+  GrupoAcademia actualizarAlumnoEnGrupo({
+    required String grupoId,
+    required String alumnoId,
+    required bool asignar,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el dueño o recepción pueden asignar alumnos a grupos.',
+      );
+    }
+    final idx = gruposAcademia.indexWhere((g) => g.id == grupoId);
+    if (idx < 0) throw ArgumentError('Grupo no encontrado: $grupoId');
+    final g = gruposAcademia[idx];
+    final nuevaLista = List<String>.from(g.alumnosIds);
+    if (asignar) {
+      if (!nuevaLista.contains(alumnoId)) nuevaLista.add(alumnoId);
+    } else {
+      nuevaLista.remove(alumnoId);
+    }
+    final actualizado = g.copyWith(alumnosIds: nuevaLista);
+    gruposAcademia[idx] = actualizado;
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRUPO_ACADEMIA',
+      entidadId: grupoId,
+      payload: actualizado.toJson(),
+    );
+    return actualizado;
+  }
+
+  /// Devuelve los grupos visibles según el rol:
+  /// el jefe general ve todos; un instructor ve solo sus grupos asignados.
+  List<GrupoAcademia> gruposVisiblesPara({
+    required RolUsuario rolActor,
+    String? instructorId,
+  }) {
+    final activos = gruposAcademia.where((g) => g.activo).toList();
+    if (rolActor == RolUsuario.dueno || rolActor == RolUsuario.recepcion) {
+      return activos;
+    }
+    if (rolActor == RolUsuario.instructor &&
+        instructorId != null &&
+        instructorId.trim().isNotEmpty) {
+      return activos
+          .where((g) => g.instructorId == instructorId.trim())
+          .toList();
+    }
+    return const <GrupoAcademia>[];
+  }
 
   /// Registra un gasto operativo del dojang validando rol (`dueno` o `recepcion`),
   /// montos positivos en centavos enteros y ausencia de PAN/CVV en la referencia.
@@ -3958,6 +4255,10 @@ class MotorDoyang {
         'colaOutbox': colaOutbox.map((e) => e.toJson()).toList(),
         'bitacoraAuditoria':
             bitacoraAuditoria.map((b) => b.toJson()).toList(),
+        'puestosPersonal': puestosPersonal.map((p) => p.toJson()).toList(),
+        'personalAcademia': personalAcademia.map((p) => p.toJson()).toList(),
+        'pagosSueldo': pagosSueldo.map((p) => p.toJson()).toList(),
+        'gruposAcademia': gruposAcademia.map((g) => g.toJson()).toList(),
         'secuenciaInterna': _secuenciaInterna,
         'ultimaSecuenciaCambiosRemotos': ultimaSecuenciaCambiosRemotos,
         'ultimoCambioRemotoIdOpcional': ultimoCambioRemotoIdOpcional,
@@ -4078,6 +4379,31 @@ class MotorDoyang {
             (item) => EntradaBitacoraAuditoria.fromJson(
               Map<String, dynamic>.from(item as Map),
             ),
+          )
+          .toList(),
+      puestosPersonal: (json['puestosPersonal'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                PuestoPersonal.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      personalAcademia: (json['personalAcademia'] as List<dynamic>?)
+          ?.map(
+            (item) => PersonalAcademia.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList(),
+      pagosSueldo: (json['pagosSueldo'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                PagoSueldo.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      gruposAcademia: (json['gruposAcademia'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                GrupoAcademia.fromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList(),
       secuenciaInterna: (json['secuenciaInterna'] as int?) ?? 100,

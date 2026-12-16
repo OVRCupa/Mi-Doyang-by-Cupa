@@ -195,4 +195,55 @@ void main() {
     expect(find.text('+½').first.hitTestable(), findsOneWidget);
     expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
+
+  testWidgets('al calificar los 5 alumnos de la Fila 1 avanza automáticamente a la Fila 2', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var lista = _inscritos();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => CalificarPorFila(
+              convocatoria: _convocatoria(),
+              bloque: 2,
+              inscripciones: lista,
+              datosDe: (i) => (nombre: 'Alumno ${i.numeroOpcional}', grado: _grado),
+              alCalificar: (insc, sec, val) {
+                setState(() {
+                  lista = lista.map((e) {
+                    if (e.id != insc.id) return e;
+                    final prev = e.evaluacionOpcional?.calificaciones ??
+                        const <SeccionExamen, double>{};
+                    return e.copyWith(
+                      evaluacionOpcional: EvaluacionExamen(
+                        evaluadoEnIso: '2026-12-15T10:00:00Z',
+                        calificaciones: <SeccionExamen, double>{
+                          ...prev,
+                          sec: val,
+                        },
+                      ),
+                    );
+                  }).toList();
+                });
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
+
+    final botonesNueve = find.text('9');
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(botonesNueve.at(i));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Bloque 2 · Fila 2 de 3'), findsOneWidget);
+    expect(find.text('Alumno 206'), findsOneWidget);
+  });
 }

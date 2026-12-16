@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
+import '../servicios/utilidades_externas.dart';
 import '../theme/belt_widget.dart';
+import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/dialogos_servidor.dart';
@@ -46,6 +48,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   String? _tutorExistenteParaHermanoId;
   final TextEditingController _nombreTutorCtrl = TextEditingController();
   final TextEditingController _telefonoTutorCtrl = TextEditingController();
+  final TextEditingController _telefonoAlternoTutorCtrl =
+      TextEditingController();
   final TextEditingController _correoTutorCtrl = TextEditingController();
   final TextEditingController _nombreAlumnoCtrl = TextEditingController();
   final TextEditingController _apellidosAlumnoCtrl = TextEditingController();
@@ -174,6 +178,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     _abonoParcialCtrl.dispose();
     _nombreTutorCtrl.dispose();
     _telefonoTutorCtrl.dispose();
+    _telefonoAlternoTutorCtrl.dispose();
     _correoTutorCtrl.dispose();
     _nombreAlumnoCtrl.dispose();
     _apellidosAlumnoCtrl.dispose();
@@ -241,6 +246,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             children: <Widget>[
               _BarraNavegacionHorizontalMovil(
                 indiceActivo: estado.seccionRecepcionIndex,
+                esDueno: estado.rolActivo == RolUsuario.dueno,
                 alSeleccionar: ctrl.cambiarSeccionRecepcion,
               ),
               Expanded(
@@ -264,6 +270,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             _BarraNavegacionLateral(
               compacto: usarRailCompacto,
               indiceActivo: estado.seccionRecepcionIndex,
+              esDueno: estado.rolActivo == RolUsuario.dueno,
               sincronizando: estado.sincronizando,
               pendientesOutbox: estado.motor.colaOutbox
                   .where((e) => !e.sincronizado)
@@ -315,6 +322,10 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         return _construirSeccionTorneosYCupa(estado, ctrl);
       case 5:
         return _construirSeccionPersonalizacionDojang(context, estado, ctrl);
+      case 6:
+        return _construirSeccionGruposYHorarios(context, estado, ctrl);
+      case 7:
+        return _construirSeccionNominaYPuestos(context, estado, ctrl);
       default:
         return _construirSeccionCajaYTickets(
           estado,
@@ -668,9 +679,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                       color: ColoresDoyang.tintaCinturonNegro,
                     ),
                   ),
-                  for (final m in MetodoPago.values)
+                  for (final m in <MetodoPago>[
+                    MetodoPago.efectivo,
+                    MetodoPago.transferencia,
+                  ])
                     ChoiceChip(
-                      label: Text(EtiquetasDominioDoyang.metodoPago(m)),
+                      label: Text(
+                        m == MetodoPago.efectivo ? 'Efectivo' : 'Transferencia',
+                      ),
                       selected: _metodoPago == m,
                       onSelected: (_) => setState(() => _metodoPago = m),
                     ),
@@ -872,6 +888,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 17),
                   label: const Text('Imprimir / PDF'),
                 ),
+                OutlinedButton.icon(
+                  key: const Key('btn-compartir-whatsapp-ticket'),
+                  onPressed: () => _compartirTicketWhatsApp(
+                    context,
+                    estado,
+                    ctrl,
+                    ticketActual,
+                  ),
+                  icon: const Icon(Icons.share_outlined, size: 17),
+                  label: const Text('Compartir por WhatsApp'),
+                ),
               ],
             ),
             if (!ticketActual.cancelado) ...<Widget>[
@@ -993,6 +1020,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     final ok = ctrl.registrarFamiliaYAlumno(
       nombreTutor: _nombreTutorCtrl.text,
       telefonoWhatsapp: _telefonoTutorCtrl.text,
+      telefonoAlternoOpcional: _telefonoAlternoTutorCtrl.text,
       correoTutor: _correoTutorCtrl.text,
       parentesco: 'Tutor legal',
       declaracionPatriaPotestad: _patriaPotestad,
@@ -1018,6 +1046,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       setState(() {
         _nombreTutorCtrl.clear();
         _telefonoTutorCtrl.clear();
+        _telefonoAlternoTutorCtrl.clear();
         _correoTutorCtrl.clear();
         _nombreAlumnoCtrl.clear();
         _apellidosAlumnoCtrl.clear();
@@ -1231,6 +1260,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                               ),
                             ),
                             TextField(
+                              key: const Key('input-alta-telefono-alterno'),
+                              controller: _telefonoAlternoTutorCtrl,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(
+                                labelText: 'WhatsApp alterno (opcional)',
+                              ),
+                            ),
+                            TextField(
                               key: const Key('input-alta-correo-tutor'),
                               controller: _correoTutorCtrl,
                               decoration: const InputDecoration(
@@ -1338,7 +1375,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                 const SizedBox(width: 10),
                                 Expanded(flex: 3, child: camposTutor[1]),
                                 const SizedBox(width: 10),
-                                Expanded(flex: 4, child: camposTutor[2]),
+                                Expanded(flex: 3, child: camposTutor[2]),
+                                const SizedBox(width: 10),
+                                Expanded(flex: 3, child: camposTutor[3]),
                               ],
                             ),
                             const SizedBox(height: 10),
@@ -2206,6 +2245,18 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             ),
             const SizedBox(height: 14),
           ],
+          if (estado.rolActivo == RolUsuario.dueno) ...<Widget>[
+            _TarjetaSeccion(
+              titulo: 'Mi academia (logo y nombre)',
+              subtitulo:
+                  'Se muestra en la pantalla de Inicio, recibos de pago y credenciales.',
+              hijo: _MiAcademiaLogoCard(
+                academia: acad,
+                ctrl: ctrl,
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           _TarjetaSeccion(
             titulo: 'Ajustes de diseño, plantilla, sueldos y reglas de tu academia',
             subtitulo:
@@ -2680,6 +2731,61 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       ),
     );
   }
+
+  Future<void> _compartirTicketWhatsApp(
+    BuildContext context,
+    EstadoAppDoyang estado,
+    ControladorDoyang ctrl,
+    TicketPago ticket,
+  ) async {
+    final tutor = estado.motor.tutores
+        .where((t) => t.id == ticket.tutorId)
+        .firstOrNull;
+    final tel10 = normalizarWhatsapp10Digitos(tutor?.telefonoWhatsapp ?? '');
+    final metodo =
+        ticket.metodoPago == MetodoPago.efectivo ? 'Efectivo' : 'Transferencia';
+    final conceptos = ticket.lineas
+        .map((l) => '• ${l.concepto}: ${formatearMxn(l.montoAbonadoCentavos)}')
+        .join('\n');
+    final mensaje = '''Recibo de pago · ${estado.motor.academia.nombre}
+Folio: ${ticket.folio}
+Fecha: ${ticket.emitidoEnIso.split('T').first}
+Tutor: ${tutor?.nombreCompleto ?? ''}
+Método: $metodo
+$conceptos
+Total pagado: ${formatearMxn(ticket.totalPagadoCentavos)}''';
+
+    await Clipboard.setData(ClipboardData(text: mensaje));
+    await ctrl.exportarTicketImprimible(ticket);
+    if (tel10 != null) {
+      final url =
+          'https://wa.me/52$tel10?text=${Uri.encodeComponent(mensaje)}';
+      await abrirEnlaceExterno(url);
+    }
+  }
+
+  Widget _construirSeccionGruposYHorarios(
+    BuildContext context,
+    EstadoAppDoyang estado,
+    ControladorDoyang ctrl,
+  ) {
+    return _SeccionGruposYHorarios(estado: estado, ctrl: ctrl);
+  }
+
+  Widget _construirSeccionNominaYPuestos(
+    BuildContext context,
+    EstadoAppDoyang estado,
+    ControladorDoyang ctrl,
+  ) {
+    if (estado.rolActivo != RolUsuario.dueno) {
+      return _TarjetaSeccion(
+        titulo: 'Acceso restringido',
+        subtitulo: 'Solo el dueño (jefe general) puede ver la nómina y los sueldos.',
+        hijo: const SizedBox.shrink(),
+      );
+    }
+    return _SeccionNominaYPuestos(estado: estado, ctrl: ctrl);
+  }
 }
 
 /// BUG-012: Diálogo con ciclo de vida propio que libera sus `TextEditingController`
@@ -3034,15 +3140,27 @@ class _FilaCandidatoExamen extends StatelessWidget {
 
 class _BarraNavegacionHorizontalMovil extends StatelessWidget {
   final int indiceActivo;
+  final bool esDueno;
   final ValueChanged<int> alSeleccionar;
 
   const _BarraNavegacionHorizontalMovil({
     required this.indiceActivo,
+    required this.esDueno,
     required this.alSeleccionar,
   });
 
   @override
   Widget build(BuildContext context) {
+    final indicesVisibles = <int>[
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      if (esDueno) 7,
+      5,
+    ];
     return Container(
       color: ColoresDoyang.tintaCinturonNegro,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -3050,7 +3168,7 @@ class _BarraNavegacionHorizontalMovil extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: <Widget>[
-            for (var i = 0; i < _BarraNavegacionLateral._destinos.length; i++)
+            for (final i in indicesVisibles)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: Semantics(
@@ -3100,6 +3218,7 @@ class _BarraNavegacionHorizontalMovil extends StatelessWidget {
 class _BarraNavegacionLateral extends StatelessWidget {
   final bool compacto;
   final int indiceActivo;
+  final bool esDueno;
   final bool sincronizando;
   final int pendientesOutbox;
   final bool faltaElegir;
@@ -3110,6 +3229,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
   const _BarraNavegacionLateral({
     required this.compacto,
     required this.indiceActivo,
+    required this.esDueno,
     required this.sincronizando,
     required this.pendientesOutbox,
     required this.faltaElegir,
@@ -3154,6 +3274,18 @@ class _BarraNavegacionLateral extends StatelessWidget {
       'Ajustes',
       Icons.tune_outlined,
       Icons.tune_rounded,
+    ),
+    (
+      'Grupos y Horarios',
+      'Grupos',
+      Icons.schedule_outlined,
+      Icons.schedule_rounded,
+    ),
+    (
+      'Nómina y Puestos',
+      'Nómina',
+      Icons.payments_outlined,
+      Icons.payments_rounded,
     ),
   ];
 
@@ -3248,6 +3380,8 @@ class _BarraNavegacionLateral extends StatelessWidget {
             child: ListView(
               children: <Widget>[
                 for (var i = 0; i < 5; i++) _construirItem(context, i),
+                _construirItem(context, 6),
+                if (esDueno) _construirItem(context, 7),
                 Divider(
                   height: 20,
                   color: ColoresDoyang.papelDobok.withValues(alpha: 0.16),
@@ -3460,39 +3594,266 @@ class _DialogoImportarExcel extends StatefulWidget {
 
 class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
   final _csvCtrl = TextEditingController();
+  final _sheetsUrlCtrl = TextEditingController();
+  List<FilaPreviaImportacionCsv>? _filasPrevia;
+  bool _descargandoSheets = false;
+  String? _errorSheets;
 
   @override
   void dispose() {
     _csvCtrl.dispose();
+    _sheetsUrlCtrl.dispose();
     super.dispose();
+  }
+
+  void _cargarPrevia(String csv) {
+    final filas = widget.ctrl.previsualizarImportacionExcelCsv(csv);
+    setState(() {
+      _filasPrevia = filas;
+      _errorSheets = null;
+    });
+  }
+
+  Future<void> _cargarDesdeGoogleSheets() async {
+    final url = normalizarUrlGoogleSheetsCsv(_sheetsUrlCtrl.text);
+    if (url.isEmpty) {
+      setState(() => _errorSheets = 'Pega el enlace o ID de tu hoja de Google Sheets.');
+      return;
+    }
+    setState(() {
+      _descargandoSheets = true;
+      _errorSheets = null;
+    });
+    try {
+      final csv = await descargarTextoHttp(url);
+      if (!mounted) return;
+      _csvCtrl.text = csv;
+      _cargarPrevia(csv);
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _errorSheets = '$e');
+    } finally {
+      if (mounted) {
+        setState(() => _descargandoSheets = false);
+      }
+    }
+  }
+
+  Future<void> _editarFila(FilaPreviaImportacionCsv fila) async {
+    final nombreTutor = TextEditingController(text: fila.nombreTutor);
+    final whatsapp = TextEditingController(text: fila.whatsappTutor);
+    final alterno = TextEditingController(text: fila.whatsappAlterno);
+    final nombre = TextEditingController(text: fila.nombreAlumno);
+    final apellidos = TextEditingController(text: fila.apellidosAlumno);
+    final nacimiento = TextEditingController(text: fila.fechaNacimiento);
+    final rama = TextEditingController(text: fila.rama);
+
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Corregir fila ${fila.numeroFila}'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(controller: nombreTutor, decoration: const InputDecoration(labelText: 'nombre_tutor')),
+                const SizedBox(height: 8),
+                TextField(controller: whatsapp, decoration: const InputDecoration(labelText: 'whatsapp_tutor (10 dígitos)')),
+                const SizedBox(height: 8),
+                TextField(controller: alterno, decoration: const InputDecoration(labelText: 'whatsapp_alterno (opcional)')),
+                const SizedBox(height: 8),
+                TextField(controller: nombre, decoration: const InputDecoration(labelText: 'nombre_alumno')),
+                const SizedBox(height: 8),
+                TextField(controller: apellidos, decoration: const InputDecoration(labelText: 'apellidos_alumno')),
+                const SizedBox(height: 8),
+                TextField(controller: nacimiento, decoration: const InputDecoration(labelText: 'fecha_nacimiento (DD/MM/AAAA)')),
+                const SizedBox(height: 8),
+                TextField(controller: rama, decoration: const InputDecoration(labelText: 'rama (Femenil / Varonil)')),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Aplicar')),
+        ],
+      ),
+    );
+    if (guardar == true && _filasPrevia != null) {
+      setState(() {
+        fila.nombreTutor = nombreTutor.text.trim();
+        fila.whatsappTutor = whatsapp.text.trim();
+        fila.whatsappAlterno = alterno.text.trim();
+        fila.nombreAlumno = nombre.text.trim();
+        fila.apellidosAlumno = apellidos.text.trim();
+        fila.fechaNacimiento = nacimiento.text.trim();
+        fila.rama = rama.text.trim();
+        for (final f in _filasPrevia!) {
+          widget.ctrl.revalidarFilaPreviaCsv(f, _filasPrevia!);
+        }
+      });
+    }
+    nombreTutor.dispose();
+    whatsapp.dispose();
+    alterno.dispose();
+    nombre.dispose();
+    apellidos.dispose();
+    nacimiento.dispose();
+    rama.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final filas = _filasPrevia;
+    final validas = filas?.where((f) => !f.descartada && f.esValida).length ?? 0;
+    final conError = filas?.where((f) => !f.descartada && !f.esValida).length ?? 0;
+
     return AlertDialog(
-      title: const Text('Importar alumnos desde Excel (.csv)'),
+      title: const Text('Importar alumnos desde Excel o Google Sheets'),
       content: SizedBox(
-        width: 540,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'Pega aquí las filas copiadas de tu formato Excel (.csv) incluyendo el encabezado. Soporta coma (,) y punto y coma (;).',
-              style: TipografiaDoyang.metadato(),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('input-importar-excel-csv'),
-              controller: _csvCtrl,
-              minLines: 6,
-              maxLines: 10,
-              decoration: const InputDecoration(
-                labelText: 'Contenido CSV de Excel',
-                alignLabelWithHint: true,
+        width: 680,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'Columnas: nombre_tutor, whatsapp_tutor, whatsapp_alterno, nombre_alumno, apellidos_alumno, fecha_nacimiento, rama.',
+                style: TipografiaDoyang.metadato(),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      key: const Key('input-google-sheets-url'),
+                      controller: _sheetsUrlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Enlace de Google Sheets (público)',
+                        hintText: 'https://docs.google.com/spreadsheets/d/...',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    key: const Key('btn-cargar-google-sheets'),
+                    onPressed: _descargandoSheets ? null : _cargarDesdeGoogleSheets,
+                    icon: const Icon(Icons.cloud_download_outlined, size: 18),
+                    label: Text(_descargandoSheets ? 'Cargando...' : 'Google Sheets'),
+                  ),
+                ],
+              ),
+              if (_errorSheets != null) ...<Widget>[
+                const SizedBox(height: 6),
+                Text(
+                  _errorSheets!,
+                  style: TipografiaDoyang.metadato(color: ColoresDoyang.selloHong),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('input-importar-excel-csv'),
+                controller: _csvCtrl,
+                minLines: 4,
+                maxLines: 8,
+                decoration: const InputDecoration(
+                  labelText: 'Contenido CSV de Excel (coma o punto y coma)',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  key: const Key('btn-previsualizar-excel'),
+                  onPressed: () => _cargarPrevia(_csvCtrl.text),
+                  icon: const Icon(Icons.preview_outlined, size: 18),
+                  label: const Text('Previsualizar filas'),
+                ),
+              ),
+              if (filas != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  'Vista previa: $validas lista(s) · $conError con error',
+                  style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                if (filas.isEmpty)
+                  Text('No se detectaron filas de alumnos.', style: TipografiaDoyang.metadato())
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 260),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: filas.length,
+                      itemBuilder: (ctx, i) {
+                        final f = filas[i];
+                        if (f.descartada) return const SizedBox.shrink();
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: f.esValida
+                                ? ColoresDoyang.fondoJadeSuave
+                                : ColoresDoyang.fondoHongSuave,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: f.esValida
+                                  ? ColoresDoyang.jadeAprobado
+                                  : ColoresDoyang.selloHong,
+                            ),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      'Fila ${f.numeroFila}: ${f.nombreAlumno} ${f.apellidosAlumno} · Tutor: ${f.nombreTutor} (${f.whatsappTutor})',
+                                      style: TipografiaDoyang.celda(peso: FontWeight.w600),
+                                    ),
+                                    Text(
+                                      f.esValida
+                                          ? 'Lista para importar'
+                                          : (f.errorValidacion ?? 'Error'),
+                                      style: TipografiaDoyang.metadato(
+                                        color: f.esValida
+                                            ? ColoresDoyang.jadeAprobado
+                                            : ColoresDoyang.selloHong,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Corregir fila',
+                                onPressed: () => _editarFila(f),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                              ),
+                              IconButton(
+                                tooltip: 'Descartar fila',
+                                onPressed: () {
+                                  setState(() {
+                                    f.descartada = true;
+                                    for (final x in filas) {
+                                      widget.ctrl.revalidarFilaPreviaCsv(x, filas);
+                                    }
+                                  });
+                                },
+                                icon: const Icon(Icons.delete_outline, size: 18),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ],
+          ),
         ),
       ),
       actions: <Widget>[
@@ -3503,12 +3864,541 @@ class _DialogoImportarExcelState extends State<_DialogoImportarExcel> {
         FilledButton(
           key: const Key('btn-confirmar-importar-excel'),
           onPressed: () {
-            widget.ctrl.importarAlumnosExcelCsv(_csvCtrl.text);
+            if (_filasPrevia == null) {
+              widget.ctrl.importarAlumnosExcelCsv(_csvCtrl.text);
+            } else {
+              widget.ctrl.guardarFilasPreviaCsv(_filasPrevia!);
+            }
             Navigator.of(context).pop();
           },
-          child: const Text('Importar alumnos'),
+          child: Text(
+            _filasPrevia == null
+                ? 'Importar alumnos'
+                : 'Guardar $validas alumno(s)',
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _MiAcademiaLogoCard extends StatefulWidget {
+  final AcademiaConfig academia;
+  final ControladorDoyang ctrl;
+
+  const _MiAcademiaLogoCard({
+    required this.academia,
+    required this.ctrl,
+  });
+
+  @override
+  State<_MiAcademiaLogoCard> createState() => _MiAcademiaLogoCardState();
+}
+
+class _MiAcademiaLogoCardState extends State<_MiAcademiaLogoCard> {
+  late final TextEditingController _nombreCtrl;
+  final TextEditingController _rutaImagenCtrl = TextEditingController();
+  String? _logoBase64;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nombreCtrl = TextEditingController(text: widget.academia.nombre);
+    _logoBase64 = widget.academia.logoBase64Opcional;
+  }
+
+  @override
+  void dispose() {
+    _nombreCtrl.dispose();
+    _rutaImagenCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargarDesdeRuta() async {
+    try {
+      final b64 = await leerArchivoBase64(_rutaImagenCtrl.text);
+      if (!mounted) return;
+      setState(() {
+        _logoBase64 = b64;
+        _error = null;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: ColoresDoyang.tintaCinturonNegro,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: LogoAcademia(
+                logoBase64Opcional: _logoBase64,
+                nombreAcademia: _nombreCtrl.text,
+                sobreOscuro: true,
+                alto: 50,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: TextField(
+                key: const Key('input-mi-academia-nombre'),
+                controller: _nombreCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre de la academia',
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: TextField(
+                key: const Key('input-mi-academia-ruta-logo'),
+                controller: _rutaImagenCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Ruta del archivo de logo (PNG/JPG)',
+                  hintText: r'C:\ruta\logo.png',
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              key: const Key('btn-cargar-logo-academia'),
+              onPressed: _cargarDesdeRuta,
+              icon: const Icon(Icons.image_outlined, size: 18),
+              label: const Text('Cargar imagen'),
+            ),
+            if ((_logoBase64 ?? '').isNotEmpty) ...<Widget>[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => setState(() => _logoBase64 = null),
+                child: const Text('Quitar logo'),
+              ),
+            ],
+          ],
+        ),
+        if (_error != null) ...<Widget>[
+          const SizedBox(height: 6),
+          Text(
+            _error!,
+            style: TipografiaDoyang.metadato(color: ColoresDoyang.selloHong),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            key: const Key('btn-guardar-mi-academia'),
+            onPressed: () {
+              widget.ctrl.actualizarLogoYNombreAcademia(
+                nombre: _nombreCtrl.text,
+                logoBase64Opcional: _logoBase64,
+                limpiarLogo: _logoBase64 == null,
+              );
+            },
+            icon: const Icon(Icons.save_outlined, size: 18),
+            label: const Text('Guardar Mi academia'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SeccionGruposYHorarios extends StatefulWidget {
+  final EstadoAppDoyang estado;
+  final ControladorDoyang ctrl;
+
+  const _SeccionGruposYHorarios({required this.estado, required this.ctrl});
+
+  @override
+  State<_SeccionGruposYHorarios> createState() =>
+      _SeccionGruposYHorariosState();
+}
+
+class _SeccionGruposYHorariosState extends State<_SeccionGruposYHorarios> {
+  final _nombreCtrl = TextEditingController();
+  final _diasCtrl = TextEditingController(text: 'L-M-V');
+  final _inicioCtrl = TextEditingController(text: '17:00');
+  final _finCtrl = TextEditingController(text: '18:00');
+  final _instructorCtrl = TextEditingController(text: 'inst-1');
+  SexoRama? _rama;
+
+  @override
+  void dispose() {
+    _nombreCtrl.dispose();
+    _diasCtrl.dispose();
+    _inicioCtrl.dispose();
+    _finCtrl.dispose();
+    _instructorCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grupos = widget.estado.motor.gruposAcademia;
+    final alumnos = widget.estado.motor.alumnosActivos;
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _TarjetaSeccion(
+            titulo: 'Crear grupo y horario',
+            subtitulo: 'Define rama, días, hora de inicio/fin e instructor.',
+            hijo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 220,
+                      child: TextField(
+                        key: const Key('input-grupo-nombre'),
+                        controller: _nombreCtrl,
+                        decoration: const InputDecoration(labelText: 'Nombre del grupo'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 140,
+                      child: DropdownButtonFormField<SexoRama?>(
+                        initialValue: _rama,
+                        decoration: const InputDecoration(labelText: 'Rama'),
+                        items: const <DropdownMenuItem<SexoRama?>>[
+                          DropdownMenuItem(value: null, child: Text('Mixto')),
+                          DropdownMenuItem(value: SexoRama.femenil, child: Text('Femenil')),
+                          DropdownMenuItem(value: SexoRama.varonil, child: Text('Varonil')),
+                        ],
+                        onChanged: (v) => setState(() => _rama = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        controller: _diasCtrl,
+                        decoration: const InputDecoration(labelText: 'Días (ej. L-M-V)'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: _inicioCtrl,
+                        decoration: const InputDecoration(labelText: 'Inicio'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: TextField(
+                        controller: _finCtrl,
+                        decoration: const InputDecoration(labelText: 'Fin'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 200,
+                      child: TextField(
+                        controller: _instructorCtrl,
+                        decoration: const InputDecoration(labelText: 'ID / nombre instructor'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    key: const Key('btn-guardar-grupo'),
+                    onPressed: () {
+                      final ok = widget.ctrl.guardarGrupoAcademia(
+                        nombre: _nombreCtrl.text,
+                        ramaOpcional: _rama,
+                        diasTexto: _diasCtrl.text,
+                        horaInicio: _inicioCtrl.text,
+                        horaFin: _finCtrl.text,
+                        instructorId: _instructorCtrl.text.trim().isEmpty
+                            ? 'inst-1'
+                            : _instructorCtrl.text.trim(),
+                      );
+                      if (ok) _nombreCtrl.clear();
+                    },
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Guardar grupo'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _TarjetaSeccion(
+            titulo: 'Grupos activos (${grupos.length})',
+            hijo: grupos.isEmpty
+                ? Text('Aún no hay grupos creados.', style: TipografiaDoyang.metadato())
+                : Column(
+                    children: <Widget>[
+                      for (final g in grupos)
+                        ListTile(
+                          title: Text(
+                            '${g.nombre} (${g.ramaOpcional == null ? 'Mixto' : (g.ramaOpcional == SexoRama.femenil ? 'Femenil' : 'Varonil')})',
+                          ),
+                          subtitle: Text(
+                            '${g.diasTexto} · ${g.horaInicio} - ${g.horaFin} · Instr. ${g.instructorId}',
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 14),
+          _TarjetaSeccion(
+            titulo: 'Asignar grupos a alumnos (${alumnos.length})',
+            hijo: Column(
+              children: <Widget>[
+                for (final al in alumnos)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            al.nombreCompleto,
+                            style: TipografiaDoyang.celda(peso: FontWeight.w600),
+                          ),
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          children: <Widget>[
+                            for (final g in grupos)
+                              FilterChip(
+                                label: Text(g.nombre),
+                                selected: g.alumnosIds.contains(al.id),
+                                onSelected: (sel) {
+                                  widget.ctrl.actualizarAlumnoEnGrupo(
+                                    grupoId: g.id,
+                                    alumnoId: al.id,
+                                    incluir: sel,
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SeccionNominaYPuestos extends StatefulWidget {
+  final EstadoAppDoyang estado;
+  final ControladorDoyang ctrl;
+
+  const _SeccionNominaYPuestos({required this.estado, required this.ctrl});
+
+  @override
+  State<_SeccionNominaYPuestos> createState() => _SeccionNominaYPuestosState();
+}
+
+class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
+  final _puestoCtrl = TextEditingController();
+  final _personaNombreCtrl = TextEditingController();
+  final _sueldoCtrl = TextEditingController();
+  String? _puestoId;
+  PeriodoSueldo _periodo = PeriodoSueldo.semanal;
+
+  @override
+  void dispose() {
+    _puestoCtrl.dispose();
+    _personaNombreCtrl.dispose();
+    _sueldoCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motor = widget.estado.motor;
+    final puestos = motor.puestosPersonal;
+    final personal = motor.personalAcademia;
+    final puestoSeleccionado = _puestoId ?? (puestos.isNotEmpty ? puestos.first.id : null);
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _TarjetaSeccion(
+            titulo: 'Puestos configurables (${puestos.length})',
+            subtitulo: 'Crea, renombra o desactiva puestos (Instructor, Recepción, Limpieza, etc.).',
+            hijo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        key: const Key('input-nomina-puesto'),
+                        controller: _puestoCtrl,
+                        decoration: const InputDecoration(labelText: 'Nuevo puesto'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const Key('btn-crear-puesto'),
+                      onPressed: () {
+                        if (_puestoCtrl.text.trim().isEmpty) return;
+                        if (widget.ctrl.guardarPuestoPersonal(nombre: _puestoCtrl.text)) {
+                          _puestoCtrl.clear();
+                        }
+                      },
+                      child: const Text('Agregar puesto'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final p in puestos)
+                      InputChip(
+                        label: Text(p.activo ? p.nombre : '${p.nombre} (Inactivo)'),
+                        selected: p.activo,
+                        onPressed: () => widget.ctrl.guardarPuestoPersonal(
+                          id: p.id,
+                          nombre: p.nombre,
+                          activo: !p.activo,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _TarjetaSeccion(
+            titulo: 'Personal y sueldos (${personal.length})',
+            subtitulo: 'Solo visible para el dueño. Registra pagos e historial por integrante.',
+            hijo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 220,
+                      child: TextField(
+                        key: const Key('input-personal-nombre'),
+                        controller: _personaNombreCtrl,
+                        decoration: const InputDecoration(labelText: 'Nombre completo'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: puestoSeleccionado,
+                        decoration: const InputDecoration(labelText: 'Puesto'),
+                        items: <DropdownMenuItem<String>>[
+                          for (final p in puestos.where((x) => x.activo))
+                            DropdownMenuItem(value: p.id, child: Text(p.nombre)),
+                        ],
+                        onChanged: (v) => setState(() => _puestoId = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        key: const Key('input-personal-sueldo'),
+                        controller: _sueldoCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Sueldo (MXN)'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 160,
+                      child: DropdownButtonFormField<PeriodoSueldo>(
+                        initialValue: _periodo,
+                        decoration: const InputDecoration(labelText: 'Periodo'),
+                        items: <DropdownMenuItem<PeriodoSueldo>>[
+                          for (final per in PeriodoSueldo.values)
+                            DropdownMenuItem(value: per, child: Text(per.etiqueta)),
+                        ],
+                        onChanged: (v) => setState(() => _periodo = v ?? PeriodoSueldo.semanal),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    key: const Key('btn-agregar-personal'),
+                    onPressed: puestoSeleccionado == null
+                        ? null
+                        : () {
+                            final centavos = parsearMontoMxnACentavosSeguro(_sueldoCtrl.text);
+                            if (centavos == null || centavos <= 0) return;
+                            final ok = widget.ctrl.guardarPersonalAcademia(
+                              nombre: _personaNombreCtrl.text,
+                              puestoId: puestoSeleccionado,
+                              montoSueldoCentavos: centavos,
+                              periodoSueldo: _periodo,
+                            );
+                            if (ok) {
+                              _personaNombreCtrl.clear();
+                              _sueldoCtrl.clear();
+                            }
+                          },
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: const Text('Guardar en nómina'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final persona in personal)
+                  Builder(
+                    builder: (ctx) {
+                      final puesto = puestos.where((p) => p.id == persona.puestoId).firstOrNull;
+                      final pagos = motor.pagosDePersonal(persona.id);
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          title: Text('${persona.nombre} · ${puesto?.nombre ?? 'Puesto'}'),
+                          subtitle: Text(
+                            '${formatearMxn(persona.montoSueldoCentavos)} (${persona.periodoSueldo.etiqueta}) · ${pagos.length} pago(s) registrados',
+                          ),
+                          trailing: OutlinedButton.icon(
+                            key: Key('btn-pagar-sueldo-${persona.id}'),
+                            onPressed: () => widget.ctrl.registrarPagoSueldo(
+                              personalId: persona.id,
+                            ),
+                            icon: const Icon(Icons.payments_outlined, size: 17),
+                            label: const Text('Registrar pago'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -38,7 +38,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Cambiar a Portal del Padre (Android 360x640 @ 130%)
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
@@ -236,7 +238,9 @@ void main() {
         );
 
         // 2. Vista Padre -> Grados/Torneos: doble toque en inscribir al mismo torneo
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('nav-padre-grados')));
         await tester.pumpAndSettle();
@@ -398,7 +402,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // 2. Cambiar al Portal del Padre y alternar en ráfaga entre Mateo y Sofía y las 4 pestañas
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
 
         for (var ciclo = 0; ciclo < 4; ciclo++) {
@@ -599,7 +605,7 @@ void main() {
 
         // BUG-019: Selector móvil/global >= 48 dp de altura
         expect(
-          tester.getSize(find.byKey(const Key('selector-vista-padre'))).height,
+          tester.getSize(find.byKey(const Key('selector-vista-instructor'))).height,
           greaterThanOrEqualTo(48.0),
         );
 
@@ -650,7 +656,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
 
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ctrl.cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },

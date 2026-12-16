@@ -8,10 +8,16 @@ external JSObject? _jsWindowOpen(JSString url, JSString target);
 Future<String> guardarComprobanteHtmlImpl({
   required TicketPago ticket,
   required AcademiaConfig academia,
+  String? nombreTutor,
+  String? nombreAlumno,
+  String? nombreCajero,
 }) async {
   final html = generarComprobanteHtmlImprimible(
     ticket: ticket,
     academia: academia,
+    nombreTutor: nombreTutor,
+    nombreAlumno: nombreAlumno,
+    nombreCajero: nombreCajero,
   );
   try {
     final dataUri =

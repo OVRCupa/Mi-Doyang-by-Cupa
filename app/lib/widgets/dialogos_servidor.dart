@@ -38,6 +38,7 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
   final _enlaceQr = TextEditingController();
   bool _probando = false;
   bool _mostrarDireccion = false;
+  bool _mostrarPassword = false;
   bool _modoQr = false;
   MobileScannerController? _camara;
   String? _error;
@@ -77,6 +78,9 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
         );
       }
     });
+    if (activo && _soportaCamara) {
+      _camara?.start();
+    }
   }
 
   Future<void> _conectar() async {
@@ -195,10 +199,24 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
               TextField(
                 key: const Key('conexion-password'),
                 controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
+                obscureText: !_mostrarPassword,
+                decoration: InputDecoration(
                   labelText: 'Contraseña',
                   helperText: 'No se guarda: se pide cada vez que abres la app.',
+                  suffixIcon: IconButton(
+                    key: const Key('conexion-password-toggle'),
+                    tooltip: _mostrarPassword
+                        ? 'Ocultar contraseña'
+                        : 'Mostrar contraseña',
+                    icon: Icon(
+                      _mostrarPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed: () {
+                      setState(() => _mostrarPassword = !_mostrarPassword);
+                    },
+                  ),
                 ),
                 onSubmitted: (_) => _conectar(),
               ),
@@ -212,6 +230,30 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
                     ),
                     child: MobileScanner(
                       controller: _camara!,
+                      errorBuilder: (context, error) {
+                        return Container(
+                          color: ColoresDoyang.superficieAlterna,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                'Se necesita permiso de cámara para escanear el QR.',
+                                textAlign: TextAlign.center,
+                                style: TipografiaDoyang.celda(
+                                  color: ColoresDoyang.selloHong,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              FilledButton.icon(
+                                onPressed: () => _camara?.start(),
+                                icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                                label: const Text('Permitir cámara'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                       onDetect: (captura) {
                         for (final b in captura.barcodes) {
                           final v = b.rawValue;

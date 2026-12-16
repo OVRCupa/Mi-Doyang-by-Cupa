@@ -76,10 +76,11 @@ class TicketTermicoWidget extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 6,
                   children: <Widget>[
-                    const LogoMiDoyang(
-                      compacto: true,
+                    LogoAcademia(
+                      logoBase64Opcional: academia.logoBase64Opcional,
+                      nombreAcademia: academia.nombre,
                       sobreOscuro: false,
-                      altoPersonalizado: 25,
+                      alto: 28,
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(

@@ -44,6 +44,7 @@ class AcademiaConfig {
   final int instructoresActivosCount;
   final int sueldoSemanalPlantillaCentavos;
   final String leyendaTicket;
+  final String? logoBase64Opcional;
 
   AcademiaConfig({
     required this.id,
@@ -64,6 +65,7 @@ class AcademiaConfig {
     this.sueldoSemanalPlantillaCentavos = 0,
     this.leyendaTicket =
         'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
+    this.logoBase64Opcional,
   }) {
     if (nombre.trim().isEmpty) {
       throw ArgumentError('El nombre de la academia no puede estar vacío.');
@@ -121,6 +123,8 @@ class AcademiaConfig {
     int? instructoresActivosCount,
     int? sueldoSemanalPlantillaCentavos,
     String? leyendaTicket,
+    String? logoBase64Opcional,
+    bool limpiarLogo = false,
   }) {
     return AcademiaConfig(
       id: id ?? this.id,
@@ -145,6 +149,8 @@ class AcademiaConfig {
       sueldoSemanalPlantillaCentavos:
           sueldoSemanalPlantillaCentavos ?? this.sueldoSemanalPlantillaCentavos,
       leyendaTicket: leyendaTicket ?? this.leyendaTicket,
+      logoBase64Opcional:
+          limpiarLogo ? null : (logoBase64Opcional ?? this.logoBase64Opcional),
     );
   }
 
@@ -166,6 +172,7 @@ class AcademiaConfig {
         'instructoresActivosCount': instructoresActivosCount,
         'sueldoSemanalPlantillaCentavos': sueldoSemanalPlantillaCentavos,
         'leyendaTicket': leyendaTicket,
+        'logoBase64Opcional': logoBase64Opcional,
       };
 
   factory AcademiaConfig.fromJson(Map<String, dynamic> json) {
@@ -192,6 +199,7 @@ class AcademiaConfig {
                   .round(),
       leyendaTicket: (json['leyendaTicket'] as String?) ??
           'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
+      logoBase64Opcional: json['logoBase64Opcional'] as String?,
     );
   }
 }

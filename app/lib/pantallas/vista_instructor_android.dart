@@ -422,6 +422,17 @@ class _VistaInstructorAndroidState
                 ),
                 alComentar: (insc, seccion) =>
                     _pedirComentario(estado, ctrl, insc, seccion),
+                alGuardarComentario: (insc, seccion, comentario) =>
+                    ctrl.comentarExamen(
+                      inscripcionExamenId: insc.id,
+                      observaciones: comentario,
+                      seccion: seccion,
+                    ),
+                alReordenar: (idsEnOrden) => ctrl.asignarBloqueExamen(
+                  convocatoriaId: convocatoria.id,
+                  bloque: bloqueElegido,
+                  inscripcionIdsEnOrden: idsEnOrden,
+                ),
               ),
             ),
             const SizedBox(height: 10),

@@ -208,7 +208,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Cambiar a Vista 2: Portal del Padre (Android)
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
 
       expect(find.textContaining('GRADO ACTUAL · MATEO'), findsOneWidget);
@@ -249,7 +251,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Padre en Android solicita un Peto para Mateo
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('nav-padre-tienda')));
@@ -272,7 +276,9 @@ void main() {
       expect(find.textContaining('CAJA1-2026-00002'), findsWidgets);
 
       // 3. El Padre en Android ve el nuevo ticket en su bandeja y el equipo como Pagado · Listo para recoger
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
       expect(find.textContaining('Pagado · Listo para recoger'), findsWidgets);
 
@@ -394,7 +400,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // 4. Cambiar al Portal del Padre y verificar que Mateo ya tiene 5.º Kup (Cinta Verde Punta Azul)
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-padre-inicio')));
       await tester.pumpAndSettle();
@@ -408,7 +416,7 @@ void main() {
   );
 
   testWidgets(
-    'Android: Tatami abre Modo Sinodal directo y Portal Padres permite registrar nuevo ingreso desde pestaña Inscripción (360x800 @ 130%)',
+    'Android: Tatami abre Modo Sinodal directo y Portal Padres ya no aparece en menú principal (360x800 @ 130%)',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -416,51 +424,11 @@ void main() {
       await tester.pumpWidget(_crearAppPrueba(escalaTexto: 1.3));
       await tester.pumpAndSettle();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(MiDoyangApp)),
-      );
-      final alumnosIniciales =
-          container.read(controladorDoyangProvider).motor.alumnosActivos.length;
+      // El portal de padres ya no se muestra en la app principal ni de PC.
+      expect(find.byKey(const Key('selector-vista-padre')), findsNothing);
+      expect(find.byKey(const Key('inicio-entrar-padres')), findsNothing);
 
-      // 1. En Portal Padres, abrir 5.ª pestaña Inscripción y registrar un nuevo ingreso
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('nav-padre-inscripcion')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-nombre')),
-        'Renata',
-      );
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-apellidos')),
-        'Hernández López',
-      );
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-nacimiento')),
-        '20/05/2019',
-      );
-
-      final btnRegistrar =
-          find.byKey(const Key('btn-registrar-nuevo-ingreso-padre'));
-      await tester.fling(
-        find.byKey(const Key('scroll-contenido-padre')),
-        const Offset(0, -600),
-        2000,
-      );
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('fin-inscripcion-padre')));
-      await tester.pumpAndSettle();
-      await tester.tap(btnRegistrar);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        container.read(controladorDoyangProvider).motor.alumnosActivos.length,
-        equals(alumnosIniciales + 1),
-      );
-
-      // 2. En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
+      // En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
       await tester.tap(find.byKey(const Key('selector-vista-instructor')));
       await tester.pumpAndSettle();
       final btnSinodal = find.byKey(const Key('btn-abrir-sinodal-tatami'));

@@ -113,6 +113,7 @@ class TutorFamilia {
   final String academiaId;
   final String nombreCompleto;
   final String telefonoWhatsapp;
+  final String? telefonoAlternoOpcional;
   final String correo;
   final String parentesco;
   final ConsentimientoTutor consentimiento;
@@ -123,6 +124,7 @@ class TutorFamilia {
     required this.academiaId,
     required this.nombreCompleto,
     required this.telefonoWhatsapp,
+    this.telefonoAlternoOpcional,
     required this.correo,
     required this.parentesco,
     required this.consentimiento,
@@ -138,6 +140,7 @@ class TutorFamilia {
     String? academiaId,
     String? nombreCompleto,
     String? telefonoWhatsapp,
+    String? telefonoAlternoOpcional,
     String? correo,
     String? parentesco,
     ConsentimientoTutor? consentimiento,
@@ -148,6 +151,8 @@ class TutorFamilia {
       academiaId: academiaId ?? this.academiaId,
       nombreCompleto: nombreCompleto ?? this.nombreCompleto,
       telefonoWhatsapp: telefonoWhatsapp ?? this.telefonoWhatsapp,
+      telefonoAlternoOpcional:
+          telefonoAlternoOpcional ?? this.telefonoAlternoOpcional,
       correo: correo ?? this.correo,
       parentesco: parentesco ?? this.parentesco,
       consentimiento: consentimiento ?? this.consentimiento,
@@ -160,6 +165,7 @@ class TutorFamilia {
         'academiaId': academiaId,
         'nombreCompleto': nombreCompleto,
         'telefonoWhatsapp': telefonoWhatsapp,
+        'telefonoAlternoOpcional': telefonoAlternoOpcional,
         'correo': correo,
         'parentesco': parentesco,
         'consentimiento': consentimiento.toJson(),
@@ -172,6 +178,7 @@ class TutorFamilia {
       academiaId: json['academiaId'] as String,
       nombreCompleto: json['nombreCompleto'] as String,
       telefonoWhatsapp: json['telefonoWhatsapp'] as String,
+      telefonoAlternoOpcional: json['telefonoAlternoOpcional'] as String?,
       correo: json['correo'] as String,
       parentesco: json['parentesco'] as String,
       consentimiento: ConsentimientoTutor.fromJson(
