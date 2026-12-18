@@ -1585,25 +1585,123 @@ void main() {
       'Importador Excel CSV · genera plantilla UTF-8 BOM, agrupa hermanos, soporta punto y coma y reporta errores por fila sin abortar válidas',
       () {
         final motor = MotorDoyang.demo();
-        final plantilla = generarPlantillaExcelCsvAlumnos();
-        expect(plantilla.startsWith('\uFEFF'), isTrue);
+        final plantillaVacia = generarPlantillaExcelCsvAlumnos();
+        expect(plantillaVacia.startsWith('\uFEFF'), isTrue);
+        expect(
+          plantillaVacia,
+          contains(
+            'nombre_tutor,whatsapp_tutor,whatsapp_alterno,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama',
+          ),
+        );
 
-        final resPlantilla = importarAlumnosDesdeCsv(motor, plantilla);
-        expect(resPlantilla.alumnosRegistrados, equals(2));
+        final plantillaConEjemplo =
+            generarPlantillaExcelCsvAlumnos(conEjemplo: true);
+        final resPlantilla =
+            importarAlumnosDesdeCsv(motor, plantillaConEjemplo);
+        expect(resPlantilla.alumnosRegistrados, equals(1));
         expect(resPlantilla.familiasCreadas, equals(1));
         expect(resPlantilla.tuvoErrores, isFalse);
 
-        // Formato Excel en español con ';' y una fila inválida (menor sin patria_potestad=SI)
-        const csvPuntoYComa =
-            'nombre_alumno;apellidos_alumno;fecha_nacimiento;rama;grado;grupo_horario;nombre_tutor;telefono_whatsapp;correo_tutor;parentesco;patria_potestad;aviso_privacidad;tipo_sangre;alergias;consentimiento_salud\n'
-            'Camila;Ríos Luna;2017-05-12;femenil;9.º Kup;Infantil;Pedro Ríos;5599887766;pedro@ejemplo.com;Padre;NO;SI;;;NO\n'
-            'Mateo;Ríos Luna;2015-09-20;varonil;8.º Kup;Cadetes;Pedro Ríos;5599887766;pedro@ejemplo.com;Padre;SI;SI;A+;;SI\n';
+        // Vista previa detecta teléfono != 10 dígitos, duplicado y deja corregir antes de guardar
+        const csvConErrores =
+            'nombre_tutor;whatsapp_tutor;whatsapp_alterno;nombre_alumno;apellidos_alumno;fecha_nacimiento;rama\n'
+            'Pedro Ríos;559988;5511223344;Camila;Ríos Luna;12/05/2017;femenil\n'
+            'María Gómez Ruiz;5512345678;;Valentina;Pérez Gómez;15/08/2016;femenil\n';
 
-        final resMixto = importarAlumnosDesdeCsv(motor, csvPuntoYComa);
-        expect(resMixto.alumnosRegistrados, equals(1));
-        expect(resMixto.familiasCreadas, equals(1));
-        expect(resMixto.errores.length, equals(1));
-        expect(resMixto.errores.first.numeroFila, equals(2));
+        final previa = previsualizarImportacionCsv(motor, csvConErrores);
+        expect(previa.length, equals(2));
+        expect(previa[0].errorValidacion, contains('10 dígitos'));
+        expect(previa[1].errorValidacion, contains('duplicado'));
+
+        // Corregimos el teléfono de la fila 1 y descartamos la duplicada
+        previa[0].whatsappTutor = '5599887766';
+        previa[1].descartada = true;
+        final resFinal = guardarFilasPreviaImportacion(motor, previa);
+        expect(resFinal.alumnosRegistrados, equals(1));
+        expect(resFinal.tuvoErrores, isFalse);
+      },
+    );
+
+    test(
+      'Nómina por instructor, puestos configurables y grupos filtrados por instructor con RBAC estricto',
+      () {
+        final motor = MotorDoyang.demo();
+
+        // 1. Puestos configurables: crear, renombrar y desactivar solo por dueño
+        final puestoCoach = motor.guardarPuestoPersonal(
+          nombre: 'Coach Combate',
+          rolActor: RolUsuario.dueno,
+        );
+        motor.guardarPuestoPersonal(
+          id: puestoCoach.id,
+          nombre: 'Entrenador Kyorugi',
+          activo: true,
+          rolActor: RolUsuario.dueno,
+        );
+        expect(
+          motor.puestosPersonal.any((p) => p.nombre == 'Entrenador Kyorugi'),
+          isTrue,
+        );
+
+        // 2. Sueldo por instructor + historial de pagos, bloqueado a no-dueños
+        final itzel = motor.guardarPersonalAcademia(
+          nombre: 'Itzel Woo',
+          puestoId: puestoCoach.id,
+          montoSueldoCentavos: 250000,
+          periodoSueldo: PeriodoSueldo.quincenal,
+          rolActor: RolUsuario.dueno,
+        );
+        motor.registrarPagoSueldo(
+          personalId: itzel.id,
+          notas: '1ra quincena diciembre',
+          rolActor: RolUsuario.dueno,
+        );
+        expect(motor.pagosDePersonal(itzel.id).length, equals(1));
+
+        expect(
+          () => motor.personalVisiblePara(RolUsuario.instructor),
+          throwsStateError,
+        );
+        expect(
+          () => motor.pagosDePersonal(itzel.id, rolActor: RolUsuario.tutor),
+          throwsStateError,
+        );
+        expect(
+          () => motor.personalVisiblePara(RolUsuario.recepcion),
+          throwsStateError,
+        );
+
+        // 3. Grupos y horarios: cada instructor ve solo los suyos; dueño ve todos
+        final g1 = motor.guardarGrupoAcademia(
+          nombre: 'Infantil A',
+          ramaOpcional: SexoRama.varonil,
+          diasTexto: 'Lun, Mié, Vie',
+          horaInicio: '17:00',
+          horaFin: '18:00',
+          instructorId: itzel.id,
+        );
+        motor.guardarGrupoAcademia(
+          nombre: 'Juvenil B',
+          diasTexto: 'Mar, Jue',
+          horaInicio: '18:00',
+          horaFin: '19:30',
+          instructorId: 'inst-carlos',
+        );
+        motor.actualizarAlumnoEnGrupo(
+          grupoId: g1.id,
+          alumnoId: 'alumno-mateo',
+          asignar: true,
+        );
+        expect(
+          motor.gruposVisiblesPara(rolActor: RolUsuario.dueno).length,
+          equals(2),
+        );
+        final gruposItzel = motor.gruposVisiblesPara(
+          rolActor: RolUsuario.instructor,
+          instructorId: itzel.id,
+        );
+        expect(gruposItzel.length, equals(1));
+        expect(gruposItzel.first.alumnosIds, contains('alumno-mateo'));
       },
     );
   });

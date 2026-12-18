@@ -302,7 +302,10 @@ class TicketPago {
   final String? referenciaPagoOpcional;
   final List<LineaTicket> lineas;
   final int totalPagadoCentavos;
+  final int? recibidoCentavosOpcional;
+  final int? cambioCentavosOpcional;
   final String cajeroUsuarioId;
+  final String? cobradoPorNombreOpcional;
   final bool cancelado;
   final String? motivoCancelacionOpcional;
   final String? folioReversoOpcional;
@@ -319,7 +322,10 @@ class TicketPago {
     this.referenciaPagoOpcional,
     required List<LineaTicket> lineas,
     required this.totalPagadoCentavos,
+    this.recibidoCentavosOpcional,
+    this.cambioCentavosOpcional,
     required this.cajeroUsuarioId,
+    this.cobradoPorNombreOpcional,
     this.cancelado = false,
     this.motivoCancelacionOpcional,
     this.folioReversoOpcional,
@@ -479,6 +485,22 @@ class TicketPago {
       formatearMxn(totalPagadoCentavos),
     );
     agregarEnvuelto('Metodo: ${_etiquetaMetodoPago(metodoPago)}');
+    if (recibidoCentavosOpcional != null) {
+      agregarParAlineado(
+        'Recibido',
+        formatearMxn(recibidoCentavosOpcional!),
+      );
+      if (cambioCentavosOpcional != null) {
+        agregarParAlineado(
+          'Cambio',
+          formatearMxn(cambioCentavosOpcional!),
+        );
+      }
+    }
+    if (cobradoPorNombreOpcional != null &&
+        cobradoPorNombreOpcional!.trim().isNotEmpty) {
+      agregarEnvuelto('Cobro: ${cobradoPorNombreOpcional!.trim()}');
+    }
     if (referenciaPagoOpcional != null &&
         referenciaPagoOpcional!.trim().isNotEmpty) {
       agregarEnvuelto('Ref: ${referenciaPagoOpcional!.trim()}');
@@ -511,7 +533,10 @@ class TicketPago {
         'referenciaPagoOpcional': referenciaPagoOpcional,
         'lineas': lineas.map((l) => l.toJson()).toList(),
         'totalPagadoCentavos': totalPagadoCentavos,
+        'recibidoCentavosOpcional': recibidoCentavosOpcional,
+        'cambioCentavosOpcional': cambioCentavosOpcional,
         'cajeroUsuarioId': cajeroUsuarioId,
+        'cobradoPorNombreOpcional': cobradoPorNombreOpcional,
         'cancelado': cancelado,
         'motivoCancelacionOpcional': motivoCancelacionOpcional,
         'folioReversoOpcional': folioReversoOpcional,
@@ -535,7 +560,10 @@ class TicketPago {
           )
           .toList(),
       totalPagadoCentavos: json['totalPagadoCentavos'] as int,
+      recibidoCentavosOpcional: json['recibidoCentavosOpcional'] as int?,
+      cambioCentavosOpcional: json['cambioCentavosOpcional'] as int?,
       cajeroUsuarioId: json['cajeroUsuarioId'] as String,
+      cobradoPorNombreOpcional: json['cobradoPorNombreOpcional'] as String?,
       cancelado: (json['cancelado'] as bool?) ?? false,
       motivoCancelacionOpcional: json['motivoCancelacionOpcional'] as String?,
       folioReversoOpcional: json['folioReversoOpcional'] as String?,

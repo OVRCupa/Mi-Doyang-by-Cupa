@@ -1,7 +1,7 @@
 name: mi_doyang_app
 description: "Mi Doyang by Cupa · Gestión de Academias de Taekwondo (Windows + Android)"
 publish_to: 'none'
-version: 1.2.0+3
+version: 1.8.0+11
 
 environment:
   sdk: ^3.14.0
@@ -16,7 +16,13 @@ dependencies:
   # Cámara para que la tablet del sinodal escanee su QR (Android).
   mobile_scanner: ^7.5.1
   # Arma el QR en la computadora (Dart puro, sin dependencias de Material).
-  qr: ^4.0.1
+  qr: ^3.0.3
+  # Generación de ticket angosto PDF real, selector de foto/archivo y envío WhatsApp.
+  pdf: ^3.11.1
+  image_picker: ^1.1.2
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+  archive: ^4.0.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0
@@ -34,3 +40,9 @@ flutter:
     - family: Oswald
       fonts:
         - asset: assets/fuentes/Oswald-Variable.ttf
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fuentes/PlusJakartaSans-Variable.ttf
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fuentes/JetBrainsMono-Variable.ttf

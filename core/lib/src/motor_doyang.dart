@@ -3,14 +3,61 @@ import 'dart:math' as math;
 
 import 'academia.dart';
 import 'caja_tickets.dart';
+import 'calendario.dart';
 import 'dia_examen.dart';
 import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
 import 'gastos.dart';
+import 'grupos.dart';
+import 'nomina.dart';
 import 'reloj.dart';
 import 'sincronizacion.dart';
 import 'torneos.dart';
+
+/// Resumen de asistencia en porcentaje de un alumno desde su último examen.
+class ResumenAsistenciaAlumno {
+  final String alumnoId;
+  final int presentes;
+  final int faltas;
+  final int justificadas;
+  final String fechaInicioConteoIso;
+
+  const ResumenAsistenciaAlumno({
+    required this.alumnoId,
+    required this.presentes,
+    required this.faltas,
+    required this.justificadas,
+    required this.fechaInicioConteoIso,
+  });
+
+  int get totalComputables => presentes + faltas;
+
+  /// Porcentaje = P / (P + F). La J no cuenta ni a favor ni en contra.
+  int get porcentaje {
+    if (totalComputables == 0) return 0;
+    return ((presentes * 100) / totalComputables).round();
+  }
+}
+
+/// Bloque de clase programado para un día específico; agrupa grupos que
+/// entrenan a la misma hora ("Clase junta").
+class ClaseProgramadaDia {
+  final String fechaDiaIso;
+  final String horaInicio;
+  final String horaFin;
+  final List<GrupoAcademia> grupos;
+
+  const ClaseProgramadaDia({
+    required this.fechaDiaIso,
+    required this.horaInicio,
+    required this.horaFin,
+    required this.grupos,
+  });
+
+  bool get esClaseJunta => grupos.length > 1;
+  String get horarioLegible => formatearRangoHorario(horaInicio, horaFin);
+}
 
 /// Evento de mutación en la cola local (`outbox`) para sincronización
 /// offline-first idempotente con Supabase (D-05).
@@ -162,6 +209,11 @@ class MotorDoyang {
   final List<InscripcionTorneo> inscripcionesTorneo;
   final List<EventoOutbox> colaOutbox;
   final List<EntradaBitacoraAuditoria> bitacoraAuditoria;
+  final List<PuestoPersonal> puestosPersonal;
+  final List<PersonalAcademia> personalAcademia;
+  final List<PagoSueldo> pagosSueldo;
+  final List<GrupoAcademia> gruposAcademia;
+  final List<EventoCalendario> eventosCalendario;
 
   int _secuenciaInterna;
 
@@ -223,6 +275,11 @@ class MotorDoyang {
     List<InscripcionTorneo>? inscripcionesTorneo,
     List<EventoOutbox>? colaOutbox,
     List<EntradaBitacoraAuditoria>? bitacoraAuditoria,
+    List<PuestoPersonal>? puestosPersonal,
+    List<PersonalAcademia>? personalAcademia,
+    List<PagoSueldo>? pagosSueldo,
+    List<GrupoAcademia>? gruposAcademia,
+    List<EventoCalendario>? eventosCalendario,
     int secuenciaInterna = 100,
     this.ultimaSecuenciaCambiosRemotos = 0,
     this.ultimoCambioRemotoIdOpcional,
@@ -252,6 +309,38 @@ class MotorDoyang {
         ),
         inscripcionesExamen = List<InscripcionExamen>.from(
           inscripcionesExamen ?? const <InscripcionExamen>[],
+        ),
+        puestosPersonal = List<PuestoPersonal>.from(
+          puestosPersonal ??
+              <PuestoPersonal>[
+                PuestoPersonal(
+                  id: 'puesto-instructor',
+                  academiaId: academia.id,
+                  nombre: 'Instructor',
+                ),
+                PuestoPersonal(
+                  id: 'puesto-asistente',
+                  academiaId: academia.id,
+                  nombre: 'Asistente',
+                ),
+                PuestoPersonal(
+                  id: 'puesto-recepcion',
+                  academiaId: academia.id,
+                  nombre: 'Recepción',
+                ),
+              ],
+        ),
+        personalAcademia = List<PersonalAcademia>.from(
+          personalAcademia ?? const <PersonalAcademia>[],
+        ),
+        pagosSueldo = List<PagoSueldo>.from(
+          pagosSueldo ?? const <PagoSueldo>[],
+        ),
+        gruposAcademia = List<GrupoAcademia>.from(
+          gruposAcademia ?? const <GrupoAcademia>[],
+        ),
+        eventosCalendario = List<EventoCalendario>.from(
+          eventosCalendario ?? const <EventoCalendario>[],
         ),
         historialGrados = List<RegistroHistorialGrado>.from(
           historialGrados ?? const <RegistroHistorialGrado>[],
@@ -597,6 +686,65 @@ class MotorDoyang {
     return alumno;
   }
 
+  /// Completa los datos faltantes de un alumno marcado con `revisionNecesaria`
+  /// (fecha de nacimiento, nombre del tutor y/o WhatsApp del tutor). Cuando ya
+  /// no falta ningún dato, quita automáticamente la marca `revisionNecesaria`.
+  Alumno completarDatosRevisionAlumno({
+    required String alumnoId,
+    String? fechaNacimientoIso,
+    String? nombreTutor,
+    String? whatsappTutor,
+    String actorUsuarioId = 'recepcion-1',
+    RolUsuario rolActor = RolUsuario.recepcion,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo los roles Dueño o Recepción pueden completar datos de revisión.',
+      );
+    }
+    final alIdx = alumnos.indexWhere((a) => a.id == alumnoId);
+    if (alIdx < 0) {
+      throw ArgumentError('No se encontró el alumno "$alumnoId".');
+    }
+    final actual = alumnos[alIdx];
+    var tutor = obtenerTutorPorId(actual.tutorId);
+
+    final nombreT = nombreTutor?.trim();
+    final telT = whatsappTutor?.replaceAll(RegExp(r'\D'), '');
+    if ((nombreT != null && nombreT.isNotEmpty) ||
+        (telT != null && telT.isNotEmpty)) {
+      tutor = tutor.copyWith(
+        nombreCompleto: (nombreT != null && nombreT.isNotEmpty)
+            ? nombreT
+            : tutor.nombreCompleto,
+        telefonoWhatsapp:
+            (telT != null && telT.isNotEmpty) ? telT : tutor.telefonoWhatsapp,
+      );
+      registrarTutor(
+        tutor,
+        actorUsuarioId: actorUsuarioId,
+        rolActor: rolActor,
+      );
+    }
+
+    final nuevaFecha = fechaNacimientoIso != null &&
+            fechaNacimientoIso.trim().isNotEmpty
+        ? fechaNacimientoIso.trim()
+        : actual.fechaNacimientoIso;
+    final actualizadoSinFlag = actual.copyWith(
+      fechaNacimientoIso: nuevaFecha,
+    );
+    final faltantes = actualizadoSinFlag.faltantesRevision(tutor);
+    final finalAlumno = actualizadoSinFlag.copyWith(
+      revisionNecesaria: faltantes.isNotEmpty,
+    );
+    return registrarAlumno(
+      finalAlumno,
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+    );
+  }
+
   /// Revoca el consentimiento de datos sensibles de salud de un tutor y purga
   /// inmediatamente los campos médicos de todos sus hijos vinculados.
   void revocarConsentimientoSaludTutor(
@@ -731,6 +879,229 @@ class MotorDoyang {
       fechaIso: asistencia.registradaEnIso,
     );
     return asistencia;
+  }
+
+  /// Calcula el porcentaje de asistencia de un alumno desde su último examen
+  /// (o desde su inscripción): `P / (P + F)`. Las faltas justificadas (`J`)
+  /// no cuentan ni a favor ni en contra.
+  ResumenAsistenciaAlumno calcularAsistenciaAlumno(String alumnoId) {
+    final alumno = obtenerAlumnoPorId(alumnoId);
+    final fechaBase = alumno.fechaUltimoGradoIso;
+    final tuvoExamenEnFechaBase = historialGrados.any(
+      (h) =>
+          h.alumnoId == alumnoId &&
+          _diaLocal(h.obtenidoEnIso) == _diaLocal(fechaBase),
+    );
+    final baseDia = _diaLocal(fechaBase);
+
+    var presentes = 0;
+    var faltas = 0;
+    var justificadas = 0;
+
+    for (final a in asistencias) {
+      if (a.alumnoId != alumnoId) continue;
+      final cmp = a.fechaDiaIso.compareTo(baseDia);
+      if (tuvoExamenEnFechaBase ? cmp <= 0 : cmp < 0) continue;
+      switch (a.estado) {
+        case EstadoAsistencia.presente:
+          presentes++;
+          break;
+        case EstadoAsistencia.falta:
+          faltas++;
+          break;
+        case EstadoAsistencia.justificada:
+          justificadas++;
+          break;
+      }
+    }
+
+    return ResumenAsistenciaAlumno(
+      alumnoId: alumnoId,
+      presentes: presentes,
+      faltas: faltas,
+      justificadas: justificadas,
+      fechaInicioConteoIso: baseDia,
+    );
+  }
+
+  /// Devuelve las clases programadas para [fechaDiaIso] (`YYYY-MM-DD`).
+  /// Si dos o más grupos coinciden en día y hora, se agrupan en una sola
+  /// `ClaseProgramadaDia` con `esClaseJunta == true`.
+  List<ClaseProgramadaDia> clasesDelDia(
+    String fechaDiaIso, {
+    String? instructorId,
+  }) {
+    final fecha = DateTime.tryParse(fechaDiaIso);
+    if (fecha == null) return const <ClaseProgramadaDia>[];
+    final diaSemana = fecha.weekday;
+
+    final candidatos = gruposAcademia.where((g) {
+      if (!g.activo || !g.entrenaElDia(diaSemana)) return false;
+      if (instructorId != null && !g.tieneInstructor(instructorId)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    final cubetas = <String, List<GrupoAcademia>>{};
+    final horariosPorClave = <String, HorarioDiaGrupo>{};
+    for (final g in candidatos) {
+      final h = g.horarioDelDia(diaSemana)!;
+      final mIni = parsearMinutosHora(h.horaInicio) ?? -1;
+      final mFin = parsearMinutosHora(h.horaFin) ?? -1;
+      final clave = (mIni >= 0 && mFin >= 0)
+          ? '$mIni-$mFin'
+          : '${h.horaInicio.trim()}-${h.horaFin.trim()}';
+      cubetas.putIfAbsent(clave, () => <GrupoAcademia>[]).add(g);
+      horariosPorClave.putIfAbsent(clave, () => h);
+    }
+
+    final clases = <ClaseProgramadaDia>[
+      for (final entry in cubetas.entries)
+        ClaseProgramadaDia(
+          fechaDiaIso: fechaDiaIso,
+          horaInicio: horariosPorClave[entry.key]!.horaInicio,
+          horaFin: horariosPorClave[entry.key]!.horaFin,
+          grupos: List<GrupoAcademia>.unmodifiable(entry.value),
+        ),
+    ];
+
+    clases.sort((a, b) {
+      final ma = parsearMinutosHora(a.horaInicio) ?? 0;
+      final mb = parsearMinutosHora(b.horaInicio) ?? 0;
+      return ma.compareTo(mb);
+    });
+    return clases;
+  }
+
+  /// Guarda o actualiza el pase de lista de un día para uno o varios alumnos.
+  /// Permite corregir pases de lista de días anteriores y asigna a cada
+  /// alumno su propio `grupoIdOpcional` aunque entrenen en clase junta.
+  void guardarPaseDeLista({
+    required String fechaDiaIso,
+    required Map<String, EstadoAsistencia> estadosPorAlumnoId,
+    required String registradaPorUsuarioId,
+    Map<String, String>? grupoPorAlumnoId,
+  }) {
+    final dia = _diaLocal(fechaDiaIso);
+    final ahora = ahoraIso();
+
+    for (final entry in estadosPorAlumnoId.entries) {
+      final alumnoId = entry.key;
+      final estado = entry.value;
+      final indexAlumno = alumnos.indexWhere((a) => a.id == alumnoId);
+      if (indexAlumno < 0) continue;
+      final alumno = alumnos[indexAlumno];
+      if (!alumno.activo || alumno.bloqueadoArco) continue;
+
+      final grupoId = grupoPorAlumnoId?[alumnoId] ??
+          gruposAcademia
+              .where((g) => g.activo && g.alumnosIds.contains(alumnoId))
+              .map((g) => g.id)
+              .firstOrNull;
+
+      final indexAsist = asistencias.indexWhere(
+        (a) => a.alumnoId == alumnoId && a.fechaDiaIso == dia,
+      );
+
+      late final Asistencia registro;
+      if (indexAsist >= 0) {
+        final previa = asistencias[indexAsist];
+        registro = previa.copyWith(
+          estado: estado,
+          registradaEnIso: ahora,
+          registradaPorUsuarioId: registradaPorUsuarioId,
+          grupoIdOpcional: grupoId,
+        );
+        asistencias[indexAsist] = registro;
+      } else {
+        registro = Asistencia(
+          id: _siguienteId('asist'),
+          academiaId: academia.id,
+          alumnoId: alumnoId,
+          fechaDiaIso: dia,
+          registradaEnIso: ahora,
+          metodo: MetodoAsistencia.manual,
+          registradaPorUsuarioId: registradaPorUsuarioId,
+          estado: estado,
+          grupoIdOpcional: grupoId,
+        );
+        asistencias.add(registro);
+      }
+
+      // Recalcular asistenciasEnGradoActual desde resumen para mantener coherencia.
+      final resumen = calcularAsistenciaAlumno(alumnoId);
+      alumnos[indexAlumno] = alumno.copyWith(
+        asistenciasEnGradoActual: resumen.presentes,
+      );
+
+      _encolarOutbox(
+        tipoOperacion: 'REGISTRAR_ASISTENCIA',
+        entidadId: registro.id,
+        payload: registro.toJson(),
+        fechaIso: ahora,
+      );
+    }
+  }
+
+  /// Porcentaje de asistencia del mes para un grupo (solo P / (P + F)).
+  int asistenciaMesGrupo(String grupoId, {DateTime? referencia}) {
+    final ref = (referencia ?? relojDoyang()).toLocal();
+    final prefijoMes =
+        '${ref.year.toString().padLeft(4, '0')}-${ref.month.toString().padLeft(2, '0')}-';
+    final grupo = gruposAcademia.where((g) => g.id == grupoId).firstOrNull;
+    if (grupo == null) return 0;
+
+    var p = 0;
+    var f = 0;
+    for (final a in asistencias) {
+      if (!a.fechaDiaIso.startsWith(prefijoMes)) continue;
+      final pertenece = a.grupoIdOpcional == grupoId ||
+          (a.grupoIdOpcional == null && grupo.alumnosIds.contains(a.alumnoId));
+      if (!pertenece) continue;
+      if (a.estado == EstadoAsistencia.presente) {
+        p++;
+      } else if (a.estado == EstadoAsistencia.falta) {
+        f++;
+      }
+    }
+    if (p + f == 0) return 0;
+    return ((p * 100) / (p + f)).round();
+  }
+
+  /// Crea o actualiza un grado en el escalafón de cintas.
+  GradoCinta guardarGrado(GradoCinta grado) {
+    final idx = grados.indexWhere((g) => g.id == grado.id);
+    if (idx >= 0) {
+      grados[idx] = grado;
+    } else {
+      grados.add(grado);
+    }
+    grados.sort((a, b) => a.orden.compareTo(b.orden));
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRADO',
+      entidadId: grado.id,
+      payload: grado.toJson(),
+      fechaIso: ahoraIso(),
+    );
+    return grado;
+  }
+
+  /// Elimina un grado del escalafón si no hay alumnos activos en ese grado.
+  void eliminarGrado(String gradoId) {
+    final enUso = alumnos.any((a) => a.activo && a.gradoActualId == gradoId);
+    if (enUso) {
+      throw StateError(
+        'No se puede quitar un grado que todavía tiene alumnos activos.',
+      );
+    }
+    grados.removeWhere((g) => g.id == gradoId);
+    _encolarOutbox(
+      tipoOperacion: 'ELIMINAR_GRADO',
+      entidadId: gradoId,
+      payload: <String, dynamic>{'id': gradoId},
+      fechaIso: ahoraIso(),
+    );
   }
 
   // ===========================================================================
@@ -887,7 +1258,9 @@ class MotorDoyang {
     required Map<String, int> abonosPorCargoId,
     required MetodoPago metodoPago,
     String? referenciaPagoOpcional,
+    int? recibidoCentavosOpcional,
     String cajeroUsuarioId = 'recepcion-1',
+    String? cobradoPorNombreOpcional,
     String? emitidoEnIso,
     bool sincronizadoNube = false,
   }) {
@@ -1003,6 +1376,18 @@ class MotorDoyang {
     final qrVerificacion =
         'dojang://verify/${academia.id}/$folio/$hashVerificacion';
 
+    if (metodoPago == MetodoPago.efectivo &&
+        recibidoCentavosOpcional != null &&
+        recibidoCentavosOpcional < sumaPagada) {
+      throw ArgumentError(
+        'El monto recibido (${formatearMxn(recibidoCentavosOpcional)}) es menor al total a cobrar (${formatearMxn(sumaPagada)}).',
+      );
+    }
+    final cambioCentavos =
+        (metodoPago == MetodoPago.efectivo && recibidoCentavosOpcional != null)
+            ? (recibidoCentavosOpcional - sumaPagada)
+            : null;
+
     final ticket = TicketPago(
       id: _siguienteId('tkt'),
       folio: folio,
@@ -1013,7 +1398,10 @@ class MotorDoyang {
       referenciaPagoOpcional: referenciaPagoOpcional,
       lineas: lineas,
       totalPagadoCentavos: sumaPagada,
+      recibidoCentavosOpcional: recibidoCentavosOpcional,
+      cambioCentavosOpcional: cambioCentavos,
       cajeroUsuarioId: cajeroUsuarioId,
+      cobradoPorNombreOpcional: cobradoPorNombreOpcional,
       cancelado: false,
       sincronizadoNube: sincronizadoNube,
       codigoVerificacionQr: qrVerificacion,
@@ -1285,6 +1673,644 @@ class MotorDoyang {
   /// Ingresos obtenidos (lo ya cobrado con recibos vigentes en caja).
   int get ingresosObtenidosCentavos =>
       calcularCorteCaja().totalCobradoCentavos;
+
+  // ===========================================================================
+  // NÓMINA POR INSTRUCTOR, PUESTOS CONFIGURABLES Y GRUPOS (1 y 4)
+  // ===========================================================================
+
+  /// Crea o renombra un puesto del personal (solo jefe general / dueño).
+  PuestoPersonal guardarPuestoPersonal({
+    String? id,
+    required String nombre,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final puestoId = id ?? _siguienteId('puesto');
+    final nuevo = PuestoPersonal(
+      id: puestoId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      activo: activo,
+    );
+    final idx = puestosPersonal.indexWhere((p) => p.id == puestoId);
+    if (idx >= 0) {
+      puestosPersonal[idx] = nuevo;
+    } else {
+      puestosPersonal.add(nuevo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_PUESTO_PERSONAL',
+      entidadId: puestoId,
+      payload: nuevo.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'GUARDAR_PUESTO_PERSONAL',
+      entidad: 'puestos_personal',
+      registroId: puestoId,
+      detalle: 'Puesto "${nuevo.nombre}" (${nuevo.activo ? "activo" : "inactivo"}).',
+    );
+    return nuevo;
+  }
+
+  /// Lista del personal visible únicamente para el jefe general (dueño).
+  List<PersonalAcademia> personalVisiblePara(RolUsuario rolActor) {
+    exigirPermisoNominaDueno(rolActor);
+    return List<PersonalAcademia>.unmodifiable(personalAcademia);
+  }
+
+  /// Registra o actualiza a un integrante del personal con su puesto y sueldo.
+  PersonalAcademia guardarPersonalAcademia({
+    String? id,
+    required String nombre,
+    required String puestoId,
+    required int montoSueldoCentavos,
+    required PeriodoSueldo periodoSueldo,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    if (!puestosPersonal.any((p) => p.id == puestoId)) {
+      throw ArgumentError('El puesto seleccionado no existe.');
+    }
+    final personaId = id ?? _siguienteId('personal');
+    final nuevo = PersonalAcademia(
+      id: personaId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      puestoId: puestoId,
+      montoSueldoCentavos: montoSueldoCentavos,
+      periodoSueldo: periodoSueldo,
+      activo: activo,
+    );
+    final idx = personalAcademia.indexWhere((p) => p.id == personaId);
+    if (idx >= 0) {
+      personalAcademia[idx] = nuevo;
+    } else {
+      personalAcademia.add(nuevo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_PERSONAL_ACADEMIA',
+      entidadId: personaId,
+      payload: nuevo.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'GUARDAR_PERSONAL_ACADEMIA',
+      entidad: 'personal_academia',
+      registroId: personaId,
+      detalle: 'Personal "${nuevo.nombre}" (${nuevo.periodoSueldo.etiqueta}).',
+    );
+    return nuevo;
+  }
+
+  /// Registra un pago de sueldo en el historial de un integrante del personal.
+  PagoSueldo registrarPagoSueldo({
+    required String personalId,
+    int? montoCentavosOpcional,
+    String? fechaIsoOpcional,
+    String notas = '',
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final persona = personalAcademia.firstWhere(
+      (p) => p.id == personalId,
+      orElse: () => throw ArgumentError('Personal no encontrado: $personalId'),
+    );
+    final puesto = puestosPersonal.firstWhere(
+      (p) => p.id == persona.puestoId,
+      orElse: () => PuestoPersonal(
+        id: persona.puestoId,
+        academiaId: academia.id,
+        nombre: 'Personal',
+      ),
+    );
+    final monto = montoCentavosOpcional ?? persona.montoSueldoCentavos;
+    final pago = PagoSueldo(
+      id: _siguienteId('sueldo'),
+      academiaId: academia.id,
+      personalId: persona.id,
+      nombrePersonalSnapshot: persona.nombre,
+      puestoSnapshot: puesto.nombre,
+      montoCentavos: monto,
+      periodoSueldo: persona.periodoSueldo,
+      fechaIso: fechaIsoOpcional ?? hoyIso(),
+      notas: notas.trim(),
+      registradoPorUsuarioId: actorUsuarioId,
+    );
+    pagosSueldo.add(pago);
+    _encolarOutbox(
+      tipoOperacion: 'REGISTRAR_PAGO_SUELDO',
+      entidadId: pago.id,
+      payload: pago.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'REGISTRAR_PAGO_SUELDO',
+      entidad: 'pagos_sueldo',
+      registroId: pago.id,
+      detalle: 'Pago de sueldo ${formatearMxn(monto)} a ${persona.nombre}.',
+    );
+    return pago;
+  }
+
+  /// Devuelve el resumen mensual de casillas de pago para un integrante.
+  ResumenPagosMesPersonal resumenPagosMesPersonal(
+    String personalId, {
+    int? anio,
+    int? mes,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final persona = personalAcademia.firstWhere(
+      (p) => p.id == personalId,
+      orElse: () => throw ArgumentError('Personal no encontrado: $personalId'),
+    );
+    final hoy = relojDoyang().toLocal();
+    final a = anio ?? hoy.year;
+    final m = mes ?? hoy.month;
+    final mesIso =
+        '${a.toString().padLeft(4, '0')}-${m.toString().padLeft(2, '0')}';
+    final fechas = fechasDePagoDelMes(a, m, persona.periodoSueldo);
+    final pagosDelMes = pagosSueldo
+        .where((p) =>
+            p.personalId == personalId &&
+            (p.mesIsoOpcional == mesIso ||
+                (p.mesIsoOpcional == null && p.fechaIso.startsWith(mesIso))))
+        .toList();
+
+    final casillas = <CasillaPagoMes>[];
+    for (var i = 0; i < fechas.length; i++) {
+      final encontrado = pagosDelMes
+          .where((p) =>
+              p.indiceCasillaOpcional == i ||
+              (p.indiceCasillaOpcional == null && p.fechaIso == fechas[i]))
+          .firstOrNull;
+      casillas.add(
+        CasillaPagoMes(
+          indice: i,
+          fechaIso: fechas[i],
+          pagoExistente: encontrado,
+        ),
+      );
+    }
+    return ResumenPagosMesPersonal(mesIso: mesIso, casillas: casillas);
+  }
+
+  /// Marca una casilla de pago del mes como entregada (con fecha y quién marcó).
+  PagoSueldo marcarPagoMesPersonal({
+    required String personalId,
+    required int anio,
+    required int mes,
+    required int indiceCasilla,
+    required String fechaCasillaIso,
+    String? marcadoPorNombre,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final persona = personalAcademia.firstWhere(
+      (p) => p.id == personalId,
+      orElse: () => throw ArgumentError('Personal no encontrado: $personalId'),
+    );
+    final mesIso =
+        '${anio.toString().padLeft(4, '0')}-${mes.toString().padLeft(2, '0')}';
+    final yaMarcado = pagosSueldo
+        .where((p) =>
+            p.personalId == personalId &&
+            p.mesIsoOpcional == mesIso &&
+            p.indiceCasillaOpcional == indiceCasilla)
+        .firstOrNull;
+    if (yaMarcado != null) return yaMarcado;
+
+    final puesto = puestosPersonal.firstWhere(
+      (p) => p.id == persona.puestoId,
+      orElse: () => PuestoPersonal(
+        id: persona.puestoId,
+        academiaId: academia.id,
+        nombre: 'Personal',
+      ),
+    );
+    final monto = persona.montoSueldoCentavos > 0
+        ? persona.montoSueldoCentavos
+        : 100;
+    final pago = PagoSueldo(
+      id: _siguienteId('sueldo'),
+      academiaId: academia.id,
+      personalId: persona.id,
+      nombrePersonalSnapshot: persona.nombre,
+      puestoSnapshot: puesto.nombre,
+      montoCentavos: monto,
+      periodoSueldo: persona.periodoSueldo,
+      fechaIso: hoyIso(),
+      notas: 'Pago $mesIso · casilla ${indiceCasilla + 1} ($fechaCasillaIso)',
+      registradoPorUsuarioId: actorUsuarioId,
+      mesIsoOpcional: mesIso,
+      indiceCasillaOpcional: indiceCasilla,
+      marcadoPorNombreOpcional: marcadoPorNombre?.trim().isNotEmpty == true
+          ? marcadoPorNombre!.trim()
+          : academia.nombre,
+    );
+    pagosSueldo.add(pago);
+    _encolarOutbox(
+      tipoOperacion: 'REGISTRAR_PAGO_SUELDO',
+      entidadId: pago.id,
+      payload: pago.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'MARCAR_PAGO_SUELDO_MES',
+      entidad: 'pagos_sueldo',
+      registroId: pago.id,
+      detalle: 'Marcó pago $mesIso (${indiceCasilla + 1}) a ${persona.nombre}.',
+    );
+    return pago;
+  }
+
+  /// Revierte ("Desmarcar") un pago de sueldo previamente marcado y lo quita del historial.
+  void desmarcarPagoMesPersonal({
+    required String pagoSueldoId,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    final idx = pagosSueldo.indexWhere((p) => p.id == pagoSueldoId);
+    if (idx < 0) return;
+    final eliminado = pagosSueldo.removeAt(idx);
+    _encolarOutbox(
+      tipoOperacion: 'DESMARCAR_PAGO_SUELDO',
+      entidadId: eliminado.id,
+      payload: <String, dynamic>{'id': eliminado.id},
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'DESMARCAR_PAGO_SUELDO',
+      entidad: 'pagos_sueldo',
+      registroId: eliminado.id,
+      detalle:
+          'Desmarcó pago ${eliminado.mesIsoOpcional ?? eliminado.fechaIso} de ${eliminado.nombrePersonalSnapshot}.',
+    );
+  }
+
+  /// Historial de pagos de sueldo de un integrante (solo jefe general).
+  List<PagoSueldo> pagosDePersonal(
+    String personalId, {
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    exigirPermisoNominaDueno(rolActor);
+    return pagosSueldo
+        .where((p) => p.personalId == personalId)
+        .toList()
+        .reversed
+        .toList();
+  }
+
+  /// Crea o actualiza un grupo u horario de clase.
+  GrupoAcademia guardarGrupoAcademia({
+    String? id,
+    required String nombre,
+    NivelGrupo nivel = NivelGrupo.principiante,
+    SexoRama? ramaOpcional,
+    String diasTexto = '',
+    String horaInicio = '',
+    String horaFin = '',
+    Map<int, HorarioDiaGrupo>? horarioPorDia,
+    required String instructorId,
+    List<String>? instructoresIds,
+    List<String>? alumnosIds,
+    bool activo = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el dueño o recepción pueden crear o editar grupos.',
+      );
+    }
+    final grupoId = id ?? _siguienteId('grupo');
+    final existente = gruposAcademia.where((g) => g.id == grupoId).firstOrNull;
+    final listaInstructores =
+        (instructoresIds != null && instructoresIds.isNotEmpty)
+            ? instructoresIds
+            : <String>[instructorId.trim()];
+    final grupo = GrupoAcademia(
+      id: grupoId,
+      academiaId: academia.id,
+      nombre: nombre.trim(),
+      nivel: nivel,
+      ramaOpcional: ramaOpcional,
+      diasTexto: diasTexto.trim(),
+      horaInicio: horaInicio.trim(),
+      horaFin: horaFin.trim(),
+      horarioPorDia: horarioPorDia,
+      instructorId: listaInstructores.first,
+      instructoresIds: listaInstructores,
+      alumnosIds: alumnosIds ?? existente?.alumnosIds ?? const <String>[],
+      activo: activo,
+    );
+    final idx = gruposAcademia.indexWhere((g) => g.id == grupoId);
+    if (idx >= 0) {
+      gruposAcademia[idx] = grupo;
+    } else {
+      gruposAcademia.add(grupo);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRUPO_ACADEMIA',
+      entidadId: grupoId,
+      payload: grupo.toJson(),
+    );
+    return grupo;
+  }
+
+  /// Elimina (desactiva) un grupo y deja a sus alumnos sin grupo (sin borrarlos).
+  /// Devuelve cuántos alumnos quedaron sin grupo.
+  int eliminarGrupoAcademia({
+    required String grupoId,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError('Solo el dueño o recepción pueden eliminar grupos.');
+    }
+    final idx = gruposAcademia.indexWhere((g) => g.id == grupoId);
+    if (idx < 0) throw ArgumentError('Grupo no encontrado: $grupoId');
+    final g = gruposAcademia[idx];
+    final cantidadAlumnos = g.alumnosIds.length;
+    final desactivado = g.copyWith(
+      activo: false,
+      alumnosIds: const <String>[],
+    );
+    gruposAcademia[idx] = desactivado;
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRUPO_ACADEMIA',
+      entidadId: grupoId,
+      payload: desactivado.toJson(),
+    );
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'ELIMINAR_GRUPO_ACADEMIA',
+      entidad: 'grupos_academia',
+      registroId: grupoId,
+      detalle: 'Eliminó el grupo "${g.nombre}" ($cantidadAlumnos alumnos sin grupo).',
+    );
+    return cantidadAlumnos;
+  }
+
+  /// Indica si el alumno pertenece al menos a un grupo activo.
+  bool alumnoTieneGrupoActivo(String alumnoId) {
+    return gruposAcademia.any((g) => g.activo && g.alumnosIds.contains(alumnoId));
+  }
+
+  /// Alumnos activos que no tienen ningún grupo activo asignado.
+  List<Alumno> alumnosSinGrupo() {
+    return alumnos
+        .where((a) => a.activo && !alumnoTieneGrupoActivo(a.id))
+        .toList();
+  }
+
+  /// Asigna o quita un alumno de un grupo.
+  GrupoAcademia actualizarAlumnoEnGrupo({
+    required String grupoId,
+    required String alumnoId,
+    required bool asignar,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el dueño o recepción pueden asignar alumnos a grupos.',
+      );
+    }
+    final idx = gruposAcademia.indexWhere((g) => g.id == grupoId);
+    if (idx < 0) throw ArgumentError('Grupo no encontrado: $grupoId');
+    final g = gruposAcademia[idx];
+    final nuevaLista = List<String>.from(g.alumnosIds);
+    if (asignar) {
+      if (!nuevaLista.contains(alumnoId)) nuevaLista.add(alumnoId);
+    } else {
+      nuevaLista.remove(alumnoId);
+    }
+    final actualizado = g.copyWith(alumnosIds: nuevaLista);
+    gruposAcademia[idx] = actualizado;
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_GRUPO_ACADEMIA',
+      entidadId: grupoId,
+      payload: actualizado.toJson(),
+    );
+    return actualizado;
+  }
+
+  /// Devuelve los grupos visibles según el rol:
+  /// el jefe general ve todos; un instructor ve solo sus grupos asignados.
+  List<GrupoAcademia> gruposVisiblesPara({
+    required RolUsuario rolActor,
+    String? instructorId,
+  }) {
+    final activos = gruposAcademia.where((g) => g.activo).toList();
+    if (rolActor == RolUsuario.dueno || rolActor == RolUsuario.recepcion) {
+      return activos;
+    }
+    if (rolActor == RolUsuario.instructor &&
+        instructorId != null &&
+        instructorId.trim().isNotEmpty) {
+      return activos
+          .where((g) => g.tieneInstructor(instructorId.trim()))
+          .toList();
+    }
+    return const <GrupoAcademia>[];
+  }
+
+  /// Crea o actualiza un evento en el calendario de la academia.
+  /// - Dueño: puede crear para cualquier destino (`general`, `grupos`, `alumnos`).
+  /// - Instructor: solo para sus grupos o alumnos de sus grupos (nunca `general`),
+  ///   y solo puede editar eventos que él mismo creó.
+  /// - Recepción / Tutor / Sinodal: no pueden crear ni editar eventos.
+  EventoCalendario guardarEventoCalendario({
+    String? id,
+    required String titulo,
+    required TipoEventoCalendario tipo,
+    required String fechaInicioIso,
+    String? fechaFinIso,
+    bool todoElDia = false,
+    String? horaInicioOpcional,
+    String? horaFinOpcional,
+    String? lugarOpcional,
+    String? descripcionOpcional,
+    required DestinoEventoCalendario destino,
+    List<String> gruposIds = const <String>[],
+    List<String> alumnosIds = const <String>[],
+    bool avisarFamilias = true,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+    String? actorNombre,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.instructor) {
+      throw StateError(
+        'Solo el jefe general o un instructor pueden crear eventos en el calendario.',
+      );
+    }
+    if (rolActor == RolUsuario.instructor) {
+      if (destino == DestinoEventoCalendario.general) {
+        throw StateError(
+          'Un instructor no puede crear eventos generales; solo para sus grupos o alumnos.',
+        );
+      }
+      final misGruposIds = gruposAcademia
+          .where((g) => g.activo && g.tieneInstructor(actorUsuarioId))
+          .map((g) => g.id)
+          .toSet();
+      final misAlumnosIds = gruposAcademia
+          .where((g) => g.activo && g.tieneInstructor(actorUsuarioId))
+          .expand((g) => g.alumnosIds)
+          .toSet();
+      if (destino == DestinoEventoCalendario.grupos &&
+          (gruposIds.isEmpty || gruposIds.any((id) => !misGruposIds.contains(id)))) {
+        throw StateError(
+          'Solo puedes agendar eventos para tus propios grupos.',
+        );
+      }
+      if (destino == DestinoEventoCalendario.alumnos &&
+          (alumnosIds.isEmpty || alumnosIds.any((id) => !misAlumnosIds.contains(id)))) {
+        throw StateError(
+          'Solo puedes agendar eventos para alumnos de tus propios grupos.',
+        );
+      }
+    }
+
+    final eventoId = id ?? _siguienteId('evt');
+    final idx = eventosCalendario.indexWhere((e) => e.id == eventoId);
+    if (idx >= 0) {
+      final existente = eventosCalendario[idx];
+      if (!puedeModificarEventoCalendario(
+        evento: existente,
+        rolActor: rolActor,
+        actorUsuarioId: actorUsuarioId,
+      )) {
+        throw StateError('Solo quien creó el evento o el jefe general pueden editarlo.');
+      }
+    }
+
+    final evento = EventoCalendario(
+      id: eventoId,
+      academiaId: academia.id,
+      titulo: titulo.trim(),
+      tipo: tipo,
+      fechaInicioIso: fechaInicioIso,
+      fechaFinIso: fechaFinIso ?? fechaInicioIso,
+      todoElDia: todoElDia,
+      horaInicioOpcional: todoElDia ? null : horaInicioOpcional,
+      horaFinOpcional: todoElDia ? null : horaFinOpcional,
+      lugarOpcional: lugarOpcional?.trim().isEmpty == true ? null : lugarOpcional?.trim(),
+      descripcionOpcional:
+          descripcionOpcional?.trim().isEmpty == true ? null : descripcionOpcional?.trim(),
+      destino: destino,
+      gruposIds: destino == DestinoEventoCalendario.grupos ? gruposIds : const <String>[],
+      alumnosIds: destino == DestinoEventoCalendario.alumnos ? alumnosIds : const <String>[],
+      avisarFamilias: avisarFamilias,
+      creadoPorUsuarioId: idx >= 0 ? eventosCalendario[idx].creadoPorUsuarioId : actorUsuarioId,
+      creadoPorNombre: idx >= 0
+          ? eventosCalendario[idx].creadoPorNombre
+          : (actorNombre?.trim().isNotEmpty == true ? actorNombre!.trim() : academia.nombre),
+      creadoEnIso: idx >= 0 ? eventosCalendario[idx].creadoEnIso : hoyIso(),
+    );
+
+    if (idx >= 0) {
+      eventosCalendario[idx] = evento;
+    } else {
+      eventosCalendario.add(evento);
+    }
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_EVENTO_CALENDARIO',
+      entidadId: eventoId,
+      payload: evento.toJson(),
+    );
+    return evento;
+  }
+
+  /// Elimina un evento del calendario (solo quien lo creó o el jefe general).
+  void eliminarEventoCalendario({
+    required String eventoId,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    final idx = eventosCalendario.indexWhere((e) => e.id == eventoId);
+    if (idx < 0) return;
+    final evento = eventosCalendario[idx];
+    if (!puedeModificarEventoCalendario(
+      evento: evento,
+      rolActor: rolActor,
+      actorUsuarioId: actorUsuarioId,
+    )) {
+      throw StateError('Solo quien creó el evento o el jefe general pueden eliminarlo.');
+    }
+    eventosCalendario.removeAt(idx);
+    _encolarOutbox(
+      tipoOperacion: 'ELIMINAR_EVENTO_CALENDARIO',
+      entidadId: eventoId,
+      payload: <String, dynamic>{'id': eventoId},
+    );
+  }
+
+  /// Devuelve los eventos del calendario visibles para el rol indicado.
+  List<EventoCalendario> eventosVisiblesPara({
+    required RolUsuario rolActor,
+    String? usuarioId,
+    String? tutorId,
+    String? alumnoIdOpcional,
+  }) {
+    if (rolActor == RolUsuario.dueno || rolActor == RolUsuario.recepcion) {
+      return List<EventoCalendario>.unmodifiable(eventosCalendario);
+    }
+    if (rolActor == RolUsuario.instructor) {
+      final misGruposIds = (usuarioId != null && usuarioId.trim().isNotEmpty)
+          ? gruposAcademia
+              .where((g) => g.activo && g.tieneInstructor(usuarioId.trim()))
+              .map((g) => g.id)
+              .toSet()
+          : const <String>{};
+      return eventosCalendario.where((e) {
+        if (e.destino == DestinoEventoCalendario.general) return true;
+        if (usuarioId != null && e.creadoPorUsuarioId == usuarioId) return true;
+        if (e.destino == DestinoEventoCalendario.grupos) {
+          return e.gruposIds.any(misGruposIds.contains);
+        }
+        return false;
+      }).toList();
+    }
+    if (rolActor == RolUsuario.tutor && tutorId != null) {
+      final hijosIds = alumnos
+          .where((a) =>
+              a.activo &&
+              a.tutorId == tutorId &&
+              (alumnoIdOpcional == null || a.id == alumnoIdOpcional))
+          .map((a) => a.id)
+          .toSet();
+      final gruposHijosIds = gruposAcademia
+          .where((g) => g.activo && g.alumnosIds.any(hijosIds.contains))
+          .map((g) => g.id)
+          .toSet();
+      return eventosCalendario.where((e) {
+        switch (e.destino) {
+          case DestinoEventoCalendario.general:
+            return true;
+          case DestinoEventoCalendario.grupos:
+            return e.gruposIds.any(gruposHijosIds.contains);
+          case DestinoEventoCalendario.alumnos:
+            return e.alumnosIds.any(hijosIds.contains);
+        }
+      }).toList();
+    }
+    return const <EventoCalendario>[];
+  }
 
   /// Registra un gasto operativo del dojang validando rol (`dueno` o `recepcion`),
   /// montos positivos en centavos enteros y ausencia de PAN/CVV en la referencia.
@@ -1570,8 +2596,14 @@ class MotorDoyang {
     }
     mesesTranscurridos = math.max(0, mesesTranscurridos);
 
-    final cumpleAsistencias =
-        alumno.asistenciasEnGradoActual >= siguiente.asistenciasMinimas;
+    final resumenAsistencia = calcularAsistenciaAlumno(alumnoId);
+    final usaPorcentaje =
+        resumenAsistencia.totalComputables > 0 ||
+        resumenAsistencia.justificadas > 0 ||
+        alumno.asistenciasEnGradoActual == 0;
+    final cumpleAsistencias = usaPorcentaje
+        ? resumenAsistencia.porcentaje >= siguiente.porcentajeAsistenciaMinimo
+        : alumno.asistenciasEnGradoActual >= siguiente.asistenciasMinimas;
     final cumpleTiempoMeses = mesesTranscurridos >= siguiente.mesesMinimos;
 
     final adeudoAlumnoCentavos = cargos
@@ -1588,11 +2620,17 @@ class MotorDoyang {
     final motivos = <String>[];
 
     if (!cumpleAsistencias) {
-      final faltantes =
-          siguiente.asistenciasMinimas - alumno.asistenciasEnGradoActual;
-      motivos.add(
-        'Faltan $faltantes asistencias (${alumno.asistenciasEnGradoActual}/${siguiente.asistenciasMinimas} requeridas para ${siguiente.codigo}).',
-      );
+      if (usaPorcentaje) {
+        motivos.add(
+          'Asistencia insuficiente (${resumenAsistencia.porcentaje}%/${siguiente.porcentajeAsistenciaMinimo}% requerido para ${siguiente.codigo}).',
+        );
+      } else {
+        final faltantes =
+            siguiente.asistenciasMinimas - alumno.asistenciasEnGradoActual;
+        motivos.add(
+          'Faltan $faltantes asistencias (${alumno.asistenciasEnGradoActual}/${siguiente.asistenciasMinimas} requeridas para ${siguiente.codigo}).',
+        );
+      }
     }
     if (!cumpleTiempoMeses) {
       motivos.add(
@@ -1614,8 +2652,15 @@ class MotorDoyang {
       cumpleAsistencias: cumpleAsistencias,
       cumpleTiempoMeses: cumpleTiempoMeses,
       cumplePagosAlCorriente: cumplePagosAlCorriente,
-      asistenciasActuales: alumno.asistenciasEnGradoActual,
+      asistenciasActuales: usaPorcentaje
+          ? resumenAsistencia.presentes
+          : alumno.asistenciasEnGradoActual,
       asistenciasRequeridas: siguiente.asistenciasMinimas,
+      porcentajeAsistenciaActual: resumenAsistencia.porcentaje,
+      porcentajeAsistenciaRequerido: siguiente.porcentajeAsistenciaMinimo,
+      presentes: resumenAsistencia.presentes,
+      faltas: resumenAsistencia.faltas,
+      justificadas: resumenAsistencia.justificadas,
       mesesTranscurridos: mesesTranscurridos,
       mesesRequeridos: siguiente.mesesMinimos,
       adeudoCentavos: adeudoAlumnoCentavos,
@@ -1639,13 +2684,109 @@ class MotorDoyang {
     return convocatoria;
   }
 
-  /// Crea un examen nuevo, sin bloques ni alumnos.
+  /// Edita los datos de un alumno ya registrado; si cambia su cinta sin examen,
+  /// registra un ajuste manual en su historial (no cuenta como examen).
+  Alumno editarAlumno({
+    required String alumnoId,
+    String? nombre,
+    String? apellidos,
+    String? fechaNacimientoIso,
+    String? gradoActualId,
+    String? horarioGrupo,
+    String? tutorId,
+    bool? activo,
+    String actorNombre = 'Administrador',
+    String? fechaIsoOpcional,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError('Solo el jefe general o recepción pueden editar atletas.');
+    }
+    final idx = alumnos.indexWhere((a) => a.id == alumnoId);
+    if (idx < 0) throw ArgumentError('Alumno no encontrado.');
+    final actual = alumnos[idx];
+    if (actual.bloqueadoArco) {
+      throw StateError('Este expediente está bloqueado por baja ARCO.');
+    }
+    final nuevoGradoId = gradoActualId ?? actual.gradoActualId;
+    if (nuevoGradoId != actual.gradoActualId) {
+      obtenerGradoPorId(nuevoGradoId);
+    }
+    final hoy = fechaIsoOpcional ?? relojDoyang().toLocal().toIso8601String();
+    final actualizado = actual.copyWith(
+      nombre: nombre?.trim(),
+      apellidos: apellidos?.trim(),
+      fechaNacimientoIso: fechaNacimientoIso?.trim(),
+      gradoActualId: nuevoGradoId,
+      fechaUltimoGradoIso: nuevoGradoId != actual.gradoActualId
+          ? hoy.substring(0, 10)
+          : actual.fechaUltimoGradoIso,
+      horarioGrupo: horarioGrupo?.trim(),
+      tutorId: tutorId?.trim(),
+      activo: activo,
+    );
+    alumnos[idx] = actualizado;
+    if (horarioGrupo != null) {
+      final textoGrupo = horarioGrupo.trim();
+      final textoLower = textoGrupo.toLowerCase();
+      final grupoDestino = gruposAcademia.where((g) {
+        if (!g.activo || textoGrupo.isEmpty) return false;
+        final n = g.nombre.trim().toLowerCase();
+        return textoLower == n || textoLower.startsWith('$n ·');
+      }).firstOrNull;
+      for (final g in gruposAcademia.toList()) {
+        final esta = g.alumnosIds.contains(actualizado.id);
+        final debeEstar = grupoDestino != null && g.id == grupoDestino.id;
+        if (esta != debeEstar) {
+          actualizarAlumnoEnGrupo(
+            grupoId: g.id,
+            alumnoId: actualizado.id,
+            asignar: debeEstar,
+            rolActor: rolActor,
+          );
+        }
+      }
+    }
+    if (nuevoGradoId != actual.gradoActualId) {
+      historialGrados.add(
+        RegistroHistorialGrado(
+          id: _siguienteId('hist'),
+          alumnoId: actualizado.id,
+          gradoId: nuevoGradoId,
+          obtenidoEnIso: hoy,
+          sinodal: 'Ajuste manual',
+          esAjusteManual: true,
+          ajustadoPorOpcional: actorNombre,
+        ),
+      );
+    }
+    _encolarOutbox(
+      tipoOperacion: 'ACTUALIZAR_ALUMNO',
+      entidadId: actualizado.id,
+      payload: actualizado.toJson(),
+    );
+    return actualizado;
+  }
+
+  /// Crea un examen nuevo, tomando los grupos activos como grupos de examen iniciales.
   ConvocatoriaExamen crearExamen({
     required String titulo,
     required String fechaIso,
     required String sinodal,
+    List<SeccionExamen>? rubrosActivos,
+    double calificacionMinima = 7.0,
   }) {
     final datos = _validarDatosExamen(titulo, fechaIso, sinodal);
+    final gruposIniciales = gruposAcademia
+        .where((g) => g.activo)
+        .map(
+          (g) => GrupoExamen(
+            id: _siguienteId('gex'),
+            nombre: g.nombre,
+            instructoresIds: g.instructoresIds,
+          ),
+        )
+        .toList();
     return crearConvocatoriaExamen(
       ConvocatoriaExamen(
         id: _siguienteId('conv'),
@@ -1653,8 +2794,147 @@ class MotorDoyang {
         titulo: datos.titulo,
         fechaIso: datos.fechaIso,
         sinodal: datos.sinodal,
+        gruposExamen: gruposIniciales,
+        rubrosActivos: rubrosActivos,
+        calificacionMinima: calificacionMinima,
       ),
     );
+  }
+
+  /// Actualiza los rubros que se califican y la mínima aprobatoria de un examen.
+  ConvocatoriaExamen actualizarRubrosExamen({
+    required String convocatoriaId,
+    required List<SeccionExamen> rubrosActivos,
+    double? calificacionMinima,
+  }) {
+    if (rubrosActivos.isEmpty) {
+      throw ArgumentError('Debes dejar al menos un rubro encendido.');
+    }
+    _exigirExamenAbierto(convocatoriaId);
+    final idx = _indiceConvocatoria(convocatoriaId);
+    final conv = convocatoriasExamen[idx];
+    final min = calificacionMinima ?? conv.calificacionMinima;
+    if (min < 0 || min > 10) {
+      throw ArgumentError('La calificación mínima debe estar entre 0 y 10.');
+    }
+    final actualizada = conv.copyWith(
+      rubrosActivos: rubrosActivos,
+      calificacionMinima: min,
+    );
+    convocatoriasExamen[idx] = actualizada;
+    if (calificacionMinima != null && min != conv.calificacionMinima) {
+      for (var i = 0; i < inscripcionesExamen.length; i++) {
+        final insc = inscripcionesExamen[i];
+        if (insc.convocatoriaId != convocatoriaId) continue;
+        if (_bloqueDeInscripcion(insc)?.firmado ?? false) continue;
+        final ev = insc.evaluacionOpcional;
+        if (ev == null) continue;
+        inscripcionesExamen[i] = insc.copyWith(
+          evaluacionOpcional: ev.copyWith(calificacionMinima: min),
+        );
+      }
+    }
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return actualizada;
+  }
+
+  /// Crea o renombra un grupo de examen dentro de una convocatoria (independiente del grupo de clase).
+  GrupoExamen guardarGrupoExamen({
+    required String convocatoriaId,
+    String? grupoExamenId,
+    required String nombre,
+    List<String> instructoresIds = const <String>[],
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError('Solo el jefe general puede administrar grupos de examen.');
+    }
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final idReal = grupoExamenId ?? _siguienteId('gex');
+    final nuevo = GrupoExamen(
+      id: idReal,
+      nombre: nombre.trim(),
+      instructoresIds: instructoresIds,
+    );
+    final lista = List<GrupoExamen>.from(conv.gruposExamen);
+    final gIdx = lista.indexWhere((g) => g.id == idReal);
+    if (gIdx >= 0) {
+      lista[gIdx] = nuevo;
+    } else {
+      lista.add(nuevo);
+    }
+    final actualizada = conv.copyWith(gruposExamen: lista);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return nuevo;
+  }
+
+  /// Elimina un grupo de examen sin tocar las calificaciones ni el grupo de clase de los alumnos.
+  void eliminarGrupoExamen({
+    required String convocatoriaId,
+    required String grupoExamenId,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError('Solo el jefe general puede eliminar grupos de examen.');
+    }
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final lista =
+        conv.gruposExamen.where((g) => g.id != grupoExamenId).toList();
+    final actualizada = conv.copyWith(gruposExamen: lista);
+    convocatoriasExamen[idx] = actualizada;
+    for (var i = 0; i < inscripcionesExamen.length; i++) {
+      final ins = inscripcionesExamen[i];
+      if (ins.convocatoriaId == convocatoriaId &&
+          ins.grupoExamenIdOpcional == grupoExamenId) {
+        inscripcionesExamen[i] = ins.copyWith(limpiarGrupoExamen: true);
+      }
+    }
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+  }
+
+  /// Mueve uno o varios alumnos a otro grupo de examen conservando sus calificaciones
+  /// y sin modificar su grupo de clase.
+  void moverInscripcionesAGrupoExamen({
+    required String convocatoriaId,
+    required List<String> inscripcionIds,
+    required String? grupoExamenId,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError('Solo el jefe general puede mover alumnos entre grupos de examen.');
+    }
+    final ids = inscripcionIds.toSet();
+    for (var i = 0; i < inscripcionesExamen.length; i++) {
+      final ins = inscripcionesExamen[i];
+      if (ins.convocatoriaId == convocatoriaId && ids.contains(ins.id)) {
+        final movida = grupoExamenId == null
+            ? ins.copyWith(limpiarGrupoExamen: true)
+            : ins.copyWith(grupoExamenIdOpcional: grupoExamenId);
+        inscripcionesExamen[i] = movida;
+        _encolarOutbox(
+          tipoOperacion: 'ACTUALIZAR_INSCRIPCION_EXAMEN',
+          entidadId: movida.id,
+          payload: movida.toJson(),
+        );
+      }
+    }
   }
 
   /// El examen que toca: el más próximo desde [hoyIso]; si ya no hay, el último
@@ -1744,19 +3024,20 @@ class MotorDoyang {
       );
     }
     if (excepcionAutorizada) {
-      if (rolActor != RolUsuario.dueno) {
+      if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.instructor) {
         throw StateError(
-          'Solo el rol Dueño puede autorizar una excepción de elegibilidad para examen.',
-        );
-      }
-      if (motivoExcepcionOpcional == null ||
-          motivoExcepcionOpcional.trim().isEmpty) {
-        throw ArgumentError(
-          'Cuando se autoriza una excepción de examen se debe indicar el motivo.',
+          'Solo el rol Dueño o Instructor puede autorizar una excepción de elegibilidad para examen.',
         );
       }
     }
+    final motivoEfectivo = !excepcionAutorizada
+        ? null
+        : ((motivoExcepcionOpcional == null ||
+                motivoExcepcionOpcional.trim().isEmpty)
+            ? 'Aceptado con excepción'
+            : motivoExcepcionOpcional.trim());
 
+    final costoExamen = precioExamenParaGrado(siguienteGrado.id);
     final inscripcionId = _siguienteId('insc-ex');
     final cargo = CargoCuenta(
       id: _siguienteId('cargo'),
@@ -1766,15 +3047,13 @@ class MotorDoyang {
       tipo: TipoCargo.examenGrado,
       concepto:
           'Derecho a Examen ${siguienteGrado.codigo} (${siguienteGrado.nombre}) · ${alumno.nombre}',
-      subtotalCentavos: siguienteGrado.costoExamenCentavos,
-      totalCentavos: siguienteGrado.costoExamenCentavos,
-      saldoCentavos: siguienteGrado.costoExamenCentavos,
+      subtotalCentavos: costoExamen,
+      totalCentavos: costoExamen,
+      saldoCentavos: costoExamen,
       fechaVencimientoIso: convocatoria.fechaIso,
       referenciaOrigenId: inscripcionId,
       // Un examen sin costo no tiene nada que cobrar: ya queda liquidado.
-      estado: siguienteGrado.costoExamenCentavos == 0
-          ? EstadoCargo.pagado
-          : EstadoCargo.pendiente,
+      estado: costoExamen == 0 ? EstadoCargo.pagado : EstadoCargo.pendiente,
     );
     cargos.add(cargo);
 
@@ -1786,7 +3065,7 @@ class MotorDoyang {
       gradoAspiradoId: siguienteGrado.id,
       cargoId: cargo.id,
       excepcionAutorizada: excepcionAutorizada,
-      motivoExcepcionOpcional: motivoExcepcionOpcional,
+      motivoExcepcionOpcional: motivoEfectivo,
       consentimientoTutorAceptado: consentimientoTutorAceptado,
     );
     inscripcionesExamen.add(inscripcion);
@@ -1799,7 +3078,7 @@ class MotorDoyang {
         entidad: 'inscripciones_examen',
         registroId: inscripcion.id,
         detalle:
-            'Excepción autorizada para alumno $alumnoId en convocatoria $convocatoriaId: ${motivoExcepcionOpcional!.trim()}',
+            'Excepción autorizada para alumno $alumnoId en convocatoria $convocatoriaId: $motivoEfectivo',
       );
     }
 
@@ -1809,6 +3088,40 @@ class MotorDoyang {
       payload: inscripcion.toJson(),
     );
     return inscripcion;
+  }
+
+  /// Devuelve el precio configurado de examen para el [gradoId] que recibe el
+  /// alumno (si hay precio único activo en la academia, usa ese; si no, el del grado).
+  int precioExamenParaGrado(String gradoId) {
+    final unico = academia.precioUnicoExamenCentavosOpcional;
+    if (unico != null && unico >= 0) return unico;
+    return obtenerGradoPorId(gradoId).costoExamenCentavos;
+  }
+
+  /// Quita la inscripción a examen (ej. al deshacer una aceptación con excepción)
+  /// siempre que el alumno no tenga evaluación registrada ni cobro pagado.
+  void deshacerInscripcionExamen({
+    required String inscripcionId,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno &&
+        rolActor != RolUsuario.instructor &&
+        rolActor != RolUsuario.recepcion) {
+      throw StateError('No tienes permiso para deshacer esta inscripción.');
+    }
+    final idx = inscripcionesExamen.indexWhere((i) => i.id == inscripcionId);
+    if (idx < 0) return;
+    final insc = inscripcionesExamen[idx];
+    if (insc.evaluacionOpcional != null) {
+      throw StateError('El alumno ya tiene calificación registrada.');
+    }
+    cargos.removeWhere((c) => c.id == insc.cargoId && c.saldoCentavos == c.totalCentavos);
+    inscripcionesExamen.removeAt(idx);
+    _encolarOutbox(
+      tipoOperacion: 'DESHACER_INSCRIPCION_EXAMEN',
+      entidadId: inscripcionId,
+      payload: <String, dynamic>{'inscripcionId': inscripcionId},
+    );
   }
 
   /// Registra la evaluación técnica de un alumno en examen. Si [evaluacion.aprobado]
@@ -1859,7 +3172,9 @@ class MotorDoyang {
     final actualizada = inscripcion.copyWith(evaluacionOpcional: evaluacion);
     inscripcionesExamen[idxInsc] = actualizada;
 
-    if (evaluacion.aprobado) {
+    final conv = convocatoriasExamen.where((c) => c.id == inscripcion.convocatoriaId).firstOrNull;
+    final rubros = conv?.rubrosActivos ?? SeccionExamen.values;
+    if (evaluacion.aprobadoPara(rubros)) {
       _promoverPorExamen(actualizada, evaluacion.evaluadoEnIso);
     }
 
@@ -2368,6 +3683,7 @@ class MotorDoyang {
     required int bloque,
     required String firmadoPor,
     required String firmadoEnIso,
+    String? firmaPngBase64Opcional,
     bool exigirPagoDerechoExamen = true,
   }) {
     final idxConv = _indiceConvocatoria(convocatoriaId);
@@ -2399,11 +3715,11 @@ class MotorDoyang {
         continue;
       }
       final ev = insc.evaluacionOpcional;
-      if (ev == null || !ev.tieneResultado) {
+      if (ev == null || !ev.tieneResultadoPara(convocatoria.rubrosActivos)) {
         sinCalificar.add(insc.id);
         continue;
       }
-      if (!ev.aprobado) {
+      if (!ev.aprobadoPara(convocatoria.rubrosActivos)) {
         noAprobados.add(insc.id);
         continue;
       }
@@ -2423,7 +3739,13 @@ class MotorDoyang {
 
     final bloquesActualizados = convocatoria.bloques
         .map((b) => b.numero == bloque
-            ? b.copyWith(firmadoPorOpcional: firmadoPor.trim(), firmadoEnIsoOpcional: firmadoEnIso)
+            ? b.copyWith(
+                firmadoPorOpcional: firmadoPor.trim(),
+                firmadoEnIsoOpcional: firmadoEnIso,
+                firmaPngBase64Opcional: firmaPngBase64Opcional,
+                reabierto: false,
+                limpiarRespaldo: true,
+              )
             : b)
         .toList();
     convocatoriasExamen[idxConv] = convocatoria.copyWith(bloques: bloquesActualizados);
@@ -2445,11 +3767,202 @@ class MotorDoyang {
         'bloque': bloque,
         'firmadoPor': firmadoPor.trim(),
         'firmadoEnIso': firmadoEnIso,
+        'firmaPngBase64Opcional': ?firmaPngBase64Opcional,
         'resultado': resultado.toJson(),
       },
       fechaIso: firmadoEnIso,
     );
     return resultado;
+  }
+
+  /// Reabre un bloque que fue firmado por error antes de terminar de calificar.
+  void reabrirBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el jefe general o recepción pueden reabrir un bloque firmado.',
+      );
+    }
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final bloqueDatos = conv.bloque(bloque);
+    if (bloqueDatos == null) {
+      throw ArgumentError('Ese bloque no existe en la convocatoria.');
+    }
+    if (!bloqueDatos.firmado) return;
+    final evals = <String, dynamic>{};
+    for (final ins in inscripcionesExamen) {
+      if (ins.convocatoriaId == convocatoriaId && ins.bloqueOpcional == bloque) {
+        if (ins.evaluacionOpcional != null) {
+          evals[ins.id] = ins.evaluacionOpcional!.toJson();
+        }
+      }
+    }
+    final respaldo = <String, dynamic>{
+      'firmadoPorOpcional': bloqueDatos.firmadoPorOpcional,
+      'firmadoEnIsoOpcional': bloqueDatos.firmadoEnIsoOpcional,
+      'firmaPngBase64Opcional': bloqueDatos.firmaPngBase64Opcional,
+      'destacadoInscripcionIdOpcional': bloqueDatos.destacadoInscripcionIdOpcional,
+      'comentarioGeneralOpcional': bloqueDatos.comentarioGeneralOpcional,
+      'evaluaciones': evals,
+    };
+    final bloques = conv.bloques
+        .map(
+          (b) => b.numero == bloque
+              ? b.copyWith(
+                  limpiarFirma: true,
+                  reabierto: true,
+                  respaldoAntesReabrirOpcional: respaldo,
+                )
+              : b,
+        )
+        .toList();
+    final actualizada = conv.copyWith(bloques: bloques);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+  }
+
+  /// Descarta los cambios hechos tras reabrir un bloque y lo deja como estaba firmado.
+  void descartarCambiosBloque({
+    required String convocatoriaId,
+    required int bloque,
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.recepcion) {
+      throw StateError(
+        'Solo el jefe general o recepción pueden descartar cambios del bloque.',
+      );
+    }
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final bloqueDatos = conv.bloque(bloque);
+    if (bloqueDatos == null || !bloqueDatos.reabierto) return;
+    final respaldo = bloqueDatos.respaldoAntesReabrirOpcional;
+    if (respaldo == null) return;
+    final evals = respaldo['evaluaciones'] is Map
+        ? Map<String, dynamic>.from(respaldo['evaluaciones'] as Map)
+        : const <String, dynamic>{};
+    for (var i = 0; i < inscripcionesExamen.length; i++) {
+      final ins = inscripcionesExamen[i];
+      if (ins.convocatoriaId == convocatoriaId && ins.bloqueOpcional == bloque) {
+        final raw = evals[ins.id];
+        final restaurada = raw is Map
+            ? EvaluacionExamen.fromJson(Map<String, dynamic>.from(raw))
+            : null;
+        inscripcionesExamen[i] = restaurada != null
+            ? ins.copyWith(evaluacionOpcional: restaurada)
+            : ins.copyWith(limpiarEvaluacion: true);
+        _encolarOutbox(
+          tipoOperacion: 'ACTUALIZAR_INSCRIPCION_EXAMEN',
+          entidadId: inscripcionesExamen[i].id,
+          payload: inscripcionesExamen[i].toJson(),
+        );
+      }
+    }
+    final dest = respaldo['destacadoInscripcionIdOpcional'] as String?;
+    final com = respaldo['comentarioGeneralOpcional'] as String?;
+    final bloques = conv.bloques
+        .map(
+          (b) => b.numero == bloque
+              ? b.copyWith(
+                  firmadoPorOpcional: respaldo['firmadoPorOpcional'] as String?,
+                  firmadoEnIsoOpcional: respaldo['firmadoEnIsoOpcional'] as String?,
+                  firmaPngBase64Opcional: respaldo['firmaPngBase64Opcional'] as String?,
+                  destacadoInscripcionIdOpcional: dest,
+                  limpiarDestacado: dest == null,
+                  comentarioGeneralOpcional: com ?? '',
+                  reabierto: false,
+                  limpiarRespaldo: true,
+                )
+              : b,
+        )
+        .toList();
+    final actualizada = conv.copyWith(bloques: bloques);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+  }
+
+  /// Marca o desmarca al alumno destacado de un bloque (solo 1 por bloque).
+  void marcarDestacadoBloque({
+    required String convocatoriaId,
+    required int bloque,
+    required String? inscripcionId,
+  }) {
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final bloqueDatos = conv.bloque(bloque);
+    if (bloqueDatos == null) {
+      throw ArgumentError('Ese bloque no existe en la convocatoria.');
+    }
+    if (bloqueDatos.firmado) {
+      throw StateError('El bloque $bloque ya está firmado.');
+    }
+    final nuevoId = bloqueDatos.destacadoInscripcionIdOpcional == inscripcionId
+        ? null
+        : inscripcionId;
+    final bloques = conv.bloques
+        .map(
+          (b) => b.numero == bloque
+              ? b.copyWith(
+                  destacadoInscripcionIdOpcional: nuevoId,
+                  limpiarDestacado: nuevoId == null,
+                )
+              : b,
+        )
+        .toList();
+    final actualizada = conv.copyWith(bloques: bloques);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+  }
+
+  /// Guarda el comentario general del bloque (queda en el acta, no se envía a papás).
+  void guardarComentarioGeneralBloque({
+    required String convocatoriaId,
+    required int bloque,
+    required String comentario,
+  }) {
+    final idx = convocatoriasExamen.indexWhere((c) => c.id == convocatoriaId);
+    if (idx < 0) throw ArgumentError('Convocatoria no encontrada.');
+    final conv = convocatoriasExamen[idx];
+    final bloqueDatos = conv.bloque(bloque);
+    if (bloqueDatos == null) {
+      throw ArgumentError('Ese bloque no existe en la convocatoria.');
+    }
+    if (bloqueDatos.firmado) {
+      throw StateError('El bloque $bloque ya está firmado.');
+    }
+    final bloques = conv.bloques
+        .map(
+          (b) => b.numero == bloque
+              ? b.copyWith(comentarioGeneralOpcional: comentario.trim())
+              : b,
+        )
+        .toList();
+    final actualizada = conv.copyWith(bloques: bloques);
+    convocatoriasExamen[idx] = actualizada;
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
   }
 
   // ===========================================================================
@@ -2508,6 +4021,19 @@ class MotorDoyang {
             firmas.add(_aplicarFirmaRemota(cambio));
           case 'REGISTRAR_ASISTENCIA':
             _aplicarAsistenciaRemota(cambio);
+          case 'GUARDAR_GRADO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              grados,
+              GradoCinta.fromJson(cambio.payload),
+              (g) => g.id,
+            );
+            grados.sort((a, b) => a.orden.compareTo(b.orden));
+          case 'ELIMINAR_GRADO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            grados.removeWhere((g) => g.id == cambio.entidadId);
           case 'REGISTRAR_TUTOR':
             _soloDeRecepcion(cambio);
             if (hayPropioMasNuevo(cambio)) break;
@@ -2840,13 +4366,44 @@ class MotorDoyang {
     if (alumnoId is! String || fechaDiaIso is! String) {
       throw StateError('la asistencia llegó incompleta');
     }
+    final estadoTexto = cambio.payload['estado'] as String?;
+    final estado = estadoTexto == null
+        ? EstadoAsistencia.presente
+        : EstadoAsistencia.values.firstWhere(
+            (e) => e.name == estadoTexto,
+            orElse: () => EstadoAsistencia.presente,
+          );
+    final grupoId = cambio.payload['grupoIdOpcional'] as String?;
     final metodoTexto = cambio.payload['metodo'];
     final metodo = MetodoAsistencia.values.firstWhere(
       (m) => m.name == metodoTexto,
       orElse: () => MetodoAsistencia.manual,
     );
-    // Otro aparato de recepción ya la había pasado: no es un error.
-    if (asistencias.any((a) => a.alumnoId == alumnoId && a.fechaDiaIso == fechaDiaIso)) {
+    final idxExistente = asistencias.indexWhere(
+      (a) => a.alumnoId == alumnoId && a.fechaDiaIso == fechaDiaIso,
+    );
+    if (idxExistente >= 0) {
+      final previa = asistencias[idxExistente];
+      asistencias[idxExistente] = previa.copyWith(
+        estado: estado,
+        grupoIdOpcional: grupoId,
+      );
+      return;
+    }
+    if (estado != EstadoAsistencia.presente || grupoId != null) {
+      final registro = Asistencia(
+        id: (cambio.payload['id'] as String?) ?? _siguienteId('asist'),
+        academiaId: academia.id,
+        alumnoId: alumnoId,
+        fechaDiaIso: fechaDiaIso,
+        registradaEnIso:
+            (cambio.payload['registradaEnIso'] as String?) ?? ahoraIso(),
+        metodo: metodo,
+        registradaPorUsuarioId: cambio.usuarioOrigen,
+        estado: estado,
+        grupoIdOpcional: grupoId,
+      );
+      asistencias.add(registro);
       return;
     }
     registrarAsistencia(
@@ -2868,11 +4425,17 @@ class MotorDoyang {
     return r;
   }
 
-  bool _aproboEnBloqueFirmado(InscripcionExamen insc) =>
-      !insc.falto &&
-      (insc.evaluacionOpcional?.aprobado ?? false) &&
-      (_bloqueDeInscripcion(insc)?.firmado ?? false) &&
-      _puedeSubir(insc);
+  bool _aproboEnBloqueFirmado(InscripcionExamen insc) {
+    final rubros = convocatoriasExamen
+            .where((c) => c.id == insc.convocatoriaId)
+            .firstOrNull
+            ?.rubrosActivos ??
+        SeccionExamen.values;
+    return !insc.falto &&
+        (insc.evaluacionOpcional?.aprobadoPara(rubros) ?? false) &&
+        (_bloqueDeInscripcion(insc)?.firmado ?? false) &&
+        _puedeSubir(insc);
+  }
 
   /// Aprobaron en un bloque firmado y solo les falta pagar su examen.
   List<InscripcionExamen> pendientesDePagoExamen(String convocatoriaId) =>
@@ -2912,8 +4475,13 @@ class MotorDoyang {
     if (bloque == null || !bloque.firmado) {
       throw StateError('El bloque de este alumno todavía no se firma.');
     }
+    final rubros = convocatoriasExamen
+            .where((c) => c.id == insc.convocatoriaId)
+            .firstOrNull
+            ?.rubrosActivos ??
+        SeccionExamen.values;
     final ev = insc.evaluacionOpcional;
-    if (ev == null || !ev.aprobado) {
+    if (ev == null || !ev.aprobadoPara(rubros)) {
       throw StateError('Este alumno no aprobó el examen.');
     }
     final cargo = cargos.firstWhere(
@@ -3955,9 +5523,16 @@ class MotorDoyang {
         'torneos': torneos.map((t) => t.toJson()).toList(),
         'inscripcionesTorneo':
             inscripcionesTorneo.map((i) => i.toJson()).toList(),
+        if (eventosCalendario.isNotEmpty)
+          'eventosCalendario':
+              eventosCalendario.map((e) => e.toJson()).toList(),
         'colaOutbox': colaOutbox.map((e) => e.toJson()).toList(),
         'bitacoraAuditoria':
             bitacoraAuditoria.map((b) => b.toJson()).toList(),
+        'puestosPersonal': puestosPersonal.map((p) => p.toJson()).toList(),
+        'personalAcademia': personalAcademia.map((p) => p.toJson()).toList(),
+        'pagosSueldo': pagosSueldo.map((p) => p.toJson()).toList(),
+        'gruposAcademia': gruposAcademia.map((g) => g.toJson()).toList(),
         'secuenciaInterna': _secuenciaInterna,
         'ultimaSecuenciaCambiosRemotos': ultimaSecuenciaCambiosRemotos,
         'ultimoCambioRemotoIdOpcional': ultimoCambioRemotoIdOpcional,
@@ -4067,6 +5642,13 @@ class MotorDoyang {
             ),
           )
           .toList(),
+      eventosCalendario: (json['eventosCalendario'] as List<dynamic>?)
+          ?.map(
+            (item) => EventoCalendario.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList(),
       colaOutbox: (json['colaOutbox'] as List<dynamic>?)
           ?.map(
             (item) =>
@@ -4078,6 +5660,31 @@ class MotorDoyang {
             (item) => EntradaBitacoraAuditoria.fromJson(
               Map<String, dynamic>.from(item as Map),
             ),
+          )
+          .toList(),
+      puestosPersonal: (json['puestosPersonal'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                PuestoPersonal.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      personalAcademia: (json['personalAcademia'] as List<dynamic>?)
+          ?.map(
+            (item) => PersonalAcademia.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList(),
+      pagosSueldo: (json['pagosSueldo'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                PagoSueldo.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      gruposAcademia: (json['gruposAcademia'] as List<dynamic>?)
+          ?.map(
+            (item) =>
+                GrupoAcademia.fromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList(),
       secuenciaInterna: (json['secuenciaInterna'] as int?) ?? 100,

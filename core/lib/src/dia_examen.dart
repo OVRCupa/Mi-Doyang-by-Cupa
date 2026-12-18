@@ -95,14 +95,17 @@ class FaltanteDeFirma {
 /// Se revisa antes de firmar, tanto en la tablet como en la computadora.
 List<FaltanteDeFirma> faltantesParaFirmar(
   List<InscripcionExamen> inscripcionesDeLaConvocatoria,
-  int bloque,
-) {
+  int bloque, {
+  List<SeccionExamen> rubrosActivos = SeccionExamen.values,
+}) {
   return filasDeBloqueExamen(inscripcionesDeLaConvocatoria, bloque)
       .expand((fila) => fila)
-      .where((i) => !(i.evaluacionOpcional?.tieneResultado ?? false))
+      .where((i) =>
+          !(i.evaluacionOpcional?.tieneResultadoPara(rubrosActivos) ?? false))
       .map((i) => FaltanteDeFirma(
             i,
-            i.evaluacionOpcional?.seccionesFaltantes ?? SeccionExamen.values,
+            i.evaluacionOpcional?.seccionesFaltantesPara(rubrosActivos) ??
+                rubrosActivos,
           ))
       .toList();
 }

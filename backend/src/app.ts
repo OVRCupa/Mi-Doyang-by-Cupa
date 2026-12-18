@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { firmarJwtDoyang, verificarJwtDoyang, type ClaimsSesionDoyang } from './auth.ts';
 import {
@@ -215,6 +215,18 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
     return ponerCambiosRecientes(vistaSinodal(estado, sesion.convocatoriaId, sesion.sub), cambios);
   };
 
+  const otpFamilia = new Map<
+    string,
+    {
+      codigoHash: string;
+      expiraMs: number;
+      intentos: number;
+      academiaId: string;
+      tutorId: string;
+      nombreTutor: string;
+    }
+  >();
+
   return createServer(async (req, res) => {
     const origen = req.headers.origin ?? '';
     const origenPermitidoCors = origenes.has('*') ? '*' : origenes.has(origen) ? origen : '';
@@ -370,6 +382,144 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
         return;
       }
 
+      // 3c. Mi Doyang Familia: solicitud y verificación de código OTP de 6 dígitos por WhatsApp
+      if (req.method === 'POST' && ruta === '/api/v1/familia/otp/solicitar') {
+        const ip = ipDelCliente(req, proxies);
+        const llave = `otp|${ip}`;
+        if (estaBloqueado(llave)) {
+          responderJson(
+            res,
+            429,
+            { error: 'Demasiados intentos. Espera un minuto antes de pedir otro código.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const digitos = String(body.telefonoWhatsapp ?? '').replace(/\D/g, '').slice(-10);
+        if (digitos.length !== 10) {
+          responderJson(res, 400, { error: 'Escribe tu WhatsApp a 10 dígitos.' }, origenPermitidoCors);
+          return;
+        }
+        const academiaId =
+          typeof body.academiaId === 'string' && body.academiaId.trim()
+            ? body.academiaId.trim()
+            : 'acad-leones-tkd';
+        const estado = await repo.obtenerSnapshotAcademia(academiaId);
+        const tutores = Array.isArray(estado?.tutores)
+          ? (estado.tutores as Array<Record<string, unknown>>)
+          : [];
+        const tutor = tutores.find((t) => {
+          if (!t || t.bloqueadoArco === true) return false;
+          const p = String(t.telefonoWhatsapp ?? '').replace(/\D/g, '').slice(-10);
+          const a = String(t.telefonoAlternoOpcional ?? '').replace(/\D/g, '').slice(-10);
+          return p === digitos || a === digitos;
+        });
+        if (!tutor || typeof tutor.id !== 'string') {
+          anotarFallo(llave);
+          responderJson(
+            res,
+            404,
+            { error: 'No encontramos un tutor registrado con ese WhatsApp.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const codigo = String(randomInt(100000, 1000000));
+        const expiraMs = Date.now() + 10 * 60 * 1000;
+        otpFamilia.set(`${academiaId}|${digitos}`, {
+          codigoHash: createHash('sha256').update(codigo).digest('hex'),
+          expiraMs,
+          intentos: 0,
+          academiaId,
+          tutorId: tutor.id,
+          nombreTutor: String(tutor.nombreCompleto ?? 'Tutor'),
+        });
+        responderJson(
+          res,
+          200,
+          {
+            ok: true,
+            expiraEnIso: new Date(expiraMs).toISOString(),
+            tutorNombre: String(tutor.nombreCompleto ?? 'Tutor'),
+            ...(process.env.MI_DOYANG_OTP_DEV === '1' ? { codigoPrueba: codigo } : {}),
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && ruta === '/api/v1/familia/otp/verificar') {
+        const ip = ipDelCliente(req, proxies);
+        const llave = `otp|${ip}`;
+        if (estaBloqueado(llave)) {
+          responderJson(
+            res,
+            429,
+            { error: 'Demasiados intentos. Espera un minuto.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const digitos = String(body.telefonoWhatsapp ?? '').replace(/\D/g, '').slice(-10);
+        const codigo = String(body.codigo ?? '').replace(/\D/g, '');
+        const academiaId =
+          typeof body.academiaId === 'string' && body.academiaId.trim()
+            ? body.academiaId.trim()
+            : 'acad-leones-tkd';
+        const registro = otpFamilia.get(`${academiaId}|${digitos}`);
+        if (!registro || registro.expiraMs <= Date.now()) {
+          anotarFallo(llave);
+          responderJson(
+            res,
+            401,
+            { error: 'El código expiró o no es válido. Solicita uno nuevo.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const hash = createHash('sha256').update(codigo).digest('hex');
+        if (hash !== registro.codigoHash) {
+          registro.intentos += 1;
+          anotarFallo(llave);
+          if (registro.intentos >= 5) otpFamilia.delete(`${academiaId}|${digitos}`);
+          responderJson(res, 401, { error: 'Código incorrecto.' }, origenPermitidoCors);
+          return;
+        }
+        otpFamilia.delete(`${academiaId}|${digitos}`);
+        perdonarFallo(llave);
+        const dispositivoId = `fam-${randomBytes(8).toString('hex')}`;
+        const tokenJwt = firmarJwtDoyang(
+          {
+            sub: registro.tutorId,
+            academiaId: registro.academiaId,
+            rol: 'tutor',
+            nombre: registro.nombreTutor,
+            tutorId: registro.tutorId,
+            tutorIdOpcional: registro.tutorId,
+            dispositivoId,
+          },
+          opciones.jwtSecret,
+        );
+        responderJson(
+          res,
+          200,
+          {
+            token: tokenJwt,
+            usuario: {
+              id: registro.tutorId,
+              nombre: registro.nombreTutor,
+              rol: 'tutor',
+              tutorIdOpcional: registro.tutorId,
+              academiaId: registro.academiaId,
+            },
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
       // 3b. El celular del instructor o del papá canjea su código de un solo uso por su sesión
       if (req.method === 'POST' && ruta === '/api/v1/dispositivos/vincular') {
         const body = await leerJsonBody(req);
@@ -504,6 +654,119 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
               tutorIdOpcional: titular.tutorId ?? null,
             },
           },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      // 3c. Inscripción pública por QR (Mi Doyang Familia / Mini Web App iPhone)
+      if (req.method === 'GET' && ruta === '/api/v1/publico/inscripcion') {
+        const academiaId = url.searchParams.get('academiaId') || 'academia-1';
+        const codigo = (url.searchParams.get('codigo') || '').trim();
+        const estado = await repo.obtenerSnapshotAcademia(academiaId);
+        const qrActual =
+          estado && typeof estado === 'object'
+            ? (estado as Record<string, unknown>).codigoQrInscripcion
+            : undefined;
+        if (!estado || !codigo || qrActual !== codigo) {
+          responderJson(
+            res,
+            404,
+            { error: 'El código QR de inscripción no es válido o ya fue renovado.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const acad = (estado.academia ?? {}) as Record<string, unknown>;
+        responderJson(
+          res,
+          200,
+          {
+            academia: {
+              id: acad.id ?? academiaId,
+              nombre: acad.nombre ?? 'Mi Doyang',
+              lema: acad.lema ?? '',
+              colorPrimarioHex: acad.colorPrimarioHex ?? '#031D38',
+              logoBase64Opcional: acad.logoBase64Opcional ?? null,
+            },
+            grados: Array.isArray(estado.grados) ? estado.grados : [],
+          },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      if (req.method === 'POST' && ruta === '/api/v1/publico/inscripcion') {
+        const body = await leerJsonBody(req);
+        const academiaId =
+          typeof body.academiaId === 'string' && body.academiaId.trim()
+            ? body.academiaId.trim()
+            : 'academia-1';
+        const codigo = typeof body.codigo === 'string' ? body.codigo.trim() : '';
+        const estado = await repo.obtenerSnapshotAcademia(academiaId);
+        const qrActual =
+          estado && typeof estado === 'object'
+            ? (estado as Record<string, unknown>).codigoQrInscripcion
+            : undefined;
+        if (!estado || !codigo || qrActual !== codigo) {
+          responderJson(
+            res,
+            403,
+            { error: 'El código QR de inscripción no es válido o ya fue renovado.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const whatsapp = String(body.whatsappTutor ?? '').replace(/\D/g, '');
+        const nombreTutor = String(body.nombreTutor ?? '').trim();
+        const nombresAlumno = String(body.nombresAlumno ?? '').trim();
+        const apellidosAlumno = String(body.apellidosAlumno ?? '').trim();
+        if (!nombreTutor || !nombresAlumno || !apellidosAlumno || whatsapp.length !== 10) {
+          responderJson(
+            res,
+            400,
+            { error: 'Faltan datos obligatorios o el WhatsApp no tiene 10 dígitos.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const copia = { ...(estado as Record<string, unknown>) };
+        const pendientes = Array.isArray(copia.inscripcionesPendientes)
+          ? [...(copia.inscripcionesPendientes as Record<string, unknown>[])]
+          : [];
+        const solicitud = {
+          id: `sol-${randomBytes(6).toString('hex')}`,
+          creadoEnIso: new Date().toISOString(),
+          estado: 'pendiente',
+          nombreTutor,
+          whatsappTutor: whatsapp,
+          whatsappAlternoOpcional:
+            typeof body.whatsappAlternoOpcional === 'string'
+              ? body.whatsappAlternoOpcional.replace(/\D/g, '') || null
+              : null,
+          correoTutorOpcional:
+            typeof body.correoTutorOpcional === 'string'
+              ? body.correoTutorOpcional.trim() || null
+              : null,
+          nombresAlumno,
+          apellidosAlumno,
+          fechaNacimientoIso: String(body.fechaNacimientoIso ?? '2016-01-01'),
+          rama: body.rama === 'femenil' ? 'femenil' : 'varonil',
+          gradoActualId: String(body.gradoActualId ?? 'kup-10'),
+          tipoSangreOpcional: body.tipoSangreOpcional ?? null,
+          tipoSeguroOpcional: body.tipoSeguroOpcional ?? null,
+          numeroSeguroOpcional: body.numeroSeguroOpcional ?? null,
+          alergiasCuidadosOpcional: body.alergiasCuidadosOpcional ?? null,
+          diagnosticoOpcional: body.diagnosticoOpcional ?? null,
+          infoMedicaImportanteOpcional: body.infoMedicaImportanteOpcional ?? null,
+        };
+        pendientes.push(solicitud);
+        copia.inscripcionesPendientes = pendientes;
+        await repo.procesarLoteOutbox(academiaId, 'publico-qr', 'dueno', [], copia);
+        responderJson(
+          res,
+          201,
+          { ok: true, solicitudId: solicitud.id },
           origenPermitidoCors,
         );
         return;
@@ -1063,6 +1326,208 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
           return;
         }
         responderJson(res, 200, { ok: true, dispositivoId }, origenPermitidoCors);
+        return;
+      }
+
+      // 11. Mi Doyang Familia: el tutor ve y corrige los datos médicos solo de su propio hijo
+      if (req.method === 'PATCH' && ruta === '/api/v1/familia/alumnos/salud') {
+        if (sesion.rol !== 'tutor' || !sesion.tutorId) {
+          responderJson(
+            res,
+            403,
+            { error: 'Solo el padre o tutor puede editar los datos médicos de su hijo.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const alumnoId = typeof body.alumnoId === 'string' ? body.alumnoId.trim() : '';
+        if (!alumnoId) {
+          responderJson(res, 400, { error: 'Falta el alumnoId.' }, origenPermitidoCors);
+          return;
+        }
+        const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+        if (!estado || !Array.isArray(estado.alumnos)) {
+          responderJson(res, 404, { error: 'Academia sin alumnos.' }, origenPermitidoCors);
+          return;
+        }
+        const copia = { ...(estado as Record<string, unknown>) };
+        const alumnos = [...(copia.alumnos as Record<string, unknown>[])];
+        const idx = alumnos.findIndex((a) => a.id === alumnoId);
+        if (idx < 0 || alumnos[idx].tutorId !== sesion.tutorId) {
+          responderJson(
+            res,
+            403,
+            { error: 'No puedes editar los datos médicos de un alumno que no es tu hijo.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        alumnos[idx] = {
+          ...alumnos[idx],
+          ...(body.tipoSangreOpcional !== undefined
+            ? { tipoSangreOpcional: body.tipoSangreOpcional }
+            : {}),
+          ...(body.tipoSeguroOpcional !== undefined
+            ? { tipoSeguroOpcional: body.tipoSeguroOpcional }
+            : {}),
+          ...(body.numeroSeguroOpcional !== undefined
+            ? { numeroSeguroOpcional: body.numeroSeguroOpcional }
+            : {}),
+          ...(body.alergiasCuidadosOpcional !== undefined
+            ? { alergiasCuidadosOpcional: body.alergiasCuidadosOpcional }
+            : {}),
+          ...(body.diagnosticoOpcional !== undefined
+            ? { diagnosticoOpcional: body.diagnosticoOpcional }
+            : {}),
+          ...(body.infoMedicaImportanteOpcional !== undefined
+            ? { infoMedicaImportanteOpcional: body.infoMedicaImportanteOpcional }
+            : {}),
+        };
+        copia.alumnos = alumnos;
+        await repo.procesarLoteOutbox(
+          sesion.academiaId,
+          sesion.sub,
+          'dueno',
+          [],
+          copia,
+        );
+        responderJson(res, 200, { ok: true, alumno: alumnos[idx] }, origenPermitidoCors);
+        return;
+      }
+
+      // 12. Generar o renovar QR de inscripción pública de la academia
+      if (req.method === 'POST' && ruta === '/api/v1/familia/qr-inscripcion') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          responderJson(res, 403, { error: 'Acceso denegado.' }, origenPermitidoCors);
+          return;
+        }
+        const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+        const copia = { ...((estado ?? {}) as Record<string, unknown>) };
+        const nuevoCodigo = `INS-${randomBytes(8).toString('hex').toUpperCase()}`;
+        copia.codigoQrInscripcion = nuevoCodigo;
+        await repo.procesarLoteOutbox(
+          sesion.academiaId,
+          sesion.sub,
+          sesion.rol,
+          [],
+          copia,
+        );
+        responderJson(
+          res,
+          200,
+          { ok: true, codigo: nuevoCodigo, academiaId: sesion.academiaId },
+          origenPermitidoCors,
+        );
+        return;
+      }
+
+      // 13. Aprobar o rechazar una inscripción pendiente enviada por QR
+      if (
+        req.method === 'POST' &&
+        ruta === '/api/v1/familia/inscripciones-pendientes/resolver'
+      ) {
+        if (!esRolAdministrativo(sesion.rol) && sesion.rol !== 'instructor') {
+          responderJson(res, 403, { error: 'Acceso denegado.' }, origenPermitidoCors);
+          return;
+        }
+        const body = await leerJsonBody(req);
+        const solicitudId =
+          typeof body.solicitudId === 'string' ? body.solicitudId.trim() : '';
+        const aprobar = body.aprobar === true;
+        const grupoIdOpcional =
+          typeof body.grupoId === 'string' && body.grupoId.trim()
+            ? body.grupoId.trim()
+            : null;
+        const estado = await repo.obtenerSnapshotAcademia(sesion.academiaId);
+        const copia = { ...((estado ?? {}) as Record<string, unknown>) };
+        const pendientes = Array.isArray(copia.inscripcionesPendientes)
+          ? [...(copia.inscripcionesPendientes as Record<string, unknown>[])]
+          : [];
+        const sIdx = pendientes.findIndex((p) => p.id === solicitudId);
+        if (sIdx < 0) {
+          responderJson(
+            res,
+            404,
+            { error: 'Solicitud de inscripción no encontrada.' },
+            origenPermitidoCors,
+          );
+          return;
+        }
+        const sol = pendientes[sIdx];
+        if (aprobar) {
+          const tutores = Array.isArray(copia.tutores)
+            ? [...(copia.tutores as Record<string, unknown>[])]
+            : [];
+          const alumnos = Array.isArray(copia.alumnos)
+            ? [...(copia.alumnos as Record<string, unknown>[])]
+            : [];
+          const whatsapp = String(sol.whatsappTutor ?? '');
+          let tutor = tutores.find(
+            (t) => String(t.whatsapp ?? '').replace(/\D/g, '') === whatsapp,
+          );
+          if (!tutor) {
+            tutor = {
+              id: `tut-${randomBytes(5).toString('hex')}`,
+              academiaId: sesion.academiaId,
+              nombreCompleto: sol.nombreTutor,
+              whatsapp,
+              whatsappAlternoOpcional: sol.whatsappAlternoOpcional ?? null,
+              correoOpcional: sol.correoTutorOpcional ?? null,
+              consentimientoTutorAceptado: true,
+              avisoPrivacidadAceptado: true,
+            };
+            tutores.push(tutor);
+          }
+          const nuevoAlumno = {
+            id: `alu-${randomBytes(5).toString('hex')}`,
+            academiaId: sesion.academiaId,
+            tutorId: tutor.id,
+            nombres: sol.nombresAlumno,
+            apellidos: sol.apellidosAlumno,
+            fechaNacimientoIso: sol.fechaNacimientoIso ?? '2016-01-01',
+            rama: sol.rama ?? 'varonil',
+            gradoActualId: sol.gradoActualId ?? 'kup-10',
+            fechaInicioGradoIso: new Date().toISOString().slice(0, 10),
+            clasesEnGradoActual: 0,
+            activo: true,
+            tipoSangreOpcional: sol.tipoSangreOpcional ?? null,
+            tipoSeguroOpcional: sol.tipoSeguroOpcional ?? null,
+            numeroSeguroOpcional: sol.numeroSeguroOpcional ?? null,
+            alergiasCuidadosOpcional: sol.alergiasCuidadosOpcional ?? null,
+            diagnosticoOpcional: sol.diagnosticoOpcional ?? null,
+            infoMedicaImportanteOpcional: sol.infoMedicaImportanteOpcional ?? null,
+          };
+          alumnos.push(nuevoAlumno);
+          if (grupoIdOpcional && Array.isArray(copia.gruposAcademia)) {
+            const grupos = [...(copia.gruposAcademia as Record<string, unknown>[])];
+            const gIdx = grupos.findIndex((g) => g.id === grupoIdOpcional);
+            if (gIdx >= 0) {
+              const ids = Array.isArray(grupos[gIdx].alumnosIds)
+                ? [...(grupos[gIdx].alumnosIds as string[])]
+                : [];
+              ids.push(String(nuevoAlumno.id));
+              grupos[gIdx] = { ...grupos[gIdx], alumnosIds: ids };
+              copia.gruposAcademia = grupos;
+            }
+          }
+          copia.tutores = tutores;
+          copia.alumnos = alumnos;
+        }
+        pendientes[sIdx] = {
+          ...sol,
+          estado: aprobar ? 'aprobada' : 'rechazada',
+          resueltaEnIso: new Date().toISOString(),
+        };
+        copia.inscripcionesPendientes = pendientes;
+        await repo.procesarLoteOutbox(
+          sesion.academiaId,
+          sesion.sub,
+          'dueno',
+          [],
+          copia,
+        );
+        responderJson(res, 200, { ok: true, aprobada: aprobar }, origenPermitidoCors);
         return;
       }
 

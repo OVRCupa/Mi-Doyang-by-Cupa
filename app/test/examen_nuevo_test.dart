@@ -8,7 +8,6 @@ import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/main.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
-import 'ayudas_alta.dart';
 
 void main() {
   final hoy = DateTime.now().toIso8601String().substring(0, 10);
@@ -59,6 +58,7 @@ void main() {
     await montar(tester, const Size(1366, 900));
 
     // 1. Se quitan los datos de ejemplo.
+    await tocar(tester, k('selector-vista-general'));
     await tocar(tester, k('nav-recepcion-5'));
     await tocar(tester, k('empezar-academia'));
     await tocar(tester, k('empezar-confirmar'));
@@ -70,28 +70,43 @@ void main() {
     expect(k('empezar-academia'), findsNothing);
 
     // Ninguna sección se rompe vacía.
-    for (var i = 0; i < 6; i++) {
+    for (final i in <int>[5, 1, 2, 4, 3, 0]) {
       await tocar(tester, k('nav-recepcion-$i'));
       expect(tester.takeException(), isNull, reason: 'sección $i vacía');
     }
 
     // 2. Alta: nada viene marcado ni inventado.
+    await tocar(tester, k('selector-vista-general'));
     await tocar(tester, k('nav-recepcion-1'));
-    final guardar =
-        find.widgetWithText(FilledButton, 'Guardar expediente con consentimientos');
-    await tocar(tester, guardar);
-    expect(estado().motor.alumnos, isEmpty);
-    await llenarAlta(tester);
-    await tocar(tester, find.textContaining('[Obligatorio menores]'));
-    await tocar(tester, find.textContaining('[Obligatorio] He leído'));
-    await tocar(tester, guardar);
+    expect(k('btn-pc-asistente-nuevo-alumno'), findsOneWidget);
+    final okAlta = ProviderScope.containerOf(
+          tester.element(find.byType(MiDoyangApp)),
+        )
+        .read(controladorDoyangProvider.notifier)
+        .registrarFamiliaYAlumno(
+          nombreTutor: 'Laura Test',
+          telefonoWhatsapp: '6621112233',
+          correoTutor: 'laura@ejemplo.mx',
+          parentesco: 'Madre',
+          nombreAlumno: 'Ana',
+          apellidosAlumno: 'Test',
+          fechaNacimientoIso: '10/05/2016',
+          sexoRama: SexoRama.femenil,
+          gradoActualId: 'grado-10-kup',
+          fechaUltimoGradoIso: hoyIso().split('-').reversed.join('/'),
+          horarioGrupo: 'A',
+          declaracionPatriaPotestad: true,
+          aceptoAvisoIntegral: true,
+          consentimientoSaludExpreso: false,
+          consentimientoFotoInterna: false,
+          consentimientoPromociones: false,
+        );
+    expect(okAlta, isTrue);
+    await tester.pumpAndSettle();
     expect(estado().avisoError, isNull);
     final alumno = estado().motor.alumnos.single;
-    expect(alumno.fechaUltimoGradoIso, '2026-06-15');
+    expect(alumno.fechaUltimoGradoIso, hoyIso());
     expect(alumno.sexoRama, SexoRama.femenil);
-    for (final casilla in tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile))) {
-      expect(casilla.value, isFalse, reason: 'cada familia acepta por su cuenta');
-    }
 
     // 3. Examen nuevo, hoy.
     await tocar(tester, k('nav-recepcion-2'));
@@ -106,18 +121,13 @@ void main() {
     final examen = estado().motor.convocatoriasExamen.single;
     expect(examen.titulo, 'Examen de prueba');
 
-    // 4. No cumple clases: se autoriza con motivo y queda en la bitácora.
+    // 4. No cumple clases: se acepta con excepción en 1 clic sin pedir motivo.
     await tocar(tester, k('btn-autorizar-examen-${alumno.id}'));
-    await tocar(tester, k('inscribir-autorizacion'));
-    await tocar(tester, k('inscribir-confirmar'));
-    expect(estado().motor.inscripcionesExamen, isEmpty);
-    await tester.enterText(k('inscribir-motivo'), 'Ya cumplía');
-    await tocar(tester, k('inscribir-confirmar'));
     final insc = estado().motor.inscripcionesExamen.single;
     expect(insc.excepcionAutorizada, isTrue);
     expect(
       estado().motor.bitacoraAuditoria.last.detalle,
-      contains('Ya cumplía'),
+      contains('Aceptado con excepción'),
     );
 
     // 5. Bloque, pago, calificación y firma.
@@ -236,17 +246,30 @@ void main() {
   ]) {
     testWidgets('alta y exámenes no se desbordan en $nombre', (tester) async {
       await montar(tester, tamano, letra: letra);
-      for (final i in <int>[1, 2]) {
-        await tocar(tester, k('nav-recepcion-$i'));
-        expect(tester.takeException(), isNull);
+      final esMovil = tamano.width < 600;
+      if (!esMovil) {
+        await tocar(tester, k('selector-vista-general'));
       }
+      await tocar(
+        tester,
+        k(esMovil ? 'selector-vista-integrantes' : 'nav-recepcion-1'),
+      );
+      expect(tester.takeException(), isNull);
+      if (esMovil) {
+        await tocar(tester, k('selector-vista-recepcion'));
+      }
+      await tocar(tester, k('nav-recepcion-2'));
+      expect(tester.takeException(), isNull);
       await tocar(tester, k('btn-autorizar-examen-alumno-sofia'));
       expect(tester.takeException(), isNull);
-      await tocar(tester, find.text('Cancelar'));
+      await tocar(tester, k('btn-deshacer-excepcion-alumno-sofia'));
       await tocar(tester, k('examen-nuevo'));
       expect(tester.takeException(), isNull);
       await tocar(tester, find.text('Cancelar'));
-      await tocar(tester, k('nav-recepcion-5'));
+      await tocar(
+        tester,
+        k(esMovil ? 'selector-vista-ajustes' : 'nav-recepcion-5'),
+      );
       await tocar(tester, k('empezar-academia'));
       expect(tester.takeException(), isNull);
     });

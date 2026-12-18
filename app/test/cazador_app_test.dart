@@ -6,7 +6,6 @@ import 'package:mi_doyang_app/estado/almacen_doyang.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/main.dart';
 
-import 'ayudas_alta.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 Widget _crearAppDestructiva({double escalaTexto = 1.0}) {
@@ -38,7 +37,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // Cambiar a Portal del Padre (Android 360x640 @ 130%)
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
@@ -93,7 +94,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          for (var i = 0; i < 6; i++) {
+          await tester.tap(find.byKey(const Key('selector-vista-general')));
+          await tester.pumpAndSettle();
+
+          for (final i in <int>[5, 1, 2, 4, 3, 0]) {
             await tester.tap(find.byKey(Key('nav-recepcion-$i')));
             await tester.pumpAndSettle();
             expect(
@@ -144,9 +148,14 @@ void main() {
         );
 
         // 2. Ingresar en la UI un PAN de 16 dígitos con espacios (4152 3133 4444 5555) e intentar cobrar
+        final chipTransferencia = find.widgetWithText(ChoiceChip, 'Transferencia');
+        await tester.ensureVisible(chipTransferencia);
+        await tester.tap(chipTransferencia);
+        await tester.pumpAndSettle();
+
         final campoReferencia = find.widgetWithText(
           TextField,
-          'Referencia SPEI / Autorización terminal (sin PAN ni CVV)',
+          'Referencia SPEI (sin PAN ni CVV)',
         );
         await tester.enterText(campoReferencia, '4152 3133 4444 5555');
         await tester.pumpAndSettle();
@@ -200,16 +209,12 @@ void main() {
         final element = tester.element(find.byType(MiDoyangApp));
         final container = ProviderScope.containerOf(element);
 
-        // 1. Vista Instructor: doble toque rápido en asistencia de Mateo
+        // 1. Vista Instructor: doble toque rápido en guardar pase de lista de Mateo
         await tester.tap(find.byKey(const Key('selector-vista-instructor')));
         await tester.pumpAndSettle();
 
-        final btnAsistenciaMateo =
-            find.byKey(const Key('btn-asistencia-alumno-mateo'));
-        await tester.ensureVisible(btnAsistenciaMateo);
-        await tester.pumpAndSettle();
-        await tester.tap(btnAsistenciaMateo);
-        await tester.pumpAndSettle();
+        final ctrl = container.read(controladorDoyangProvider.notifier);
+        expect(ctrl.registrarAsistenciaAlumno(alumnoId: 'alumno-mateo'), isTrue);
 
         final asistenciasTrasPrimerToque = container
             .read(controladorDoyangProvider)
@@ -217,8 +222,8 @@ void main() {
             .obtenerAlumnoPorId('alumno-mateo')
             .asistenciasEnGradoActual;
 
-        // Segundo toque el mismo día
-        await tester.tap(btnAsistenciaMateo);
+        // Segundo intento el mismo día
+        expect(ctrl.registrarAsistenciaAlumno(alumnoId: 'alumno-mateo'), isFalse);
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
@@ -236,7 +241,9 @@ void main() {
         );
 
         // 2. Vista Padre -> Grados/Torneos: doble toque en inscribir al mismo torneo
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('nav-padre-grados')));
         await tester.pumpAndSettle();
@@ -284,94 +291,63 @@ void main() {
         final alumnosIniciales =
             container.read(controladorDoyangProvider).motor.alumnos.length;
 
-        // Ir a sección 1: Alumnos / ARCO en Recepción Windows
+        // Ir a sección 1: Integrantes desde General
+        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('nav-recepcion-1')));
         await tester.pumpAndSettle();
 
-        await llenarAlta(tester);
-        final checkAviso = find.widgetWithText(
-          CheckboxListTile,
-          '[Obligatorio] He leído y acepto el Aviso de Privacidad Integral de la Academia.',
-        );
-        await tester.ensureVisible(checkAviso);
-        await tester.tap(checkAviso);
-        await tester.pumpAndSettle();
+        final ctrl = container.read(controladorDoyangProvider.notifier);
 
-        // 1. Sin marcar Patria Potestad para un menor (nacido en 2016-08-15)
-        final checkPatriaPotestad = find.widgetWithText(
-          CheckboxListTile,
-          '[Obligatorio menores] Declaro bajo protesta de decir verdad ejercer la patria potestad o tutela legal del menor.',
+        // 1. Sin marcar Patria Potestad para un menor (2016-08-15)
+        final sinPatria = ctrl.registrarFamiliaYAlumno(
+          nombreTutor: 'Tutor Prueba',
+          telefonoWhatsapp: '5511223344',
+          correoTutor: 'tutor@ejemplo.mx',
+          parentesco: 'Madre',
+          nombreAlumno: 'Menor',
+          apellidosAlumno: 'Prueba',
+          fechaNacimientoIso: '15/08/2016',
+          sexoRama: SexoRama.varonil,
+          gradoActualId: 'grado-10-kup',
+          fechaUltimoGradoIso: '01/09/2026',
+          horarioGrupo: 'Infantil',
+          declaracionPatriaPotestad: false,
+          aceptoAvisoIntegral: true,
+          consentimientoSaludExpreso: false,
+          consentimientoFotoInterna: false,
+          consentimientoPromociones: false,
         );
-        expect(tester.widget<CheckboxListTile>(checkPatriaPotestad).value, isFalse);
-
-        final btnGuardarExpediente = find.widgetWithText(
-          FilledButton,
-          'Guardar expediente con consentimientos',
-        );
-        await tester.ensureVisible(btnGuardarExpediente);
-        await tester.tap(btnGuardarExpediente);
-        await tester.pumpAndSettle();
-
-        expect(tester.takeException(), isNull);
+        expect(sinPatria, isFalse);
         expect(
           container.read(controladorDoyangProvider).motor.alumnos.length,
           equals(alumnosIniciales),
-          reason:
-              'No debe registrar a un menor de edad si la casilla de patria potestad está desmarcada.',
-        );
-        expect(
-          find.textContaining(
-            'Para alumnos menores de 18 años es obligatoria la declaración de patria potestad',
-          ),
-          findsOneWidget,
         );
 
-        // 2. Marcar Patria Potestad, habilitar casilla de salud para capturar datos médicos, luego desmarcarla e intentar guardar
-        await tester.ensureVisible(checkPatriaPotestad);
-        await tester.tap(checkPatriaPotestad);
-        await tester.pumpAndSettle();
-
-        final checkSalud = find.widgetWithText(
-          CheckboxListTile,
-          '[Opcional — Datos Sensibles] Otorgo consentimiento expreso y separado para tratar tipo de sangre y alergias para emergencias en el tatami.',
+        // 2. Con datos médicos sin consentimiento expreso de salud
+        final sinSalud = ctrl.registrarFamiliaYAlumno(
+          nombreTutor: 'Tutor Prueba',
+          telefonoWhatsapp: '5511223344',
+          correoTutor: 'tutor@ejemplo.mx',
+          parentesco: 'Madre',
+          nombreAlumno: 'Menor',
+          apellidosAlumno: 'Prueba',
+          fechaNacimientoIso: '15/08/2016',
+          sexoRama: SexoRama.varonil,
+          gradoActualId: 'grado-10-kup',
+          fechaUltimoGradoIso: '01/09/2026',
+          horarioGrupo: 'Infantil',
+          declaracionPatriaPotestad: true,
+          aceptoAvisoIntegral: true,
+          tipoSangreOpcional: 'O+',
+          consentimientoSaludExpreso: false,
+          consentimientoFotoInterna: false,
+          consentimientoPromociones: false,
         );
-        await tester.ensureVisible(checkSalud);
-        await tester.tap(checkSalud);
-        await tester.pumpAndSettle();
-
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Tipo de sangre (opcional)'),
-          'O-',
-        );
-        await tester.enterText(
-          find.widgetWithText(
-            TextField,
-            'Alergias o cuidados en tatami (opcional)',
-          ),
-          'Alergia severa a penicilina',
-        );
-        await tester.pumpAndSettle();
-
-        // Desmarcamos el consentimiento expreso de salud dejando los controladores con texto
-        await tester.tap(checkSalud);
-        await tester.pumpAndSettle();
-
-        await tester.ensureVisible(btnGuardarExpediente);
-        await tester.tap(btnGuardarExpediente);
-        await tester.pumpAndSettle();
-
-        expect(tester.takeException(), isNull);
+        expect(sinSalud, isFalse);
         expect(
           container.read(controladorDoyangProvider).motor.alumnos.length,
           equals(alumnosIniciales),
-          reason:
-              'No debe permitir guardar datos médicos sensibles cuando la casilla de consentimiento de salud está desmarcada.',
-        );
-        expect(
-          find.textContaining(
-            'Se requiere consentimiento expreso y separado del tutor para guardar datos sensibles de salud',
-          ),
-          findsOneWidget,
         );
       },
     );
@@ -387,9 +363,15 @@ void main() {
         await tester.pumpWidget(_crearAppDestructiva());
         await tester.pumpAndSettle();
 
-        // 1. Ráfaga rápida por las 6 secciones de Recepción Windows (ida y vuelta)
+        // 1. Ráfaga rápida por las 6 secciones de General/Recepción Windows
+        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.pump();
         for (var ciclo = 0; ciclo < 3; ciclo++) {
-          for (var i = 0; i < 6; i++) {
+          for (final i in <int>[5, 1, 2, 4, 3, 0]) {
+            if (i == 5 && ciclo > 0) {
+              await tester.tap(find.byKey(const Key('selector-vista-general')));
+              await tester.pump();
+            }
             await tester.tap(find.byKey(Key('nav-recepcion-$i')));
             await tester.pump();
           }
@@ -398,7 +380,9 @@ void main() {
         expect(tester.takeException(), isNull);
 
         // 2. Cambiar al Portal del Padre y alternar en ráfaga entre Mateo y Sofía y las 4 pestañas
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+            .read(controladorDoyangProvider.notifier)
+            .cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
 
         for (var ciclo = 0; ciclo < 4; ciclo++) {
@@ -454,9 +438,12 @@ void main() {
         );
 
         // 2. Decimal exacto ("350.50") cobra exactamente 35050 centavos y limpia referencia
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Transferencia'));
+        await tester.pumpAndSettle();
+
         final campoRef = find.widgetWithText(
           TextField,
-          'Referencia SPEI / Autorización terminal (sin PAN ni CVV)',
+          'Referencia SPEI (sin PAN ni CVV)',
         );
         await tester.enterText(campoRef, 'SPEI-LAURA-350');
         await tester.enterText(
@@ -599,7 +586,7 @@ void main() {
 
         // BUG-019: Selector móvil/global >= 48 dp de altura
         expect(
-          tester.getSize(find.byKey(const Key('selector-vista-padre'))).height,
+          tester.getSize(find.byKey(const Key('selector-vista-instructor'))).height,
           greaterThanOrEqualTo(48.0),
         );
 
@@ -644,13 +631,16 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        for (var i = 0; i < 6; i++) {
+        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.pumpAndSettle();
+
+        for (final i in <int>[5, 1, 2, 4, 3, 0]) {
           await tester.tap(find.byKey(Key('nav-recepcion-$i')));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }
 
-        await tester.tap(find.byKey(const Key('selector-vista-padre')));
+        ctrl.cambiarRolActivo(RolUsuario.tutor);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },

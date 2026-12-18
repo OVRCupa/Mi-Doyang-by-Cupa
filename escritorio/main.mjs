@@ -65,18 +65,7 @@ async function iniciarServidorLocal(carpeta, urlUi) {
   try {
     servidorLocal = await abrirServidorLocal({ carpeta, origenInterfaz: urlUi });
   } catch (err) {
-    console.error('[mi-doyang] No se pudo abrir el servidor local:', err);
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Mi Doyang by Cupa',
-      message:
-        err?.code === 'EADDRINUSE'
-          ? `Otro programa está usando el puerto ${PUERTO_API}.`
-          : 'No se pudo abrir el servidor de la academia.',
-      detail:
-        'Puedes cobrar y registrar: todo se guarda en esta computadora. Las tablets no ' +
-        'podrán conectarse hasta que cierres el otro programa y vuelvas a abrir Mi Doyang.',
-    });
+    console.warn('[mi-doyang] Servidor local Wi-Fi no iniciado (se usará sincronización en la nube):', err?.message || err);
   }
 }
 

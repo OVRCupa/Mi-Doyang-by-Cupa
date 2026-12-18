@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
@@ -7,7 +9,11 @@ import '../estado/controlador_sinodal.dart';
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/asistente_nuevo_alumno.dart';
+import '../widgets/barra_superior_pc_doyang.dart';
+import '../widgets/calendario_doyang.dart';
 import '../widgets/dialogos_servidor.dart';
+import 'pantalla_principal.dart' show BarraInferiorMovilDoyang;
 
 /// Convierte un monto escrito en pesos MXN (soportando coma decimal `"450,50"`
 /// o separador de miles `"1,250.50"`) a centavos enteros seguros, rechazando
@@ -155,16 +161,12 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
     final sueldosEstimados = motor.sueldosMensualesEstimadosCentavos;
     final ingresosEstimadosNetos = motor.ingresosEstimadosNetosCentavos;
     final ingresosObtenidos = motor.ingresosObtenidosCentavos;
-    final porCobrarCentavos = motor.saldoPorCobrarTotalCentavos;
 
     final baseProgreso = ingresosEstimadosNetos > 0
         ? ingresosEstimadosNetos
         : (colegiaturasEstimadas > 0 ? colegiaturasEstimadas : 1);
     final progresoCobranza =
         (ingresosObtenidos / baseProgreso).clamp(0.0, 1.0);
-    final pctRecaudado =
-        ((ingresosObtenidos / baseProgreso) * 100).round().clamp(0, 999);
-    final faltanteMeta = ingresosEstimadosNetos - ingresosObtenidos;
 
     final pendientesOutbox =
         motor.colaOutbox.where((e) => !e.sincronizado).length;
@@ -173,21 +175,50 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
 
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
+      resizeToAvoidBottomInset: true,
+      bottomNavigationBar: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 600) {
+            return const SizedBox.shrink();
+          }
+          return SafeArea(
+            top: false,
+            child: BarraInferiorMovilDoyang(
+              indiceActivo: 0,
+              mostrarAdmin: estado.rolDeSesion == null ||
+                  estado.rolDeSesion == RolUsuario.dueno ||
+                  estado.rolDeSesion == RolUsuario.recepcion,
+              mostrarTatami: estado.rolDeSesion == null ||
+                  estado.rolDeSesion == RolUsuario.instructor,
+              mostrarSinodal: estado.rolDeSesion == null ||
+                  estado.rolDeSesion == RolUsuario.instructor,
+              alIrAInicio: () {},
+              alIrARecepcion: () => ctrl.abrirRecepcionSeccion(0),
+              alIrAIntegrantes: () => ctrl.abrirRecepcionSeccion(1),
+              alIrATatami: () {
+                ctrl.cambiarRolActivo(RolUsuario.instructor);
+                ctrl.salirDeInicio();
+              },
+              alIrASinodal: () =>
+                  ref.read(controladorSinodalProvider.notifier).abrir(),
+            ),
+          );
+        },
+      ),
       body: SafeArea(
+        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             // ── Navbar superior ampliada (sin controles de color) ────────
             _NavbarMinimalistaDoyang(
               colorPrimarioHex: academia.colorPrimarioHex,
+              nombreAcademia: academia.nombre,
+              logoBase64Opcional: academia.logoBase64Opcional,
               pendientesOutbox: pendientesOutbox,
               sincronizando: estado.sincronizando,
               alIrACaja: () => ctrl.abrirRecepcionSeccion(0),
               alIrAIntegrantes: () => ctrl.abrirRecepcionSeccion(1),
-              alIrAPadres: () {
-                ctrl.cambiarRolActivo(RolUsuario.tutor);
-                ctrl.salirDeInicio();
-              },
               alIrATatami: () {
                 ctrl.cambiarRolActivo(RolUsuario.instructor);
                 ctrl.salirDeInicio();
@@ -272,92 +303,255 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
-                        // 1. Cabecera limpia de la Academia + CTA a Caja
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.end,
-                          spacing: 16,
-                          runSpacing: 12,
-                          children: <Widget>[
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 780),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        // 1. Cabecera limpia: en móvil tarjeta blanca con logo redondo 72px; en PC INICIO + fecha
+                        LayoutBuilder(
+                          builder: (context, cHeader) {
+                            if (cHeader.maxWidth < 600) {
+                              final rolLabel = estado.rolActivo == RolUsuario.dueno
+                                  ? 'Dueño'
+                                  : estado.rolActivo == RolUsuario.instructor
+                                      ? 'Instructor'
+                                      : 'Recepción';
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: <Widget>[
-                                  Text(
-                                    academia.lema.trim().isNotEmpty
-                                        ? 'Resumen mensual · ${academia.lema}'
-                                        : 'Resumen mensual de la academia',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TipografiaDoyang.metadato(
-                                      peso: FontWeight.w600,
+                                  Container(
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: ColoresDoyang.superficieTatami,
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: ColoresDoyang.bordePiedra,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: <Widget>[
+                                        _LogoCircularMovilInicio(
+                                          logoBase64Opcional:
+                                              academia.logoBase64Opcional,
+                                          nombreAcademia: academia.nombre,
+                                        ),
+                                        const SizedBox(width: 14),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              Text(
+                                                academia.nombre,
+                                                key: const Key(
+                                                  'titulo-dashboard-academia',
+                                                ),
+                                                style:
+                                                    TipografiaDoyang.tituloSeccion(
+                                                  color: ColoresDoyang
+                                                      .tintaCinturonNegro,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                _fechaHoyLegible(),
+                                                style: TipografiaDoyang.metadato(
+                                                  color:
+                                                      ColoresDoyang.tintaGrafito,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: ColoresDoyang
+                                                      .fondoJadeSuave,
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                                child: Text(
+                                                  'Sesión de $rolLabel',
+                                                  style:
+                                                      TipografiaDoyang.metadato(
+                                                    color: ColoresDoyang
+                                                        .jadeAprobado,
+                                                    peso: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    academia.nombre,
-                                    key: const Key('titulo-dashboard-academia'),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TipografiaDoyang.granTotal(),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          key: const Key(
+                                            'btn-nuevo-alumno-inicio',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: ColoresDoyang
+                                                .tintaCinturonNegro,
+                                            minimumSize: const Size(0, 52),
+                                          ),
+                                          onPressed: () =>
+                                              mostrarAsistenteNuevoAlumno(
+                                            context,
+                                          ),
+                                          icon: const Icon(
+                                            Icons.add_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text('Nuevo alumno'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          key: const Key(
+                                            'inicio-entrar-recepcion',
+                                          ),
+                                          style: OutlinedButton.styleFrom(
+                                            backgroundColor: Colors.white,
+                                            minimumSize: const Size(0, 52),
+                                          ),
+                                          onPressed: () =>
+                                              ctrl.abrirRecepcionSeccion(0),
+                                          icon: const Icon(
+                                            Icons.point_of_sale_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text('Registrar cobro'),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
-                              ),
-                            ),
-                            FilledButton.icon(
-                              key: const Key('inicio-entrar-recepcion'),
-                              onPressed: () => ctrl.abrirRecepcionSeccion(0),
-                              icon: const Icon(
-                                Icons.point_of_sale_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Ir a Caja · Registrar cobro'),
-                            ),
-                          ],
+                              );
+                            }
+
+                            return Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.end,
+                              spacing: 16,
+                              runSpacing: 12,
+                              children: <Widget>[
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      'INICIO',
+                                      style: TipografiaDoyang.granTotal(),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _fechaHoyLegible(),
+                                      style: TipografiaDoyang.metadato(
+                                        color: ColoresDoyang.tintaGrafito,
+                                        peso: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: <Widget>[
+                                    FilledButton.icon(
+                                      key: const Key('btn-nuevo-alumno-inicio'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            ColoresDoyang.tintaCinturonNegro,
+                                        minimumSize: const Size(
+                                          0,
+                                          DimensionesDoyang.altoBotonPrincipal,
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          mostrarAsistenteNuevoAlumno(context),
+                                      icon: const Icon(Icons.add_rounded, size: 20),
+                                      label: const Text('Nuevo alumno'),
+                                    ),
+                                    OutlinedButton.icon(
+                                      key: const Key('inicio-entrar-recepcion'),
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(
+                                          0,
+                                          DimensionesDoyang.altoBotonPrincipal,
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          ctrl.abrirRecepcionSeccion(0),
+                                      icon: const Icon(
+                                        Icons.point_of_sale_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Registrar cobro'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
                         ),
 
                         const SizedBox(height: 24),
 
-                        // 2. Las 3 métricas minimalistas (Integrantes, Estimados, Obtenidos)
+                        // 2. Las 4 métricas de Inicio PC (Boceto 5.1)
                         LayoutBuilder(
                           builder: (context, c) {
+                            final mesActual = _mesActualNombre();
+                            final semanasMes = estado.motor.semanasDelMes();
+                            final sueldoSemanalTotal = semanasMes > 0
+                                ? (sueldosEstimados ~/ semanasMes)
+                                : academia.sueldoSemanalPlantillaCentavos;
+                            final pagosPendientes = motor.cargos
+                                .where((cg) => !cg.estaLiquidado)
+                                .map((cg) => cg.alumnoId)
+                                .toSet()
+                                .length;
+                            final quedaDelMes = ingresosObtenidos - sueldosEstimados;
+
                             final cardAlumnos = _TarjetaMetricaMinimalista(
                               llave: const Key('kpi-dashboard-integrantes'),
-                              titulo: 'Cantidad de alumnos',
-                              insigniaTexto: '$totalIntegrantes integrantes',
-                              insigniaFondo: ColoresDoyang.fondoAzulSuave,
-                              insigniaColor: primario,
-                              valorPrincipal:
-                                  '${alumnosActivos.length} ${alumnosActivos.length == 1 ? "alumno" : "alumnos"}',
+                              titulo: 'Alumnos activos',
+                              valorPrincipal: '${alumnosActivos.length}',
                               subtitulo:
-                                  '${alumnosActivos.length} alumnos activos + ${academia.instructoresActivosCount} instructor(es) en plantilla',
+                                  '${academia.instructoresActivosCount} ${academia.instructoresActivosCount == 1 ? "instructor" : "instructores"} en plantilla',
                             );
 
-                            final semanasMes = estado.motor.semanasDelMes();
-                            final cardEstimados = _TarjetaMetricaMinimalista(
-                              llave: const Key('kpi-dashboard-estimados'),
-                              titulo: 'Ingresos estimados',
-                              etiquetaSecundaria: 'Alumnos y sueldos',
-                              valorPrincipal:
-                                  formatearMxn(ingresosEstimadosNetos),
-                              subtitulo:
-                                  'Colegiaturas (${alumnosActivos.length}): ${formatearMxn(colegiaturasEstimadas)} − Sueldos ($semanasMes sem.): ${formatearMxn(sueldosEstimados)}',
-                            );
-
-                            final cardObtenidos = _TarjetaMetricaMinimalista(
+                            final cardCobrado = _TarjetaMetricaMinimalista(
                               llave: const Key('kpi-dashboard-obtenidos'),
-                              titulo: 'Ingresos obtenidos (Cobrado)',
-                              insigniaTexto: '$pctRecaudado% recaudado',
-                              insigniaFondo: ColoresDoyang.fondoJadeSuave,
-                              insigniaColor: ColoresDoyang.jadeAprobado,
+                              titulo: 'Cobrado en $mesActual',
                               valorPrincipal: formatearMxn(ingresosObtenidos),
                               colorValor: ColoresDoyang.jadeAprobado,
                               progresoOpcional: progresoCobranza,
                               destacada: true,
-                              subtitulo: faltanteMeta > 0
-                                  ? 'Cobrado real a la fecha · Faltan ${formatearMxn(faltanteMeta)} para meta neta'
-                                  : 'Meta cubierta · Pendiente en recibos: ${formatearMxn(porCobrarCentavos)}',
+                              subtitulo: ingresosObtenidos == 0
+                                  ? 'Aún no hay cobros este mes'
+                                  : 'De ${formatearMxn(colegiaturasEstimadas)} · faltan $pagosPendientes pagos',
+                            );
+
+                            final cardSueldos = _TarjetaMetricaMinimalista(
+                              llave: const Key('kpi-dashboard-sueldos'),
+                              titulo: 'Sueldos de $mesActual',
+                              valorPrincipal: formatearMxn(sueldosEstimados),
+                              subtitulo:
+                                  '$semanasMes semanas × ${formatearMxn(sueldoSemanalTotal)}',
+                            );
+
+                            final cardQueda = _TarjetaMetricaMinimalista(
+                              llave: const Key('kpi-dashboard-queda'),
+                              titulo: 'Queda del mes',
+                              valorPrincipal: formatearMxn(quedaDelMes),
+                              colorValor: quedaDelMes < 0
+                                  ? ColoresDoyang.selloHong
+                                  : ColoresDoyang.tintaCinturonNegro,
+                              subtitulo: 'Cobrado menos sueldos',
                             );
 
                             if (c.maxWidth >= 920) {
@@ -365,10 +559,12 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   Expanded(child: cardAlumnos),
-                                  const SizedBox(width: 18),
-                                  Expanded(child: cardEstimados),
-                                  const SizedBox(width: 18),
-                                  Expanded(child: cardObtenidos),
+                                  const SizedBox(width: 14),
+                                  Expanded(child: cardCobrado),
+                                  const SizedBox(width: 14),
+                                  Expanded(child: cardSueldos),
+                                  const SizedBox(width: 14),
+                                  Expanded(child: cardQueda),
                                 ],
                               );
                             }
@@ -376,14 +572,45 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: <Widget>[
-                                cardAlumnos,
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Expanded(child: cardAlumnos),
+                                    const SizedBox(width: 10),
+                                    Expanded(child: cardCobrado),
+                                  ],
+                                ),
                                 const SizedBox(height: 12),
-                                cardEstimados,
+                                cardSueldos,
                                 const SizedBox(height: 12),
-                                cardObtenidos,
+                                cardQueda,
                               ],
                             );
                           },
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        LayoutBuilder(
+                          builder: (context, c) => c.maxWidth >= 920
+                              ? Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    const Expanded(
+                                      child: CalendarioInicioPcDoyang(),
+                                    ),
+                                    const SizedBox(width: 18),
+                                    SizedBox(
+                                      width: 340,
+                                      child: _ColumnaDerechaInicioPc(
+                                        motor: motor,
+                                        ctrl: ctrl,
+                                        rolActivo: estado.rolActivo,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : const CalendarioResumenInicioMovil(),
                         ),
 
                         const SizedBox(height: 22),
@@ -963,22 +1190,24 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
 /// personalización visual (todos trasladados a Ajustes).
 class _NavbarMinimalistaDoyang extends StatelessWidget {
   final String colorPrimarioHex;
+  final String nombreAcademia;
+  final String? logoBase64Opcional;
   final int pendientesOutbox;
   final bool sincronizando;
   final VoidCallback alIrACaja;
   final VoidCallback alIrAIntegrantes;
-  final VoidCallback alIrAPadres;
   final VoidCallback alIrATatami;
   final VoidCallback alIrASinodal;
   final VoidCallback alIrAAjustes;
 
   const _NavbarMinimalistaDoyang({
     required this.colorPrimarioHex,
+    required this.nombreAcademia,
+    this.logoBase64Opcional,
     required this.pendientesOutbox,
     required this.sincronizando,
     required this.alIrACaja,
     required this.alIrAIntegrantes,
-    required this.alIrAPadres,
     required this.alIrATatami,
     required this.alIrASinodal,
     required this.alIrAAjustes,
@@ -986,13 +1215,42 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: ColoresDoyang.gradienteEncabezado(colorPrimarioHex),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
+    return LayoutBuilder(
+      builder: (context, outerConstraints) {
+        if (outerConstraints.maxWidth >= 980) {
+          final conectada = ProviderScope.containerOf(context)
+              .read(conexionServidorProvider)
+              .estaConfigurado;
+          return BarraSuperiorPcDoyang(
+            colorPrimarioHex: colorPrimarioHex,
+            nombreAcademia: nombreAcademia,
+            logoBase64Opcional: logoBase64Opcional,
+            sincronizando: sincronizando,
+            conectada: conectada,
+            pendientesOutbox: pendientesOutbox,
+            seccionActiva: 'inicio',
+            alIrAInicio: () {},
+            alIrARecepcion: alIrACaja,
+            alIrATatami: alIrATatami,
+            alIrASinodal: alIrASinodal,
+            alIrAGeneral: alIrAIntegrantes,
+            alIrAAjustes: alIrAAjustes,
+            alEnlazarOConectar: () {
+              if (conectada) {
+                mostrarDialogoEnlazarDispositivo(context);
+              } else {
+                mostrarDialogoConexion(context);
+              }
+            },
+          );
+        }
+        return Container(
+          decoration: BoxDecoration(
+            gradient: ColoresDoyang.gradienteEncabezado(colorPrimarioHex),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
           final enlacesCentro = Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1004,18 +1262,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               ),
               _ItemNavbarMinimal(
                 llave: const Key('nav-inicio-caja'),
-                etiqueta: 'Recepción y Caja',
+                etiqueta: 'Recepción',
                 alTocar: alIrACaja,
-              ),
-              _ItemNavbarMinimal(
-                llave: const Key('nav-inicio-integrantes'),
-                etiqueta: 'Integrantes',
-                alTocar: alIrAIntegrantes,
-              ),
-              _ItemNavbarMinimal(
-                llave: const Key('inicio-entrar-padres'),
-                etiqueta: 'Portal Padres',
-                alTocar: alIrAPadres,
               ),
               _ItemNavbarMinimal(
                 llave: const Key('inicio-entrar-instructor'),
@@ -1026,6 +1274,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 llave: const Key('inicio-entrar-sinodal'),
                 etiqueta: 'Sinodal',
                 alTocar: alIrASinodal,
+              ),
+              _ItemNavbarMinimal(
+                llave: const Key('nav-inicio-general'),
+                etiqueta: 'General',
+                alTocar: alIrAIntegrantes,
               ),
             ],
           );
@@ -1067,6 +1320,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               OutlinedButton.icon(
                 key: const Key('inicio-sesion-o-qr'),
                 style: OutlinedButton.styleFrom(
+                  backgroundColor:
+                      ColoresDoyang.superficieTatami.withValues(alpha: 0.14),
                   foregroundColor: ColoresDoyang.superficieTatami,
                   side: BorderSide(
                     color: ColoresDoyang.superficieTatami.withValues(alpha: 0.35),
@@ -1146,6 +1401,54 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
             ],
           );
 
+          if (constraints.maxWidth < 600) {
+            final conectada = ProviderScope.containerOf(context)
+                .read(conexionServidorProvider)
+                .estaConfigurado;
+            return Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'MI DOYANG by Cupa',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TipografiaDoyang.etiqueta(
+                      color: ColoresDoyang.superficieTatami,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('inicio-sesion-o-qr'),
+                  constraints: const BoxConstraints(
+                    minWidth: DimensionesDoyang.objetivoTactilMinimo,
+                    minHeight: DimensionesDoyang.objetivoTactilMinimo,
+                  ),
+                  color: ColoresDoyang.superficieTatami,
+                  tooltip: conectada ? 'Enlazar QR' : 'Iniciar sesión',
+                  onPressed: () {
+                    if (conectada) {
+                      mostrarDialogoEnlazarDispositivo(context);
+                    } else {
+                      mostrarDialogoConexion(context);
+                    }
+                  },
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                ),
+                IconButton(
+                  key: const Key('nav-inicio-ajustes'),
+                  constraints: const BoxConstraints(
+                    minWidth: DimensionesDoyang.objetivoTactilMinimo,
+                    minHeight: DimensionesDoyang.objetivoTactilMinimo,
+                  ),
+                  color: ColoresDoyang.superficieTatami,
+                  tooltip: 'Ajustes',
+                  onPressed: alIrAAjustes,
+                  icon: const Icon(Icons.settings_outlined),
+                ),
+              ],
+            );
+          }
+
           if (constraints.maxWidth >= 980) {
             return ConstrainedBox(
               constraints: const BoxConstraints(
@@ -1154,10 +1457,9 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  const LogoMiDoyang(
-                    compacto: false,
-                    sobreOscuro: true,
-                    altoPersonalizado: 50,
+                  _MarcaCuadradaNavbar(
+                    logoBase64Opcional: logoBase64Opcional,
+                    nombreAcademia: nombreAcademia,
                   ),
                   Expanded(
                     child: Center(child: enlacesCentro),
@@ -1177,10 +1479,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
-                  const LogoMiDoyang(
-                    compacto: true,
+                  LogoAcademia(
+                    logoBase64Opcional: logoBase64Opcional,
+                    nombreAcademia: nombreAcademia,
                     sobreOscuro: true,
-                    altoPersonalizado: 38,
+                    alto: 38,
                   ),
                   bloqueDerecha,
                 ],
@@ -1191,6 +1494,8 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
           );
         },
       ),
+    );
+      },
     );
   }
 }
@@ -1263,10 +1568,6 @@ class _ItemNavbarMinimal extends StatelessWidget {
 class _TarjetaMetricaMinimalista extends StatelessWidget {
   final Key llave;
   final String titulo;
-  final String? insigniaTexto;
-  final Color? insigniaFondo;
-  final Color? insigniaColor;
-  final String? etiquetaSecundaria;
   final String valorPrincipal;
   final Color colorValor;
   final double? progresoOpcional;
@@ -1276,10 +1577,6 @@ class _TarjetaMetricaMinimalista extends StatelessWidget {
   const _TarjetaMetricaMinimalista({
     required this.llave,
     required this.titulo,
-    this.insigniaTexto,
-    this.insigniaFondo,
-    this.insigniaColor,
-    this.etiquetaSecundaria,
     required this.valorPrincipal,
     this.colorValor = ColoresDoyang.tintaCinturonNegro,
     this.progresoOpcional,
@@ -1328,31 +1625,6 @@ class _TarjetaMetricaMinimalista extends StatelessWidget {
                   peso: FontWeight.w600,
                 ),
               ),
-              if (insigniaTexto != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: insigniaFondo ?? ColoresDoyang.fondoAzulSuave,
-                    borderRadius: const BorderRadius.all(
-                      Radius.circular(DimensionesDoyang.radioPastilla),
-                    ),
-                  ),
-                  child: Text(
-                    insigniaTexto!,
-                    style: TipografiaDoyang.metadato(
-                      color: insigniaColor ?? ColoresDoyang.azulChung,
-                      peso: FontWeight.w700,
-                    ),
-                  ),
-                )
-              else if (etiquetaSecundaria != null)
-                Text(
-                  etiquetaSecundaria!,
-                  style: TipografiaDoyang.metadato(),
-                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1506,6 +1778,340 @@ class _FilaIntegranteMinimalista extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+String _mesActualNombre() {
+  const meses = <String>[
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre',
+  ];
+  return meses[relojDoyang().toLocal().month - 1];
+}
+
+String _fechaHoyLegible() {
+  const dias = <String>[
+    'Lunes',
+    'Martes',
+    'Miércoles',
+    'Jueves',
+    'Viernes',
+    'Sábado',
+    'Domingo',
+  ];
+  final hoy = relojDoyang().toLocal();
+  return '${dias[hoy.weekday - 1]} ${hoy.day} de ${_mesActualNombre()}';
+}
+
+class _MarcaCuadradaNavbar extends StatelessWidget {
+  final String? logoBase64Opcional;
+  final String nombreAcademia;
+
+  const _MarcaCuadradaNavbar({
+    this.logoBase64Opcional,
+    required this.nombreAcademia,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget cuadroLogo;
+    if (logoBase64Opcional != null && logoBase64Opcional!.isNotEmpty) {
+      cuadroLogo = ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.memory(
+          base64Decode(logoBase64Opcional!),
+          width: 44,
+          height: 44,
+          fit: BoxFit.cover,
+        ),
+      );
+    } else {
+      cuadroLogo = Container(
+        width: 44,
+        height: 44,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const LogoMiDoyang(
+          compacto: true,
+          sobreOscuro: true,
+          altoPersonalizado: 36,
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        cuadroLogo,
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: Text(
+                nombreAcademia,
+                key: const Key('titulo-dashboard-academia'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TipografiaDoyang.etiqueta(
+                  color: ColoresDoyang.superficieTatami,
+                ),
+              ),
+            ),
+            Text(
+              'Mi Doyang by Cupa',
+              style: TipografiaDoyang.metadato(
+                color: ColoresDoyang.superficieTatami.withValues(alpha: 0.78),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _LogoCircularMovilInicio extends StatelessWidget {
+  final String? logoBase64Opcional;
+  final String nombreAcademia;
+
+  const _LogoCircularMovilInicio({
+    this.logoBase64Opcional,
+    required this.nombreAcademia,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (logoBase64Opcional != null && logoBase64Opcional!.isNotEmpty) {
+      return ClipOval(
+        child: Image.memory(
+          base64Decode(logoBase64Opcional!),
+          width: 72,
+          height: 72,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+    final iniciales = nombreAcademia
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .map((p) => p[0].toUpperCase())
+        .join();
+    return Container(
+      width: 72,
+      height: 72,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: ColoresDoyang.fondoAzulSuave,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        iniciales.isEmpty ? 'MD' : iniciales,
+        style: TipografiaDoyang.tituloSeccion(
+          color: ColoresDoyang.tintaCinturonNegro,
+        ),
+      ),
+    );
+  }
+}
+
+class _ColumnaDerechaInicioPc extends StatelessWidget {
+  final MotorDoyang motor;
+  final ControladorDoyang ctrl;
+  final RolUsuario rolActivo;
+
+  const _ColumnaDerechaInicioPc({
+    required this.motor,
+    required this.ctrl,
+    required this.rolActivo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hoy = relojDoyang().toLocal();
+    final hoyStr = hoyIso();
+    final gruposHoy = motor.gruposAcademia
+        .where((g) => g.activo && g.horarioPorDia.containsKey(hoy.weekday))
+        .toList();
+    final proximos = motor
+        .eventosVisiblesPara(
+          rolActor: rolActivo,
+          usuarioId: rolActivo == RolUsuario.dueno ? 'dueno-1' : 'inst-1',
+        )
+        .where((e) => e.fechaFinIso.compareTo(hoyStr) >= 0)
+        .take(3)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FilledButton.icon(
+          key: const Key('btn-pc-nuevo-evento-col'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(double.infinity, 48),
+          ),
+          onPressed: () => mostrarModalNuevoEvento(context),
+          icon: const Icon(Icons.event_available_outlined, size: 18),
+          label: const Text('Nuevo evento'),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: ColoresDoyang.superficieTatami,
+            borderRadius: BorderRadius.circular(DimensionesDoyang.radioContenedor),
+            border: Border.all(color: ColoresDoyang.bordePiedra),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'CLASE DE HOY',
+                style: TipografiaDoyang.metadato(
+                  color: ColoresDoyang.tintaGrafito,
+                  peso: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (gruposHoy.isEmpty)
+                Text(
+                  'Hoy no hay clase programada.',
+                  style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+                )
+              else
+                for (final g in gruposHoy.take(2)) ...<Widget>[
+                  Text(
+                    g.nombre,
+                    style: TipografiaDoyang.etiqueta(
+                      color: ColoresDoyang.tintaCinturonNegro,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${g.horarioPorDia[hoy.weekday]!.rangoLegible} · ${g.alumnosIds.length} alumnos',
+                    style: TipografiaDoyang.metadato(
+                      color: ColoresDoyang.tintaGrafito,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              if (gruposHoy.isNotEmpty &&
+                  (ProviderScope.containerOf(context)
+                              .read(controladorDoyangProvider)
+                              .rolDeSesion ==
+                          null ||
+                      ProviderScope.containerOf(context)
+                              .read(controladorDoyangProvider)
+                              .rolDeSesion ==
+                          RolUsuario.instructor))
+                FilledButton.tonalIcon(
+                  key: const Key('btn-pasar-lista-hoy'),
+                  onPressed: () {
+                    ctrl.cambiarRolActivo(RolUsuario.instructor);
+                    ctrl.salirDeInicio();
+                  },
+                  icon: const Icon(Icons.fact_check_outlined, size: 18),
+                  label: const Text('Pasar lista'),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: ColoresDoyang.superficieTatami,
+            borderRadius: BorderRadius.circular(DimensionesDoyang.radioContenedor),
+            border: Border.all(color: ColoresDoyang.bordePiedra),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      'PRÓXIMOS EVENTOS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TipografiaDoyang.metadato(
+                        color: ColoresDoyang.tintaGrafito,
+                        peso: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => abrirPantallaCalendario(context),
+                    child: const Text('Ver todos'),
+                  ),
+                ],
+              ),
+              if (proximos.isEmpty)
+                Text(
+                  'Sin eventos próximos.',
+                  style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+                )
+              else
+                for (final ev in proximos)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: <Widget>[
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: ColoresDoyang.azulChung,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                ev.titulo,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TipografiaDoyang.celda(
+                                  peso: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                fechaLegible(ev.fechaInicioIso),
+                                style: TipografiaDoyang.metadato(
+                                  color: ColoresDoyang.tintaGrafito,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

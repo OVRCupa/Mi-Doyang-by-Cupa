@@ -77,6 +77,8 @@ const CAMPOS_CONVOCATORIA_PARA_SINODAL = [
   'bloques',
   'calificacionMinima',
   'numerosFijos',
+  'rubrosActivos',
+  'gruposExamen',
 ] as const;
 
 const CAMPOS_INSCRIPCION_PARA_SINODAL = [

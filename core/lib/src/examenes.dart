@@ -11,6 +11,11 @@ class DictamenElegibilidad {
   final bool cumplePagosAlCorriente;
   final int asistenciasActuales;
   final int asistenciasRequeridas;
+  final int porcentajeAsistenciaActual;
+  final int porcentajeAsistenciaRequerido;
+  final int presentes;
+  final int faltas;
+  final int justificadas;
   final int mesesTranscurridos;
   final int mesesRequeridos;
   final int adeudoCentavos;
@@ -26,6 +31,11 @@ class DictamenElegibilidad {
     required this.cumplePagosAlCorriente,
     required this.asistenciasActuales,
     required this.asistenciasRequeridas,
+    this.porcentajeAsistenciaActual = 0,
+    this.porcentajeAsistenciaRequerido = 0,
+    this.presentes = 0,
+    this.faltas = 0,
+    this.justificadas = 0,
     required this.mesesTranscurridos,
     required this.mesesRequeridos,
     required this.adeudoCentavos,
@@ -45,6 +55,11 @@ class DictamenElegibilidad {
         'cumplePagosAlCorriente': cumplePagosAlCorriente,
         'asistenciasActuales': asistenciasActuales,
         'asistenciasRequeridas': asistenciasRequeridas,
+        'porcentajeAsistenciaActual': porcentajeAsistenciaActual,
+        'porcentajeAsistenciaRequerido': porcentajeAsistenciaRequerido,
+        'presentes': presentes,
+        'faltas': faltas,
+        'justificadas': justificadas,
         'mesesTranscurridos': mesesTranscurridos,
         'mesesRequeridos': mesesRequeridos,
         'adeudoCentavos': adeudoCentavos,
@@ -116,6 +131,11 @@ class BloqueExamen {
   /// Quién firmó el bloque. Una vez firmado, sus calificaciones ya no cambian.
   final String? firmadoPorOpcional;
   final String? firmadoEnIsoOpcional;
+  final String? firmaPngBase64Opcional;
+  final String? destacadoInscripcionIdOpcional;
+  final String? comentarioGeneralOpcional;
+  final bool reabierto;
+  final Map<String, dynamic>? respaldoAntesReabrirOpcional;
 
   BloqueExamen({
     required this.numero,
@@ -124,6 +144,11 @@ class BloqueExamen {
     this.modo = ModoCalificacionBloque.porFila,
     this.firmadoPorOpcional,
     this.firmadoEnIsoOpcional,
+    this.firmaPngBase64Opcional,
+    this.destacadoInscripcionIdOpcional,
+    this.comentarioGeneralOpcional,
+    this.reabierto = false,
+    this.respaldoAntesReabrirOpcional,
   }) {
     if (numero < 1 || numero > 9) {
       throw ArgumentError.value(numero, 'numero', 'El bloque debe ser del 1 al 9.');
@@ -141,14 +166,36 @@ class BloqueExamen {
     ModoCalificacionBloque? modo,
     String? firmadoPorOpcional,
     String? firmadoEnIsoOpcional,
+    String? firmaPngBase64Opcional,
+    String? destacadoInscripcionIdOpcional,
+    String? comentarioGeneralOpcional,
+    bool? reabierto,
+    Map<String, dynamic>? respaldoAntesReabrirOpcional,
+    bool limpiarFirma = false,
+    bool limpiarDestacado = false,
+    bool limpiarRespaldo = false,
   }) {
     return BloqueExamen(
       numero: numero,
       horaInicio: horaInicio ?? this.horaInicio,
       horaFin: horaFin ?? this.horaFin,
       modo: modo ?? this.modo,
-      firmadoPorOpcional: firmadoPorOpcional ?? this.firmadoPorOpcional,
-      firmadoEnIsoOpcional: firmadoEnIsoOpcional ?? this.firmadoEnIsoOpcional,
+      firmadoPorOpcional:
+          limpiarFirma ? null : (firmadoPorOpcional ?? this.firmadoPorOpcional),
+      firmadoEnIsoOpcional:
+          limpiarFirma ? null : (firmadoEnIsoOpcional ?? this.firmadoEnIsoOpcional),
+      firmaPngBase64Opcional: limpiarFirma
+          ? null
+          : (firmaPngBase64Opcional ?? this.firmaPngBase64Opcional),
+      destacadoInscripcionIdOpcional: limpiarDestacado
+          ? null
+          : (destacadoInscripcionIdOpcional ?? this.destacadoInscripcionIdOpcional),
+      comentarioGeneralOpcional:
+          comentarioGeneralOpcional ?? this.comentarioGeneralOpcional,
+      reabierto: reabierto ?? this.reabierto,
+      respaldoAntesReabrirOpcional: limpiarRespaldo
+          ? null
+          : (respaldoAntesReabrirOpcional ?? this.respaldoAntesReabrirOpcional),
     );
   }
 
@@ -159,6 +206,15 @@ class BloqueExamen {
         'modo': modo.clave,
         'firmadoPorOpcional': firmadoPorOpcional,
         'firmadoEnIsoOpcional': firmadoEnIsoOpcional,
+        if (firmaPngBase64Opcional != null)
+          'firmaPngBase64Opcional': firmaPngBase64Opcional,
+        if (destacadoInscripcionIdOpcional != null)
+          'destacadoInscripcionIdOpcional': destacadoInscripcionIdOpcional,
+        if (comentarioGeneralOpcional != null)
+          'comentarioGeneralOpcional': comentarioGeneralOpcional,
+        if (reabierto) 'reabierto': reabierto,
+        if (respaldoAntesReabrirOpcional != null)
+          'respaldoAntesReabrirOpcional': respaldoAntesReabrirOpcional,
       };
 
   factory BloqueExamen.fromJson(Map<String, dynamic> json) {
@@ -169,6 +225,60 @@ class BloqueExamen {
       modo: ModoCalificacionBloque.desdeClave(json['modo'] as String?),
       firmadoPorOpcional: json['firmadoPorOpcional'] as String?,
       firmadoEnIsoOpcional: json['firmadoEnIsoOpcional'] as String?,
+      firmaPngBase64Opcional: json['firmaPngBase64Opcional'] as String?,
+      destacadoInscripcionIdOpcional:
+          json['destacadoInscripcionIdOpcional'] as String?,
+      comentarioGeneralOpcional: json['comentarioGeneralOpcional'] as String?,
+      reabierto: json['reabierto'] as bool? ?? false,
+      respaldoAntesReabrirOpcional: json['respaldoAntesReabrirOpcional'] is Map
+          ? Map<String, dynamic>.from(json['respaldoAntesReabrirOpcional'] as Map)
+          : null,
+    );
+  }
+}
+
+/// Grupo de examen dentro de una convocatoria (independiente del grupo de clase).
+class GrupoExamen {
+  final String id;
+  final String nombre;
+  final List<String> instructoresIds;
+
+  GrupoExamen({
+    required this.id,
+    required this.nombre,
+    List<String>? instructoresIds,
+  }) : instructoresIds =
+            List<String>.unmodifiable(instructoresIds ?? const <String>[]) {
+    if (nombre.trim().isEmpty) {
+      throw ArgumentError('El nombre del grupo de examen no puede estar vacío.');
+    }
+  }
+
+  GrupoExamen copyWith({
+    String? nombre,
+    List<String>? instructoresIds,
+  }) {
+    return GrupoExamen(
+      id: id,
+      nombre: nombre ?? this.nombre,
+      instructoresIds: instructoresIds ?? this.instructoresIds,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'nombre': nombre,
+        'instructoresIds': instructoresIds,
+      };
+
+  factory GrupoExamen.fromJson(Map<String, dynamic> json) {
+    return GrupoExamen(
+      id: json['id'] as String,
+      nombre: json['nombre'] as String,
+      instructoresIds: (json['instructoresIds'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const <String>[],
     );
   }
 }
@@ -191,6 +301,12 @@ class ConvocatoriaExamen {
   /// Se vuelve `true` al imprimir las pegatinas: desde ahí los números no cambian.
   final bool numerosFijos;
 
+  /// Grupos de examen independientes del grupo de clase.
+  final List<GrupoExamen> gruposExamen;
+
+  /// Rubros que se califican en este examen (por defecto los 5).
+  final List<SeccionExamen> rubrosActivos;
+
   ConvocatoriaExamen({
     required this.id,
     required this.academiaId,
@@ -201,7 +317,17 @@ class ConvocatoriaExamen {
     List<BloqueExamen>? bloques,
     this.calificacionMinima = 7.0,
     this.numerosFijos = false,
-  }) : bloques = List<BloqueExamen>.unmodifiable(bloques ?? const <BloqueExamen>[]) {
+    List<GrupoExamen>? gruposExamen,
+    List<SeccionExamen>? rubrosActivos,
+  })  : bloques =
+            List<BloqueExamen>.unmodifiable(bloques ?? const <BloqueExamen>[]),
+        gruposExamen = List<GrupoExamen>.unmodifiable(
+            gruposExamen ?? const <GrupoExamen>[]),
+        rubrosActivos = List<SeccionExamen>.unmodifiable(
+            rubrosActivos ?? SeccionExamen.values) {
+    if (this.rubrosActivos.isEmpty) {
+      throw ArgumentError('Debe haber al menos un rubro activo en el examen.');
+    }
     if (calificacionMinima < 0 || calificacionMinima > 10) {
       throw ArgumentError.value(
         calificacionMinima,
@@ -228,6 +354,8 @@ class ConvocatoriaExamen {
     List<BloqueExamen>? bloques,
     double? calificacionMinima,
     bool? numerosFijos,
+    List<GrupoExamen>? gruposExamen,
+    List<SeccionExamen>? rubrosActivos,
   }) {
     return ConvocatoriaExamen(
       id: id ?? this.id,
@@ -239,6 +367,8 @@ class ConvocatoriaExamen {
       bloques: bloques ?? this.bloques,
       calificacionMinima: calificacionMinima ?? this.calificacionMinima,
       numerosFijos: numerosFijos ?? this.numerosFijos,
+      gruposExamen: gruposExamen ?? this.gruposExamen,
+      rubrosActivos: rubrosActivos ?? this.rubrosActivos,
     );
   }
 
@@ -252,10 +382,16 @@ class ConvocatoriaExamen {
         'bloques': bloques.map((b) => b.toJson()).toList(),
         'calificacionMinima': calificacionMinima,
         'numerosFijos': numerosFijos,
+        if (gruposExamen.isNotEmpty)
+          'gruposExamen': gruposExamen.map((g) => g.toJson()).toList(),
+        if (rubrosActivos.length != SeccionExamen.values.length)
+          'rubrosActivos': rubrosActivos.map((r) => r.clave).toList(),
       };
 
   factory ConvocatoriaExamen.fromJson(Map<String, dynamic> json) {
     final bloquesJson = json['bloques'];
+    final gruposJson = json['gruposExamen'];
+    final rubrosJson = json['rubrosActivos'];
     return ConvocatoriaExamen(
       id: json['id'] as String,
       academiaId: json['academiaId'] as String,
@@ -270,6 +406,18 @@ class ConvocatoriaExamen {
           : const <BloqueExamen>[],
       calificacionMinima: (json['calificacionMinima'] as num?)?.toDouble() ?? 7.0,
       numerosFijos: (json['numerosFijos'] as bool?) ?? false,
+      gruposExamen: gruposJson is List
+          ? gruposJson
+              .map((g) => GrupoExamen.fromJson(Map<String, dynamic>.from(g as Map)))
+              .toList()
+          : const <GrupoExamen>[],
+      rubrosActivos: rubrosJson is List
+          ? rubrosJson
+              .map((r) => SeccionExamen.desdeClave(r.toString()))
+              .whereType<SeccionExamen>()
+              .toSet()
+              .toList()
+          : null,
     );
   }
 }
@@ -345,6 +493,30 @@ class EvaluacionExamen {
     return completa && p != null && p + 1e-9 >= calificacionMinima;
   }
 
+  bool estaCompletaPara(List<SeccionExamen> rubrosActivos) =>
+      rubrosActivos.every(calificaciones.containsKey);
+
+  double? promedioPara(List<SeccionExamen> rubrosActivos) {
+    final vals = <double>[
+      for (final s in rubrosActivos) ?calificaciones[s],
+    ];
+    if (vals.isEmpty) return null;
+    final suma = vals.fold<double>(0, (a, b) => a + b);
+    return suma / vals.length;
+  }
+
+  bool tieneResultadoPara(List<SeccionExamen> rubrosActivos) =>
+      dictamenManualOpcional != null || estaCompletaPara(rubrosActivos);
+
+  bool aprobadoPara(List<SeccionExamen> rubrosActivos) {
+    final manual = dictamenManualOpcional;
+    if (manual != null) return manual;
+    final p = promedioPara(rubrosActivos);
+    return estaCompletaPara(rubrosActivos) &&
+        p != null &&
+        p + 1e-9 >= calificacionMinima;
+  }
+
   /// Devuelve una copia con la calificación de una sección.
   EvaluacionExamen conCalificacion(
     SeccionExamen seccion,
@@ -393,6 +565,12 @@ class EvaluacionExamen {
   List<SeccionExamen> get seccionesFaltantes => SeccionExamen.values
       .where((s) => !calificaciones.containsKey(s))
       .toList();
+
+  /// Secciones de [rubrosActivos] que todavía no tienen calificación.
+  List<SeccionExamen> seccionesFaltantesPara(
+    List<SeccionExamen> rubrosActivos,
+  ) =>
+      rubrosActivos.where((s) => !calificaciones.containsKey(s)).toList();
 
   /// Suma un cambio hecho en otro aparato sin borrar lo que ya estaba: solo
   /// toca las secciones, comentarios o dictamen que vienen en [cambio].
@@ -566,6 +744,9 @@ class InscripcionExamen {
   /// Cuándo se le envió la invitación al examen a la familia.
   final String? invitacionEnviadaEnIsoOpcional;
 
+  /// Grupo de examen asignado en esta convocatoria (independiente del grupo de clase).
+  final String? grupoExamenIdOpcional;
+
   const InscripcionExamen({
     required this.id,
     required this.convocatoriaId,
@@ -581,6 +762,7 @@ class InscripcionExamen {
     this.numeroOpcional,
     this.presenteOpcional,
     this.invitacionEnviadaEnIsoOpcional,
+    this.grupoExamenIdOpcional,
   });
 
   bool get falto => presenteOpcional == false;
@@ -616,6 +798,9 @@ class InscripcionExamen {
     int? numeroOpcional,
     bool? presenteOpcional,
     String? invitacionEnviadaEnIsoOpcional,
+    String? grupoExamenIdOpcional,
+    bool limpiarGrupoExamen = false,
+    bool limpiarEvaluacion = false,
   }) {
     return InscripcionExamen(
       id: id ?? this.id,
@@ -629,12 +814,17 @@ class InscripcionExamen {
           motivoExcepcionOpcional ?? this.motivoExcepcionOpcional,
       consentimientoTutorAceptado:
           consentimientoTutorAceptado ?? this.consentimientoTutorAceptado,
-      evaluacionOpcional: evaluacionOpcional ?? this.evaluacionOpcional,
+      evaluacionOpcional: limpiarEvaluacion
+          ? null
+          : (evaluacionOpcional ?? this.evaluacionOpcional),
       bloqueOpcional: bloqueOpcional ?? this.bloqueOpcional,
       numeroOpcional: numeroOpcional ?? this.numeroOpcional,
       presenteOpcional: presenteOpcional ?? this.presenteOpcional,
       invitacionEnviadaEnIsoOpcional:
           invitacionEnviadaEnIsoOpcional ?? this.invitacionEnviadaEnIsoOpcional,
+      grupoExamenIdOpcional: limpiarGrupoExamen
+          ? null
+          : (grupoExamenIdOpcional ?? this.grupoExamenIdOpcional),
     );
   }
 
@@ -653,6 +843,8 @@ class InscripcionExamen {
         'numero': numeroOpcional,
         'presente': presenteOpcional,
         'invitacionEnviadaEnIsoOpcional': invitacionEnviadaEnIsoOpcional,
+        if (grupoExamenIdOpcional != null)
+          'grupoExamenIdOpcional': grupoExamenIdOpcional,
       };
 
   factory InscripcionExamen.fromJson(Map<String, dynamic> json) {
@@ -676,6 +868,7 @@ class InscripcionExamen {
       presenteOpcional: json['presente'] as bool?,
       invitacionEnviadaEnIsoOpcional:
           json['invitacionEnviadaEnIsoOpcional'] as String?,
+      grupoExamenIdOpcional: json['grupoExamenIdOpcional'] as String?,
     );
   }
 }
@@ -688,6 +881,8 @@ class RegistroHistorialGrado {
   final String obtenidoEnIso;
   final String sinodal;
   final String? convocatoriaIdOpcional;
+  final bool esAjusteManual;
+  final String? ajustadoPorOpcional;
 
   const RegistroHistorialGrado({
     required this.id,
@@ -696,6 +891,8 @@ class RegistroHistorialGrado {
     required this.obtenidoEnIso,
     required this.sinodal,
     this.convocatoriaIdOpcional,
+    this.esAjusteManual = false,
+    this.ajustadoPorOpcional,
   });
 
   RegistroHistorialGrado copyWith({
@@ -705,6 +902,8 @@ class RegistroHistorialGrado {
     String? obtenidoEnIso,
     String? sinodal,
     String? convocatoriaIdOpcional,
+    bool? esAjusteManual,
+    String? ajustadoPorOpcional,
   }) {
     return RegistroHistorialGrado(
       id: id ?? this.id,
@@ -714,6 +913,8 @@ class RegistroHistorialGrado {
       sinodal: sinodal ?? this.sinodal,
       convocatoriaIdOpcional:
           convocatoriaIdOpcional ?? this.convocatoriaIdOpcional,
+      esAjusteManual: esAjusteManual ?? this.esAjusteManual,
+      ajustadoPorOpcional: ajustadoPorOpcional ?? this.ajustadoPorOpcional,
     );
   }
 
@@ -724,6 +925,8 @@ class RegistroHistorialGrado {
         'obtenidoEnIso': obtenidoEnIso,
         'sinodal': sinodal,
         'convocatoriaIdOpcional': convocatoriaIdOpcional,
+        if (esAjusteManual) 'esAjusteManual': esAjusteManual,
+        'ajustadoPorOpcional': ?ajustadoPorOpcional,
       };
 
   factory RegistroHistorialGrado.fromJson(Map<String, dynamic> json) {
@@ -734,6 +937,8 @@ class RegistroHistorialGrado {
       obtenidoEnIso: json['obtenidoEnIso'] as String,
       sinodal: json['sinodal'] as String,
       convocatoriaIdOpcional: json['convocatoriaIdOpcional'] as String?,
+      esAjusteManual: (json['esAjusteManual'] as bool?) ?? false,
+      ajustadoPorOpcional: json['ajustadoPorOpcional'] as String?,
     );
   }
 }

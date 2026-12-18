@@ -101,6 +101,10 @@ class EstadoAppDoyang {
   final bool faltaElegirDatos;
   final int revision;
 
+  String get usuarioIdActual => rolActivo == RolUsuario.dueno
+      ? 'dueno-1'
+      : (rolActivo == RolUsuario.instructor ? 'inst-1' : 'recepcion-1');
+
   const EstadoAppDoyang({
     required this.motor,
     this.mostrarInicio = true,
@@ -318,6 +322,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
     if (json == null || !ref.mounted) {
       _porLeer = false;
+      if (ref.mounted) {
+        await _restaurarSesionGuardadaSiExiste();
+      }
       return false;
     }
     final MotorDoyang motor;
@@ -346,7 +353,21 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       // No debe impedir abrir: se vuelve a intentar con el siguiente cobro.
     }
     _ponerMotor(motor);
+    await _restaurarSesionGuardadaSiExiste();
     return true;
+  }
+
+  Future<void> _restaurarSesionGuardadaSiExiste() async {
+    final connNotifier = ref.read(conexionServidorProvider.notifier);
+    await connNotifier.lista.catchError((Object _) {});
+    if (!ref.mounted) return;
+    final rolGuardado = connNotifier.rolDeSesionGuardado;
+    final tutorGuardado = connNotifier.tutorIdGuardado;
+    final tieneToken =
+        (ref.read(conexionServidorProvider).tokenJwt ?? '').trim().isNotEmpty;
+    if (tieneToken && rolGuardado != null) {
+      entrarConRolDeSesion(rolGuardado, tutorId: tutorGuardado);
+    }
   }
 
   void _avisarQueNoSeAbrio(Object e) {
@@ -479,6 +500,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// Entra con el rol que dio el servidor (login, QR del instructor o link de
   /// la familia). Desde aquí ya no hay botones para cambiar de rol.
   void entrarConRolDeSesion(RolUsuario rol, {String? tutorId}) {
+    final token = ref.read(conexionServidorProvider).tokenJwt;
+    if (token != null && token.trim().isNotEmpty) {
+      ref.read(conexionServidorProvider.notifier).guardarTokenSesion(
+            token,
+            rolDeSesion: rol,
+            tutorId: tutorId,
+          );
+    }
     var nuevoTutor = state.tutorSeleccionadoId;
     var nuevoHijo = state.hijoSeleccionadoId;
     if (rol == RolUsuario.tutor && tutorId != null) {
@@ -501,6 +530,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   /// "Cambiar de usuario": cierra la sesión y vuelve a la entrada.
   void cerrarSesion() {
+    ref.read(conexionServidorProvider.notifier).limpiarSesion();
     state = state.copyWith(
       mostrarInicio: true,
       rolActivo: RolUsuario.dueno,
@@ -664,11 +694,43 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  bool eliminarGradoPersonalizado(String gradoId) {
+    try {
+      state.motor.eliminarGrado(gradoId);
+      _persistir(exito: 'Grado eliminado del escalafón.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarPaseDeLista({
+    required String fechaDiaIso,
+    required Map<String, EstadoAsistencia> estadosPorAlumnoId,
+    Map<String, String>? grupoPorAlumnoId,
+  }) {
+    try {
+      state.motor.guardarPaseDeLista(
+        fechaDiaIso: fechaDiaIso,
+        estadosPorAlumnoId: estadosPorAlumnoId,
+        grupoPorAlumnoId: grupoPorAlumnoId,
+        registradaPorUsuarioId: state.usuarioIdActual,
+      );
+      _persistir(exito: 'Pase de lista guardado (${estadosPorAlumnoId.length} alumnos).');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
   // ── M2 · Alta de Familias, Alumnos, Privacidad LFPDPPP 2025 y Asistencia ─
 
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
     required String telefonoWhatsapp,
+    String? telefonoAlternoOpcional,
     required String correoTutor,
     required String parentesco,
     required bool declaracionPatriaPotestad,
@@ -686,6 +748,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     int asistenciasEnGradoActual = 0,
     String? tipoSangreOpcional,
     String? alergiasCuidadosOpcional,
+    String? tipoSeguroOpcional,
+    String? numeroSeguroOpcional,
+    String? diagnosticoOpcional,
+    String? infoMedicaImportanteOpcional,
+    List<String> gruposIds = const <String>[],
     String? tutorExistenteId,
   }) {
     try {
@@ -719,8 +786,18 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       }
       final esHermano = tutorExistenteId != null && tutorExistenteId.isNotEmpty;
       if (!esHermano &&
-          telefonoWhatsapp.replaceAll(RegExp(r'\D'), '').length < 10) {
+          normalizarWhatsapp10Digitos(telefonoWhatsapp) == null) {
         throw ArgumentError('Escribe el WhatsApp del tutor a 10 dígitos.');
+      }
+      final alternoLimpio = (telefonoAlternoOpcional ?? '').trim();
+      String? alternoNormalizado;
+      if (!esHermano && alternoLimpio.isNotEmpty) {
+        alternoNormalizado = normalizarWhatsapp10Digitos(alternoLimpio);
+        if (alternoNormalizado == null) {
+          throw ArgumentError(
+            'El WhatsApp alterno debe tener exactamente 10 dígitos.',
+          );
+        }
       }
       late final TutorFamilia tutor;
       if (tutorExistenteId != null && tutorExistenteId.isNotEmpty) {
@@ -755,7 +832,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           id: nuevoTutorId,
           academiaId: motor.academia.id,
           nombreCompleto: nombreTutor.trim(),
-          telefonoWhatsapp: telefonoWhatsapp.trim(),
+          telefonoWhatsapp:
+              normalizarWhatsapp10Digitos(telefonoWhatsapp) ??
+              telefonoWhatsapp.trim(),
+          telefonoAlternoOpcional: alternoNormalizado,
           correo: correoTutor.trim(),
           parentesco: parentesco.trim(),
           consentimiento: ConsentimientoTutor(
@@ -791,6 +871,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         alergiasCuidadosOpcional: (alergiasCuidadosOpcional != null &&
                 alergiasCuidadosOpcional.trim().isNotEmpty)
             ? alergiasCuidadosOpcional.trim()
+            : null,
+        tipoSeguroOpcional: (tipoSeguroOpcional != null &&
+                tipoSeguroOpcional.trim().isNotEmpty)
+            ? tipoSeguroOpcional.trim()
+            : null,
+        numeroSeguroOpcional: (numeroSeguroOpcional != null &&
+                numeroSeguroOpcional.trim().isNotEmpty)
+            ? numeroSeguroOpcional.trim()
+            : null,
+        diagnosticoOpcional: (diagnosticoOpcional != null &&
+                diagnosticoOpcional.trim().isNotEmpty)
+            ? diagnosticoOpcional.trim()
+            : null,
+        infoMedicaImportanteOpcional: (infoMedicaImportanteOpcional != null &&
+                infoMedicaImportanteOpcional.trim().isNotEmpty)
+            ? infoMedicaImportanteOpcional.trim()
             : null,
         telefonoEmergenciaOpcional: tutor.telefonoWhatsapp,
         codigoQr: 'DOYANG-QR-${nuevoAlumnoId.toUpperCase()}',
@@ -876,6 +972,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required Map<String, int> abonosPorCargoId,
     required MetodoPago metodoPago,
     String? referenciaPagoOpcional,
+    int? recibidoCentavosOpcional,
+    String? cobradoPorNombreOpcional,
   }) {
     try {
       final ticket = state.motor.registrarCobro(
@@ -883,6 +981,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         abonosPorCargoId: abonosPorCargoId,
         metodoPago: metodoPago,
         referenciaPagoOpcional: referenciaPagoOpcional,
+        recibidoCentavosOpcional: recibidoCentavosOpcional,
+        cobradoPorNombreOpcional: cobradoPorNombreOpcional ??
+            (state.rolActivo == RolUsuario.dueno ? 'Dueño' : 'Recepción'),
       );
       final subio = _fraseDePromociones();
       _persistir(
@@ -986,9 +1087,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   Future<String?> _probarConexion() async {
     try {
-      await ref
+      final token = await ref
           .read(clienteRedDoyangProvider)
           .iniciarSesionComputadora(ref.read(conexionServidorProvider));
+      ref.read(conexionServidorProvider.notifier).guardarTokenSesion(token);
       return null;
     } on Object catch (e) {
       return mensajeDeError(e);
@@ -1652,15 +1754,98 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  void deshacerInscripcionExamen(String inscripcionId) {
+    try {
+      state.motor.deshacerInscripcionExamen(
+        inscripcionId: inscripcionId,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Inscripción al examen deshecha.');
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+    }
+  }
+
+  void guardarPrecioUnicoExamen(int centavos) {
+    try {
+      final nueva = state.motor.academia.copyWith(
+        precioUnicoExamenCentavosOpcional: centavos,
+      );
+      state.motor.actualizarAcademia(nueva, rolActor: state.rolActivo);
+      _persistir(exito: 'Precio único de examen guardado.');
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+    }
+  }
+
+  void guardarPreciosExamenPorGrado(Map<String, int> preciosPorGradoId) {
+    try {
+      final nueva = state.motor.academia.copyWith(
+        limpiarPrecioUnicoExamen: true,
+      );
+      state.motor.actualizarAcademia(nueva, rolActor: state.rolActivo);
+      for (final entry in preciosPorGradoId.entries) {
+        final actual = state.motor.obtenerGradoPorId(entry.key);
+        if (actual.costoExamenCentavos != entry.value) {
+          state.motor.guardarGradoCinta(
+            actual.copyWith(costoExamenCentavos: entry.value),
+            rolActor: state.rolActivo,
+          );
+        }
+      }
+      _persistir(exito: 'Precios de examen por grado guardados.');
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+    }
+  }
+
   String _ahoraIso() => ahoraIso();
 
   static const _versionAviso = 'v2026.1-LFPDPPP';
+
+  bool editarAlumno({
+    required String alumnoId,
+    String? nombre,
+    String? apellidos,
+    String? fechaNacimientoIso,
+    String? gradoActualId,
+    String? horarioGrupo,
+    String? tutorId,
+    bool? activo,
+  }) {
+    try {
+      final antes = state.motor.obtenerAlumnoPorId(alumnoId).gradoActualId;
+      state.motor.editarAlumno(
+        alumnoId: alumnoId,
+        nombre: nombre,
+        apellidos: apellidos,
+        fechaNacimientoIso: fechaNacimientoIso,
+        gradoActualId: gradoActualId,
+        horarioGrupo: horarioGrupo,
+        tutorId: tutorId,
+        activo: activo,
+        actorNombre: state.motor.academia.nombre,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(
+        exito: (gradoActualId != null && gradoActualId != antes)
+            ? 'Atleta actualizado. Cambio de cinta registrado como ajuste manual.'
+            : 'Datos del atleta actualizados.',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
 
   /// Crea un examen. Regresa su id, o qué hay que corregir.
   ({String? id, String? error}) crearExamen({
     required String titulo,
     required String fechaIso,
     required String sinodal,
+    List<SeccionExamen>? rubrosActivos,
+    double calificacionMinima = 7.0,
   }) {
     final fecha = diaDeTexto(fechaIso);
     if (fecha != null && fecha.compareTo(hoyIso()) < 0) {
@@ -1671,11 +1856,57 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         titulo: titulo,
         fechaIso: fechaIso,
         sinodal: sinodal,
+        rubrosActivos: rubrosActivos,
+        calificacionMinima: calificacionMinima,
       );
       _persistir(exito: 'Examen creado. Ahora inscribe a los alumnos.');
       return (id: examen.id, error: null);
     } on Object catch (e) {
       return (id: null, error: mensajeDeError(e));
+    }
+  }
+
+  bool actualizarRubrosExamen({
+    required String convocatoriaId,
+    required List<SeccionExamen> rubrosActivos,
+    double? calificacionMinima,
+  }) {
+    try {
+      state.motor.actualizarRubrosExamen(
+        convocatoriaId: convocatoriaId,
+        rubrosActivos: rubrosActivos,
+        calificacionMinima: calificacionMinima,
+      );
+      _persistir(exito: 'Rubros y mínima aprobatoria actualizados.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarAfiliacionYPlantilla({
+    String? afiliacionTextoOpcional,
+    String? afiliacionLogo1Base64Opcional,
+    String? afiliacionLogo2Base64Opcional,
+    String? plantillaFormatoBase64Opcional,
+    bool limpiarPlantillaFormato = false,
+  }) {
+    try {
+      final actual = state.motor.academia;
+      final nueva = actual.copyWith(
+        afiliacionTextoOpcional: afiliacionTextoOpcional,
+        afiliacionLogo1Base64Opcional: afiliacionLogo1Base64Opcional,
+        afiliacionLogo2Base64Opcional: afiliacionLogo2Base64Opcional,
+        plantillaFormatoBase64Opcional: plantillaFormatoBase64Opcional,
+        limpiarPlantillaFormato: limpiarPlantillaFormato,
+      );
+      state.motor.actualizarAcademia(nueva, rolActor: _rolOperativoAdmin);
+      _persistir(exito: 'Formato de examen y afiliación guardados.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
     }
   }
 
@@ -1854,6 +2085,24 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  bool reabrirBloqueExamen({
+    required String convocatoriaId,
+    required int bloque,
+  }) {
+    try {
+      state.motor.reabrirBloqueExamen(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Bloque $bloque reabierto para seguir editando.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
   bool marcarPresenciaExamen(String inscripcionExamenId, bool presente) {
     try {
       state.motor.marcarPresenciaExamen(
@@ -1932,6 +2181,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String convocatoriaId,
     required int bloque,
     required String firmadoPor,
+    String? firmaPngBase64Opcional,
   }) {
     try {
       final r = state.motor.firmarBloqueExamen(
@@ -1939,6 +2189,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         bloque: bloque,
         firmadoPor: firmadoPor,
         firmadoEnIso: _ahoraIso(),
+        firmaPngBase64Opcional: firmaPngBase64Opcional,
       );
       _persistir(
         exito: 'Bloque $bloque firmado: ${r.promovidos.length} suben de grado'
@@ -1949,6 +2200,62 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));
       return null;
+    }
+  }
+
+  bool descartarCambiosBloque({
+    required String convocatoriaId,
+    required int bloque,
+  }) {
+    try {
+      state.motor.descartarCambiosBloque(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Cambios descartados. El bloque $bloque volvió a su firma anterior.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool marcarDestacadoBloque({
+    required String convocatoriaId,
+    required int bloque,
+    required String? inscripcionId,
+  }) {
+    try {
+      state.motor.marcarDestacadoBloque(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        inscripcionId: inscripcionId,
+      );
+      _persistir();
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarComentarioGeneralBloque({
+    required String convocatoriaId,
+    required int bloque,
+    required String comentario,
+  }) {
+    try {
+      state.motor.guardarComentarioGeneralBloque(
+        convocatoriaId: convocatoriaId,
+        bloque: bloque,
+        comentario: comentario,
+      );
+      _persistir(exito: 'Comentario general del bloque guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
     }
   }
 
@@ -2098,9 +2405,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   Future<void> exportarTicketImprimible(TicketPago ticket) async {
     try {
+      final motor = state.motor;
+      final tutor = motor.tutores
+          .where((t) => t.id == ticket.tutorId)
+          .firstOrNull;
+      final cargoIds = ticket.lineas.map((l) => l.cargoId).toSet();
+      final alumnoIds = motor.cargos
+          .where((c) => cargoIds.contains(c.id))
+          .map((c) => c.alumnoId)
+          .toSet();
+      final nombresAlumnos = motor.alumnos
+          .where((a) => alumnoIds.contains(a.id))
+          .map((a) => a.nombreCompleto)
+          .toList();
       final ruta = await ExportadorComprobantesLocal.guardarComprobanteHtml(
         ticket: ticket,
-        academia: state.motor.academia,
+        academia: motor.academia,
+        nombreTutor: tutor?.nombreCompleto,
+        nombreAlumno: nombresAlumnos.isEmpty ? null : nombresAlumnos.join(', '),
+        nombreCajero: state.rolActivo.name,
       );
       _persistir(
         exito: 'Comprobante HTML/PDF guardado: $ruta',
@@ -2123,6 +2446,342 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
     } on Object catch (e) {
       _persistir(error: 'No se pudo generar el ticket ESC/POS: $e');
+    }
+  }
+
+  // ── Nómina, Puestos y Grupos ──────────────────────────────────────────────
+
+  bool guardarPuestoPersonal({
+    String? id,
+    required String nombre,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarPuestoPersonal(
+        id: id,
+        nombre: nombre,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Puesto "$nombre" guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarPersonalAcademia({
+    String? id,
+    required String nombre,
+    required String puestoId,
+    required int montoSueldoCentavos,
+    required PeriodoSueldo periodoSueldo,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarPersonalAcademia(
+        id: id,
+        nombre: nombre,
+        puestoId: puestoId,
+        montoSueldoCentavos: montoSueldoCentavos,
+        periodoSueldo: periodoSueldo,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Personal "$nombre" guardado en nómina.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool registrarPagoSueldo({
+    required String personalId,
+    int? montoCentavosOpcional,
+    String notas = '',
+  }) {
+    try {
+      final pago = state.motor.registrarPagoSueldo(
+        personalId: personalId,
+        montoCentavosOpcional: montoCentavosOpcional,
+        notas: notas,
+        rolActor: state.rolActivo,
+      );
+      _persistir(
+        exito:
+            'Pago de sueldo registrado a ${pago.nombrePersonalSnapshot} (${formatearMxn(pago.montoCentavos)}).',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool marcarPagoMesPersonal({
+    required String personalId,
+    required int anio,
+    required int mes,
+    required int indiceCasilla,
+    required String fechaCasillaIso,
+  }) {
+    try {
+      final pago = state.motor.marcarPagoMesPersonal(
+        personalId: personalId,
+        anio: anio,
+        mes: mes,
+        indiceCasilla: indiceCasilla,
+        fechaCasillaIso: fechaCasillaIso,
+        marcadoPorNombre: state.motor.academia.nombre,
+        rolActor: state.rolActivo,
+      );
+      _persistir(
+        exito: 'Pago de ${pago.nombrePersonalSnapshot} ($fechaCasillaIso) marcado.',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool desmarcarPagoMesPersonal({required String pagoSueldoId}) {
+    try {
+      state.motor.desmarcarPagoMesPersonal(
+        pagoSueldoId: pagoSueldoId,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Pago desmarcado del historial.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool guardarGrupoAcademia({
+    String? id,
+    required String nombre,
+    NivelGrupo nivel = NivelGrupo.principiante,
+    SexoRama? ramaOpcional,
+    String diasTexto = '',
+    String horaInicio = '',
+    String horaFin = '',
+    Map<int, HorarioDiaGrupo>? horarioPorDia,
+    required String instructorId,
+    List<String>? instructoresIds,
+    bool activo = true,
+  }) {
+    try {
+      state.motor.guardarGrupoAcademia(
+        id: id,
+        nombre: nombre,
+        nivel: nivel,
+        ramaOpcional: ramaOpcional,
+        diasTexto: diasTexto,
+        horaInicio: horaInicio,
+        horaFin: horaFin,
+        horarioPorDia: horarioPorDia,
+        instructorId: instructorId,
+        instructoresIds: instructoresIds,
+        activo: activo,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Grupo "$nombre" guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  int? eliminarGrupoAcademia(String grupoId) {
+    try {
+      final sinGrupo = state.motor.eliminarGrupoAcademia(
+        grupoId: grupoId,
+        rolActor: state.rolActivo,
+      );
+      _persistir(
+        exito: sinGrupo > 0
+            ? 'Grupo eliminado. $sinGrupo alumno(s) quedaron sin grupo.'
+            : 'Grupo eliminado.',
+      );
+      return sinGrupo;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return null;
+    }
+  }
+
+  RolUsuario get _rolOperativoAdmin =>
+      state.rolDeSesion == RolUsuario.dueno ||
+              state.rolDeSesion == RolUsuario.recepcion ||
+              state.rolDeSesion == null
+          ? (state.rolDeSesion ?? RolUsuario.dueno)
+          : state.rolActivo;
+
+  bool guardarGrupoExamen({
+    required String convocatoriaId,
+    String? grupoExamenId,
+    required String nombre,
+    List<String> instructoresIds = const <String>[],
+  }) {
+    try {
+      state.motor.guardarGrupoExamen(
+        convocatoriaId: convocatoriaId,
+        grupoExamenId: grupoExamenId,
+        nombre: nombre,
+        instructoresIds: instructoresIds,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Grupo de examen "$nombre" guardado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool eliminarGrupoExamen({
+    required String convocatoriaId,
+    required String grupoExamenId,
+  }) {
+    try {
+      state.motor.eliminarGrupoExamen(
+        convocatoriaId: convocatoriaId,
+        grupoExamenId: grupoExamenId,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Grupo de examen eliminado.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool moverInscripcionesAGrupoExamen({
+    required String convocatoriaId,
+    required List<String> inscripcionIds,
+    required String? grupoExamenId,
+  }) {
+    try {
+      state.motor.moverInscripcionesAGrupoExamen(
+        convocatoriaId: convocatoriaId,
+        inscripcionIds: inscripcionIds,
+        grupoExamenId: grupoExamenId,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Alumno(s) movido(s) de grupo de examen.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool actualizarAlumnoEnGrupo({
+    required String grupoId,
+    required String alumnoId,
+    required bool incluir,
+  }) {
+    try {
+      state.motor.actualizarAlumnoEnGrupo(
+        grupoId: grupoId,
+        alumnoId: alumnoId,
+        asignar: incluir,
+        rolActor: state.rolActivo,
+      );
+      _persistir(exito: 'Grupos del alumno actualizados.');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool actualizarLogoYNombreAcademia({
+    required String nombre,
+    String? logoBase64Opcional,
+    bool limpiarLogo = false,
+  }) {
+    final limpio = nombre.trim();
+    if (limpio.isEmpty) {
+      _persistir(error: 'Escribe el nombre de la academia.');
+      return false;
+    }
+    return actualizarConfiguracionAcademia(
+      state.motor.academia.copyWith(
+        nombre: limpio,
+        logoBase64Opcional: logoBase64Opcional,
+        limpiarLogo: limpiarLogo,
+      ),
+    );
+  }
+
+  List<FilaPreviaImportacionCsv> previsualizarImportacionExcelCsv(
+    String contenidoCsv,
+  ) {
+    return previsualizarImportacionCsv(state.motor, contenidoCsv);
+  }
+
+  void revalidarFilaPreviaCsv(
+    FilaPreviaImportacionCsv fila,
+    List<FilaPreviaImportacionCsv> todas,
+  ) {
+    final idx = todas.indexOf(fila);
+    final anteriores = idx > 0 ? todas.sublist(0, idx) : <FilaPreviaImportacionCsv>[];
+    validarFilaPrevia(state.motor, fila, anteriores);
+  }
+
+  void completarDatosRevisionAlumno({
+    required String alumnoId,
+    String? fechaNacimientoIso,
+    String? nombreTutor,
+    String? whatsappTutor,
+  }) {
+    state.motor.completarDatosRevisionAlumno(
+      alumnoId: alumnoId,
+      fechaNacimientoIso: fechaNacimientoIso,
+      nombreTutor: nombreTutor,
+      whatsappTutor: whatsappTutor,
+      rolActor: state.rolActivo,
+    );
+    _persistir(
+      exito: 'Datos del alumno actualizados.',
+    );
+  }
+
+  ResultadoImportacionCsv? guardarFilasPreviaCsv(
+    List<FilaPreviaImportacionCsv> filas,
+  ) {
+    try {
+      final resultado = guardarFilasPreviaImportacion(
+        state.motor,
+        filas,
+        rolActor: state.rolActivo,
+      );
+      final resumenErrores = resultado.tuvoErrores
+          ? ' (${resultado.errores.length} fila(s) omitida(s))'
+          : '';
+      if (resultado.alumnosRegistrados > 0) {
+        _persistir(
+          exito:
+              'Se importaron ${resultado.alumnosRegistrados} alumno(s) y ${resultado.familiasCreadas} familia(s).$resumenErrores',
+        );
+      } else {
+        _persistir(
+          error: resultado.tuvoErrores
+              ? 'No se importó ningún alumno: ${resultado.errores.first}'
+              : 'No hay filas válidas para importar.',
+        );
+      }
+      return resultado;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return null;
     }
   }
 
@@ -2171,6 +2830,65 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));
+    }
+  }
+
+  bool guardarEventoCalendario({
+    String? id,
+    required String titulo,
+    required TipoEventoCalendario tipo,
+    required String fechaInicioIso,
+    String? fechaFinIso,
+    bool todoElDia = false,
+    String? horaInicioOpcional,
+    String? horaFinOpcional,
+    String? lugarOpcional,
+    String? descripcionOpcional,
+    required DestinoEventoCalendario destino,
+    List<String> gruposIds = const <String>[],
+    List<String> alumnosIds = const <String>[],
+    bool avisarFamilias = true,
+  }) {
+    try {
+      state.motor.guardarEventoCalendario(
+        id: id,
+        titulo: titulo,
+        tipo: tipo,
+        fechaInicioIso: fechaInicioIso,
+        fechaFinIso: fechaFinIso,
+        todoElDia: todoElDia,
+        horaInicioOpcional: horaInicioOpcional,
+        horaFinOpcional: horaFinOpcional,
+        lugarOpcional: lugarOpcional,
+        descripcionOpcional: descripcionOpcional,
+        destino: destino,
+        gruposIds: gruposIds,
+        alumnosIds: alumnosIds,
+        avisarFamilias: avisarFamilias,
+        rolActor: state.rolActivo,
+        actorUsuarioId: state.rolActivo == RolUsuario.dueno ? 'dueno-1' : 'inst-1',
+        actorNombre: state.motor.academia.nombre,
+      );
+      _persistir(exito: 'Evento guardado');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool eliminarEventoCalendario(String eventoId) {
+    try {
+      state.motor.eliminarEventoCalendario(
+        eventoId: eventoId,
+        rolActor: state.rolActivo,
+        actorUsuarioId: state.rolActivo == RolUsuario.dueno ? 'dueno-1' : 'inst-1',
+      );
+      _persistir(exito: 'Evento eliminado');
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
     }
   }
 }

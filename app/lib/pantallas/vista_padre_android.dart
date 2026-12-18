@@ -6,6 +6,9 @@ import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
+import '../widgets/calendario_doyang.dart';
+import '../widgets/campo_fecha_calendario.dart';
+import '../widgets/visor_formato_examen.dart';
 
 /// Vista 2 · App Móvil Android — Portal del Padre de Familia (`docs/diseno.md` §6.3).
 ///
@@ -67,7 +70,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
     final hijo = estado.hijoActual;
     final primario = Theme.of(context).colorScheme.primary;
 
-    if (hijo == null || tutor.bloqueadoArco) {
+    if (tutor.bloqueadoArco) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -91,6 +94,83 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
             ],
           ),
         ),
+      );
+    }
+
+    if (hijo == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(
+            child: estado.pestanaPadreIndex == 4
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: _construirPestanaInscripcion(estado, ctrl, tutor),
+                  )
+                : Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const Icon(
+                            Icons.family_restroom_outlined,
+                            size: 40,
+                            color: ColoresDoyang.tintaGrafito,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No hay alumnos activos vinculados a esta cuenta familiar.',
+                            textAlign: TextAlign.center,
+                            style: TipografiaDoyang.cuerpo(
+                              color: ColoresDoyang.tintaGrafito,
+                              peso: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.icon(
+                            onPressed: () => ctrl.cambiarPestanaPadre(4),
+                            icon: const Icon(Icons.person_add_alt_rounded),
+                            label: const Text('Inscribir alumno'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              decoration: const BoxDecoration(
+                color: ColoresDoyang.superficieTatami,
+                border: Border(
+                  top: BorderSide(color: ColoresDoyang.bordePiedra),
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+              child: Row(
+                children: <Widget>[
+                  _BotonDestinoInferior(
+                    llave: const Key('nav-padre-inicio'),
+                    etiqueta: 'Inicio',
+                    iconoInactivo: Icons.home_outlined,
+                    iconoActivo: Icons.home_rounded,
+                    activo: estado.pestanaPadreIndex != 4,
+                    alTocar: () => ctrl.cambiarPestanaPadre(0),
+                  ),
+                  _BotonDestinoInferior(
+                    llave: const Key('nav-padre-inscripcion'),
+                    etiqueta: 'Inscripción',
+                    iconoInactivo: Icons.person_add_alt_outlined,
+                    iconoActivo: Icons.person_add_alt_rounded,
+                    activo: estado.pestanaPadreIndex == 4,
+                    alTocar: () => ctrl.cambiarPestanaPadre(4),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -213,6 +293,14 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                 activo: estado.pestanaPadreIndex == 4,
                 alTocar: () => ctrl.cambiarPestanaPadre(4),
               ),
+              _BotonDestinoInferior(
+                llave: const Key('nav-padre-calendario'),
+                etiqueta: 'Calendario',
+                iconoInactivo: Icons.calendar_month_outlined,
+                iconoActivo: Icons.calendar_month_rounded,
+                activo: estado.pestanaPadreIndex == 5,
+                alTocar: () => ctrl.cambiarPestanaPadre(5),
+              ),
             ],
           ),
         ),
@@ -237,6 +325,14 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
         return _construirPestanaTiendaEquipo(estado, ctrl, hijo);
       case 4:
         return _construirPestanaInscripcion(estado, ctrl, tutor);
+      case 5:
+        return SizedBox(
+          height: 580,
+          child: PantallaCalendarioDoyang(
+            soloLecturaFamilia: true,
+            filtroHijoIdInicial: hijo.id,
+          ),
+        );
       default:
         return _construirPestanaInicioHijo(estado, ctrl, tutor, hijo);
     }
@@ -270,9 +366,73 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
     final progreso =
         (hijo.asistenciasEnGradoActual / requeridas).clamp(0.0, 1.0);
 
+    final proximosEventos = estado.motor
+        .eventosVisiblesPara(
+          rolActor: RolUsuario.tutor,
+          tutorId: tutor.id,
+          alumnoIdOpcional: hijo.id,
+        )
+        .where((e) => e.fechaFinIso.compareTo(hoyIso()) >= 0)
+        .take(3)
+        .toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        // 0. Próximos eventos de este hijo (Parte 3 · Boceto 3.1)
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: ColoresDoyang.superficieTatami,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(DimensionesDoyang.radioContenedor),
+            ),
+            border: Border.all(color: ColoresDoyang.bordePiedra),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      'PRÓXIMOS EVENTOS DE ${hijo.nombre.toUpperCase()}',
+                      style: TipografiaDoyang.etiqueta(),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ctrl.cambiarPestanaPadre(5),
+                    child: const Text('Ver calendario'),
+                  ),
+                ],
+              ),
+              if (proximosEventos.isEmpty)
+                Text('Sin eventos próximos.', style: TipografiaDoyang.metadato())
+              else
+                for (final ev in proximosEventos)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 6,
+                      backgroundColor: Color(ev.tipo.colorArgb),
+                    ),
+                    title: Text(ev.titulo),
+                    subtitle: Text(
+                      '${ev.fechaInicioIso} · ${ev.todoElDia ? 'Todo el día' : (ev.horaInicioOpcional ?? '')}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () => mostrarDetalleEvento(
+                      context,
+                      ev,
+                      soloLecturaFamilia: true,
+                      nombreHijoContexto: hijo.nombre,
+                    ),
+                  ),
+            ],
+          ),
+        ),
         // 1. Bloque protagonista: Faja de cinta actual y avance a examen
         Container(
           decoration: BoxDecoration(
@@ -774,13 +934,139 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                             minimalista: true,
                           ),
                           Text(
-                            '${fechaLegible(h.obtenidoEnIso)} · ${h.sinodal}',
+                            h.esAjusteManual
+                                ? '${fechaLegible(h.obtenidoEnIso)} · Ajuste manual'
+                                : '${fechaLegible(h.obtenidoEnIso)} · ${h.sinodal}',
                             style: TipografiaDoyang.metadato(),
                           ),
                         ],
                       ),
                     ),
                   ),
+              for (final insc in estado.motor.inscripcionesExamen.where((i) {
+                if (i.alumnoId != hijo.id) return false;
+                final conv = estado.motor.convocatoriasExamen
+                    .where((c) => c.id == i.convocatoriaId)
+                    .firstOrNull;
+                if (conv == null || i.bloqueOpcional == null) return false;
+                return conv.bloque(i.bloqueOpcional!)?.firmado ?? false;
+              })) ...<Widget>[
+                Builder(
+                  builder: (context) {
+                    final conv = estado.motor.convocatoriasExamen
+                        .firstWhere((c) => c.id == insc.convocatoriaId);
+                    final bloque = conv.bloque(insc.bloqueOpcional!);
+                    final eval = insc.evaluacionOpcional;
+                    final prom = eval?.promedioPara(conv.rubrosActivos);
+                    final aprobado = eval?.aprobadoPara(conv.rubrosActivos) ?? false;
+                    final esDestacado =
+                        bloque?.destacadoInscripcionIdOpcional == insc.id;
+                    final gActual =
+                        estado.motor.obtenerGradoPorId(insc.gradoActualId);
+                    final gAspirado =
+                        estado.motor.obtenerGradoPorId(insc.gradoAspiradoId);
+                    return Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: ColoresDoyang.bordePiedra),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            conv.titulo,
+                            style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                          ),
+                          Text(
+                            fechaLegible(conv.fechaIso),
+                            style: TipografiaDoyang.metadato(),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: aprobado
+                                      ? ColoresDoyang.fondoJadeSuave
+                                      : ColoresDoyang.fondoAmbarSuave,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${aprobado ? 'Aprobado' : 'No aprobado'}${prom != null ? ' · ${prom.toStringAsFixed(1)}' : ''}',
+                                  style: TipografiaDoyang.metadato(
+                                    color: aprobado
+                                        ? ColoresDoyang.jadeAprobado
+                                        : ColoresDoyang.ambarTatami,
+                                    peso: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (esDestacado)
+                                Text(
+                                  '★ Destacado del grupo',
+                                  style: TipografiaDoyang.metadato(
+                                    color: ColoresDoyang.ambarTatami,
+                                    peso: FontWeight.w700,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${gActual.nombre} → ${gAspirado.nombre}',
+                            style: TipografiaDoyang.metadato(),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              OutlinedButton(
+                                key: Key('familia-ver-formato-${insc.id}'),
+                                onPressed: () => mostrarVisorFormatoExamen(
+                                  context,
+                                  academia: estado.motor.academia,
+                                  convocatoria: conv,
+                                  inscripcion: insc,
+                                  alumno: hijo,
+                                  gradoActual: gActual,
+                                  gradoAspirado: gAspirado,
+                                  grupoNombre: hijo.horarioGrupo,
+                                ),
+                                child: const Text('Ver formato'),
+                              ),
+                              FilledButton(
+                                key: Key('familia-descargar-pdf-${insc.id}'),
+                                onPressed: () => descargarFormatoExamenPdf(
+                                  context,
+                                  academia: estado.motor.academia,
+                                  convocatoria: conv,
+                                  inscripcion: insc,
+                                  alumno: hijo,
+                                  gradoActual: gActual,
+                                  gradoAspirado: gAspirado,
+                                  grupoNombre: hijo.horarioGrupo,
+                                ),
+                                child: const Text('Descargar PDF'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         ),
@@ -1064,13 +1350,12 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  key: const Key('input-inscripcion-nacimiento'),
+                CampoFechaCalendario(
+                  campoKey: const Key('input-inscripcion-nacimiento'),
                   controller: _regNacimientoCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Fecha de nacimiento (DD/MM/AAAA)',
-                    hintText: '15/08/2016',
-                  ),
+                  labelText: 'Fecha de nacimiento (DD/MM/AAAA)',
+                  hintText: '15/08/2016',
+                  esFechaNacimiento: true,
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<SexoRama>(

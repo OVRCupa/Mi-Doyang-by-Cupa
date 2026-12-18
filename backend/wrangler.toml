@@ -1,0 +1,11 @@
+name = "mi-doyang-api"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ORIGEN_CORS = "https://mi-doyang-familia.administracion-f67.workers.dev"
+
+# Secretos requeridos (nunca escribir en este archivo):
+#   npx wrangler secret put DATABASE_URL
+#   npx wrangler secret put JWT_SECRET

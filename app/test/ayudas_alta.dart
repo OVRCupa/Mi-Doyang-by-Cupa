@@ -14,7 +14,6 @@ Future<void> llenarAlta(
     ('input-alta-nombre-alumno', nombre),
     ('input-alta-apellidos-alumno', apellidos),
     ('input-alta-nacimiento-alumno', '15/08/2016'),
-    ('input-alta-fecha-cinta', '2026-06-15'),
     ('input-alta-horario', 'Infantil 17:00'),
   ]) {
     await tester.ensureVisible(find.byKey(Key(campo)));

@@ -11,7 +11,6 @@ import 'package:mi_doyang_app/servicios/cliente_red_doyang.dart';
 import 'package:mi_doyang_app/servicios/servicio_tickets_y_sync.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
-import 'ayudas_alta.dart';
 
 const _config = ConfigBackendDoyang(
   apiUrl: 'http://192.168.1.50:8097',
@@ -182,12 +181,14 @@ void main() {
         (t) async {
       final c = abrir();
       await montar(t, c);
+      await tocar(t, k('selector-vista-general'));
       await tocar(t, k('nav-recepcion-5'));
       await tocar(t, k('empezar-academia'));
       await t.enterText(k('empezar-nombre'), 'Doyang Real');
       await tocar(t, k('empezar-confirmar'));
       expect(estado(c).motor.academia.nombre, 'Doyang Real');
-      await tocar(t, find.text('Guardar cambios'));
+      await tocar(t, k('fila-ajuste-ticket'));
+      await tocar(t, k('btn-guardar-ticket-academia'));
       expect(estado(c).motor.academia.nombre, 'Doyang Real');
       expect(estado(c).motor.academia.telefono, isEmpty);
     });
@@ -195,16 +196,14 @@ void main() {
     testWidgets('el alta no queda como hermano de una familia que ya no existe', (t) async {
       final c = abrir();
       await montar(t, c);
-      await tocar(t, k('nav-recepcion-1'));
-      await tocar(t, find.byWidgetPredicate(
-          (w) => w is ChoiceChip && '${(w.label as Text).data}'.contains('Laura')));
+      await tocar(t, k('selector-vista-general'));
       await tocar(t, k('nav-recepcion-5'));
       await tocar(t, k('empezar-academia'));
       await t.enterText(k('empezar-nombre'), 'Doyang Real');
       await tocar(t, k('empezar-confirmar'));
       await tocar(t, k('nav-recepcion-1'));
-      expect(k('input-alta-nombre-tutor'), findsOneWidget);
-      await llenarAlta(t);
+      expect(k('btn-pc-asistente-nuevo-alumno'), findsOneWidget);
+      await tocar(t, k('btn-pc-asistente-nuevo-alumno'));
       expect(t.takeException(), isNull);
     });
 

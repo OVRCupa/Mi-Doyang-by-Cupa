@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -53,9 +55,63 @@ class LogoMiDoyang extends StatelessWidget {
                     painter: _PintorLogoCorporativoCupa(sobreOscuro: true),
                   ),
                 )
-              : const CustomPaint(
+                : const CustomPaint(
                   painter: _PintorLogoCorporativoCupa(sobreOscuro: false),
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Muestra el logo personalizado de la academia si fue cargado, o el logo
+/// oficial [LogoMiDoyang] por defecto.
+class LogoAcademia extends StatelessWidget {
+  final String? logoBase64Opcional;
+  final String? nombreAcademia;
+  final bool sobreOscuro;
+  final double alto;
+
+  const LogoAcademia({
+    super.key,
+    this.logoBase64Opcional,
+    this.nombreAcademia,
+    this.sobreOscuro = true,
+    this.alto = 44,
+  });
+
+  Uint8List? _decodificar() {
+    final raw = logoBase64Opcional?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final sinPrefijo = raw.contains(',') ? raw.split(',').last : raw;
+      return base64Decode(sinPrefijo);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _decodificar();
+    if (bytes == null || bytes.isEmpty) {
+      return LogoMiDoyang(
+        compacto: alto < 44,
+        sobreOscuro: sobreOscuro,
+        altoPersonalizado: alto,
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.memory(
+        bytes,
+        height: alto,
+        fit: BoxFit.contain,
+        semanticLabel: nombreAcademia ?? 'Logo de la academia',
+        errorBuilder: (_, _, _) => LogoMiDoyang(
+          compacto: alto < 44,
+          sobreOscuro: sobreOscuro,
+          altoPersonalizado: alto,
         ),
       ),
     );

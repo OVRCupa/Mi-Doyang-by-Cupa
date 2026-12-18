@@ -113,6 +113,7 @@ class TutorFamilia {
   final String academiaId;
   final String nombreCompleto;
   final String telefonoWhatsapp;
+  final String? telefonoAlternoOpcional;
   final String correo;
   final String parentesco;
   final ConsentimientoTutor consentimiento;
@@ -123,6 +124,7 @@ class TutorFamilia {
     required this.academiaId,
     required this.nombreCompleto,
     required this.telefonoWhatsapp,
+    this.telefonoAlternoOpcional,
     required this.correo,
     required this.parentesco,
     required this.consentimiento,
@@ -138,6 +140,7 @@ class TutorFamilia {
     String? academiaId,
     String? nombreCompleto,
     String? telefonoWhatsapp,
+    String? telefonoAlternoOpcional,
     String? correo,
     String? parentesco,
     ConsentimientoTutor? consentimiento,
@@ -148,6 +151,8 @@ class TutorFamilia {
       academiaId: academiaId ?? this.academiaId,
       nombreCompleto: nombreCompleto ?? this.nombreCompleto,
       telefonoWhatsapp: telefonoWhatsapp ?? this.telefonoWhatsapp,
+      telefonoAlternoOpcional:
+          telefonoAlternoOpcional ?? this.telefonoAlternoOpcional,
       correo: correo ?? this.correo,
       parentesco: parentesco ?? this.parentesco,
       consentimiento: consentimiento ?? this.consentimiento,
@@ -160,6 +165,7 @@ class TutorFamilia {
         'academiaId': academiaId,
         'nombreCompleto': nombreCompleto,
         'telefonoWhatsapp': telefonoWhatsapp,
+        'telefonoAlternoOpcional': telefonoAlternoOpcional,
         'correo': correo,
         'parentesco': parentesco,
         'consentimiento': consentimiento.toJson(),
@@ -172,6 +178,7 @@ class TutorFamilia {
       academiaId: json['academiaId'] as String,
       nombreCompleto: json['nombreCompleto'] as String,
       telefonoWhatsapp: json['telefonoWhatsapp'] as String,
+      telefonoAlternoOpcional: json['telefonoAlternoOpcional'] as String?,
       correo: json['correo'] as String,
       parentesco: json['parentesco'] as String,
       consentimiento: ConsentimientoTutor.fromJson(
@@ -200,8 +207,13 @@ class Alumno {
   final bool bloqueadoArco;
   final String? tipoSangreOpcional;
   final String? alergiasCuidadosOpcional;
+  final String? tipoSeguroOpcional;
+  final String? numeroSeguroOpcional;
+  final String? diagnosticoOpcional;
+  final String? infoMedicaImportanteOpcional;
   final String? telefonoEmergenciaOpcional;
   final String codigoQr;
+  final bool revisionNecesaria;
 
   Alumno({
     required this.id,
@@ -220,8 +232,13 @@ class Alumno {
     this.bloqueadoArco = false,
     this.tipoSangreOpcional,
     this.alergiasCuidadosOpcional,
+    this.tipoSeguroOpcional,
+    this.numeroSeguroOpcional,
+    this.diagnosticoOpcional,
+    this.infoMedicaImportanteOpcional,
     this.telefonoEmergenciaOpcional,
     required this.codigoQr,
+    this.revisionNecesaria = false,
   }) {
     if (nombre.trim().isEmpty) {
       throw ArgumentError('El nombre del alumno no puede estar vacío.');
@@ -236,10 +253,17 @@ class Alumno {
   bool get tieneDatosSaludSensibles =>
       (tipoSangreOpcional != null && tipoSangreOpcional!.trim().isNotEmpty) ||
       (alergiasCuidadosOpcional != null &&
-          alergiasCuidadosOpcional!.trim().isNotEmpty);
+          alergiasCuidadosOpcional!.trim().isNotEmpty) ||
+      (tipoSeguroOpcional != null && tipoSeguroOpcional!.trim().isNotEmpty) ||
+      (numeroSeguroOpcional != null &&
+          numeroSeguroOpcional!.trim().isNotEmpty) ||
+      (diagnosticoOpcional != null && diagnosticoOpcional!.trim().isNotEmpty) ||
+      (infoMedicaImportanteOpcional != null &&
+          infoMedicaImportanteOpcional!.trim().isNotEmpty);
 
   /// Calcula la edad cumplida en años a la [fechaReferencia] (por defecto el día local de [relojDoyang]).
   int calcularEdadAnios({DateTime? fechaReferencia}) {
+    if (fechaNacimientoIso.trim().isEmpty) return 0;
     final ref = fechaReferencia ?? relojDoyang().toLocal();
     final nacimiento = DateTime.parse(fechaNacimientoIso);
     var edad = ref.year - nacimiento.year;
@@ -248,6 +272,23 @@ class Alumno {
       edad--;
     }
     return edad;
+  }
+
+  /// Devuelve la lista legible de datos faltantes para completar la revisión del alumno.
+  List<String> faltantesRevision(TutorFamilia? tutor) {
+    final faltantes = <String>[];
+    if (fechaNacimientoIso.trim().isEmpty) {
+      faltantes.add('Fecha de nacimiento');
+    }
+    final nombreT = tutor?.nombreCompleto.trim() ?? '';
+    if (nombreT.isEmpty || nombreT == 'Por completar') {
+      faltantes.add('Nombre del tutor');
+    }
+    final telT = tutor?.telefonoWhatsapp.trim() ?? '';
+    if (telT.isEmpty) {
+      faltantes.add('WhatsApp del tutor');
+    }
+    return faltantes;
   }
 
   bool esMenorDeEdad({DateTime? fechaReferencia}) =>
@@ -273,9 +314,18 @@ class Alumno {
     bool limpiarTipoSangre = false,
     String? alergiasCuidadosOpcional,
     bool limpiarAlergias = false,
+    String? tipoSeguroOpcional,
+    bool limpiarTipoSeguro = false,
+    String? numeroSeguroOpcional,
+    bool limpiarNumeroSeguro = false,
+    String? diagnosticoOpcional,
+    bool limpiarDiagnostico = false,
+    String? infoMedicaImportanteOpcional,
+    bool limpiarInfoMedica = false,
     String? telefonoEmergenciaOpcional,
     bool limpiarTelefonoEmergencia = false,
     String? codigoQr,
+    bool? revisionNecesaria,
   }) {
     return Alumno(
       id: id ?? this.id,
@@ -300,10 +350,23 @@ class Alumno {
       alergiasCuidadosOpcional: limpiarAlergias
           ? null
           : (alergiasCuidadosOpcional ?? this.alergiasCuidadosOpcional),
+      tipoSeguroOpcional: limpiarTipoSeguro
+          ? null
+          : (tipoSeguroOpcional ?? this.tipoSeguroOpcional),
+      numeroSeguroOpcional: limpiarNumeroSeguro
+          ? null
+          : (numeroSeguroOpcional ?? this.numeroSeguroOpcional),
+      diagnosticoOpcional: limpiarDiagnostico
+          ? null
+          : (diagnosticoOpcional ?? this.diagnosticoOpcional),
+      infoMedicaImportanteOpcional: limpiarInfoMedica
+          ? null
+          : (infoMedicaImportanteOpcional ?? this.infoMedicaImportanteOpcional),
       telefonoEmergenciaOpcional: limpiarTelefonoEmergencia
           ? null
           : (telefonoEmergenciaOpcional ?? this.telefonoEmergenciaOpcional),
       codigoQr: codigoQr ?? this.codigoQr,
+      revisionNecesaria: revisionNecesaria ?? this.revisionNecesaria,
     );
   }
 
@@ -324,8 +387,13 @@ class Alumno {
         'bloqueadoArco': bloqueadoArco,
         'tipoSangreOpcional': tipoSangreOpcional,
         'alergiasCuidadosOpcional': alergiasCuidadosOpcional,
+        'tipoSeguroOpcional': tipoSeguroOpcional,
+        'numeroSeguroOpcional': numeroSeguroOpcional,
+        'diagnosticoOpcional': diagnosticoOpcional,
+        'infoMedicaImportanteOpcional': infoMedicaImportanteOpcional,
         'telefonoEmergenciaOpcional': telefonoEmergenciaOpcional,
         'codigoQr': codigoQr,
+        'revisionNecesaria': revisionNecesaria,
       };
 
   factory Alumno.fromJson(Map<String, dynamic> json) {
@@ -346,8 +414,14 @@ class Alumno {
       bloqueadoArco: (json['bloqueadoArco'] as bool?) ?? false,
       tipoSangreOpcional: json['tipoSangreOpcional'] as String?,
       alergiasCuidadosOpcional: json['alergiasCuidadosOpcional'] as String?,
+      tipoSeguroOpcional: json['tipoSeguroOpcional'] as String?,
+      numeroSeguroOpcional: json['numeroSeguroOpcional'] as String?,
+      diagnosticoOpcional: json['diagnosticoOpcional'] as String?,
+      infoMedicaImportanteOpcional:
+          json['infoMedicaImportanteOpcional'] as String?,
       telefonoEmergenciaOpcional: json['telefonoEmergenciaOpcional'] as String?,
       codigoQr: json['codigoQr'] as String,
+      revisionNecesaria: (json['revisionNecesaria'] as bool?) ?? false,
     );
   }
 }
@@ -422,6 +496,37 @@ Alumno limpiarDatosSaludSinConsentimiento({
   );
 }
 
+/// Estado de un alumno en un pase de lista.
+enum EstadoAsistencia {
+  presente,
+  falta,
+  justificada,
+}
+
+extension EstadoAsistenciaEtiqueta on EstadoAsistencia {
+  String get letra {
+    switch (this) {
+      case EstadoAsistencia.presente:
+        return 'P';
+      case EstadoAsistencia.falta:
+        return 'F';
+      case EstadoAsistencia.justificada:
+        return 'J';
+    }
+  }
+
+  String get etiqueta {
+    switch (this) {
+      case EstadoAsistencia.presente:
+        return 'Asistió';
+      case EstadoAsistencia.falta:
+        return 'Falta';
+      case EstadoAsistencia.justificada:
+        return 'Justificada';
+    }
+  }
+}
+
 /// M2 · Registro de asistencia diaria por alumno (máximo 1 por alumno y `fechaDiaIso`).
 class Asistencia {
   final String id;
@@ -431,6 +536,8 @@ class Asistencia {
   final String registradaEnIso;
   final MetodoAsistencia metodo;
   final String registradaPorUsuarioId;
+  final EstadoAsistencia estado;
+  final String? grupoIdOpcional;
 
   const Asistencia({
     required this.id,
@@ -440,6 +547,8 @@ class Asistencia {
     required this.registradaEnIso,
     required this.metodo,
     required this.registradaPorUsuarioId,
+    this.estado = EstadoAsistencia.presente,
+    this.grupoIdOpcional,
   });
 
   Asistencia copyWith({
@@ -450,6 +559,9 @@ class Asistencia {
     String? registradaEnIso,
     MetodoAsistencia? metodo,
     String? registradaPorUsuarioId,
+    EstadoAsistencia? estado,
+    String? grupoIdOpcional,
+    bool limpiarGrupoId = false,
   }) {
     return Asistencia(
       id: id ?? this.id,
@@ -460,6 +572,9 @@ class Asistencia {
       metodo: metodo ?? this.metodo,
       registradaPorUsuarioId:
           registradaPorUsuarioId ?? this.registradaPorUsuarioId,
+      estado: estado ?? this.estado,
+      grupoIdOpcional:
+          limpiarGrupoId ? null : (grupoIdOpcional ?? this.grupoIdOpcional),
     );
   }
 
@@ -471,9 +586,12 @@ class Asistencia {
         'registradaEnIso': registradaEnIso,
         'metodo': metodo.name,
         'registradaPorUsuarioId': registradaPorUsuarioId,
+        'estado': estado.name,
+        if (grupoIdOpcional != null) 'grupoIdOpcional': grupoIdOpcional,
       };
 
   factory Asistencia.fromJson(Map<String, dynamic> json) {
+    final estadoRaw = json['estado'] as String?;
     return Asistencia(
       id: json['id'] as String,
       academiaId: json['academiaId'] as String,
@@ -482,6 +600,13 @@ class Asistencia {
       registradaEnIso: json['registradaEnIso'] as String,
       metodo: MetodoAsistencia.values.byName(json['metodo'] as String),
       registradaPorUsuarioId: json['registradaPorUsuarioId'] as String,
+      estado: estadoRaw == null
+          ? EstadoAsistencia.presente
+          : EstadoAsistencia.values.firstWhere(
+              (e) => e.name == estadoRaw,
+              orElse: () => EstadoAsistencia.presente,
+            ),
+      grupoIdOpcional: json['grupoIdOpcional'] as String?,
     );
   }
 }

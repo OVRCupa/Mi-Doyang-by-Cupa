@@ -69,17 +69,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining('PASE DE LISTA EN TATAMI · 10 jun 2027'),
+        find.textContaining('JUE 10 DE JUNIO'),
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('btn-asistencia-alumno-mateo')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('PRESENTE ✓'), findsOneWidget);
-
       final container = ProviderScope.containerOf(
         tester.element(find.byType(MiDoyangApp)),
+      );
+      final ctrl = container.read(controladorDoyangProvider.notifier);
+      expect(
+        ctrl.guardarPaseDeLista(
+          fechaDiaIso: '2027-06-10',
+          estadosPorAlumnoId: const <String, EstadoAsistencia>{
+            'alumno-mateo': EstadoAsistencia.presente,
+          },
+        ),
+        isTrue,
       );
       final asistencia =
           container.read(controladorDoyangProvider).motor.asistencias.last;

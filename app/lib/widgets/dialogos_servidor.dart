@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +13,12 @@ import '../servicios/servicio_tickets_y_sync.dart';
 import '../theme/tema_doyang.dart';
 import 'codigo_qr.dart';
 
-Future<void> mostrarDialogoConexion(BuildContext context) => showDialog<void>(
-      context: context,
-      builder: (context) => const DialogoConexion(),
+Future<void> mostrarDialogoConexion(BuildContext context) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (context) => const DialogoConexion(),
+      ),
     );
 
 Future<void> mostrarDialogoEnlazarDispositivo(BuildContext context) =>
@@ -38,7 +43,9 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
   final _enlaceQr = TextEditingController();
   bool _probando = false;
   bool _mostrarDireccion = false;
+  bool _mostrarPassword = false;
   bool _modoQr = false;
+  bool _mantenerSesion = true;
   MobileScannerController? _camara;
   String? _error;
 
@@ -77,6 +84,11 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
         );
       }
     });
+    if (activo && _soportaCamara) {
+      _camara?.start().catchError((Object _) {});
+    } else {
+      _camara?.stop().catchError((Object _) {});
+    }
   }
 
   Future<void> _conectar() async {
@@ -126,83 +138,162 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
   @override
   Widget build(BuildContext context) {
     final hostCorto = Uri.tryParse(_direccion.text.trim())?.host ?? '';
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Iniciar sesión'),
-      content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'Servidor: ${hostCorto.isEmpty ? ConfigBackendDoyang.servidorFijoPorDefecto : hostCorto}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TipografiaDoyang.metadato(),
+    final acad = ref.watch(controladorDoyangProvider).motor.academia;
+    final logoB64 = acad.logoBase64Opcional;
+
+    Uint8List? logoBytes;
+    if (logoB64 != null && logoB64.isNotEmpty) {
+      try {
+        logoBytes = base64Decode(logoB64);
+      } catch (_) {
+        logoBytes = null;
+      }
+    }
+    Widget logoGrande;
+    if (logoBytes != null) {
+      logoGrande = ClipOval(
+        child: Image.memory(
+          logoBytes,
+          width: 120,
+          height: 120,
+          fit: BoxFit.cover,
+        ),
+      );
+    } else {
+      final iniciales = acad.nombre
+          .trim()
+          .split(RegExp(r'\s+'))
+          .where((p) => p.isNotEmpty)
+          .take(2)
+          .map((p) => p[0].toUpperCase())
+          .join();
+      logoGrande = Container(
+        width: 120,
+        height: 120,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          shape: BoxShape.circle,
+        ),
+        child: Text(
+          iniciales.isEmpty ? 'MD' : iniciales,
+          style: TipografiaDoyang.granTotal(color: Colors.white),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: ColoresDoyang.tintaCinturonNegro,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      icon: const Icon(Icons.close, size: 18),
+                      label: const Text('Cancelar'),
+                    ),
                   ),
-                ),
-                TextButton(
-                  key: const Key('btn-cambiar-servidor-login'),
-                  onPressed: () =>
-                      setState(() => _mostrarDireccion = !_mostrarDireccion),
-                  child: Text(_mostrarDireccion ? 'Ocultar' : 'Cambiar'),
-                ),
-              ],
-            ),
-            if (_mostrarDireccion) ...<Widget>[
-              const SizedBox(height: 6),
-              TextField(
-                key: const Key('conexion-direccion'),
-                controller: _direccion,
-                decoration: const InputDecoration(
-                  labelText: 'Dirección del servidor',
-                  hintText: ConfigBackendDoyang.servidorFijoPorDefecto,
-                ),
-              ),
-            ],
-            const SizedBox(height: DimensionesDoyang.espacioMd),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                ChoiceChip(
-                  key: const Key('btn-login-con-correo'),
-                  label: const Text('Correo y contraseña'),
-                  selected: !_modoQr,
-                  onSelected: (_) => _alternarModoQr(false),
-                ),
-                ChoiceChip(
-                  key: const Key('btn-login-con-qr'),
-                  label: const Text('Iniciar con QR'),
-                  selected: _modoQr,
-                  onSelected: (_) => _alternarModoQr(true),
-                ),
-              ],
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioMd),
-            if (!_modoQr) ...<Widget>[
-              TextField(
-                key: const Key('conexion-correo'),
-                controller: _correo,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Tu correo'),
-              ),
-              const SizedBox(height: DimensionesDoyang.espacioMd),
-              TextField(
-                key: const Key('conexion-password'),
-                controller: _password,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Contraseña',
-                  helperText: 'No se guarda: se pide cada vez que abres la app.',
-                ),
-                onSubmitted: (_) => _conectar(),
-              ),
-            ] else ...<Widget>[
+                  Center(child: logoGrande),
+                  const SizedBox(height: 14),
+                  Text(
+                    acad.nombre,
+                    textAlign: TextAlign.center,
+                    style: TipografiaDoyang.tituloSeccion(color: Colors.white),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Inicia sesión para continuar',
+                    textAlign: TextAlign.center,
+                    style: TipografiaDoyang.metadato(
+                      color: Colors.white.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: <Widget>[
+                            ChoiceChip(
+                              key: const Key('btn-login-con-correo'),
+                              label: const Text('Correo y contraseña'),
+                              selected: !_modoQr,
+                              onSelected: (_) => _alternarModoQr(false),
+                            ),
+                            ChoiceChip(
+                              key: const Key('btn-login-con-qr'),
+                              label: const Text('Código QR'),
+                              selected: _modoQr,
+                              onSelected: (_) => _alternarModoQr(true),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        if (!_modoQr) ...<Widget>[
+                          TextField(
+                            key: const Key('conexion-correo'),
+                            controller: _correo,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(labelText: 'Tu correo'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            key: const Key('conexion-password'),
+                            controller: _password,
+                            obscureText: !_mostrarPassword,
+                            decoration: InputDecoration(
+                              labelText: 'Contraseña',
+                              suffixIcon: IconButton(
+                                key: const Key('conexion-password-toggle'),
+                                tooltip: _mostrarPassword
+                                    ? 'Ocultar contraseña'
+                                    : 'Mostrar contraseña',
+                                icon: Icon(
+                                  _mostrarPassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                ),
+                                onPressed: () => setState(
+                                  () => _mostrarPassword = !_mostrarPassword,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _conectar(),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Checkbox(
+                                value: _mantenerSesion,
+                                onChanged: (v) =>
+                                    setState(() => _mantenerSesion = v ?? true),
+                              ),
+                              const Expanded(
+                                child: Text(
+                                  'Mantener la sesión abierta en este celular',
+                                  style: TextStyle(fontSize: 13.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ] else ...<Widget>[
               if (_soportaCamara && _camara != null) ...<Widget>[
                 SizedBox(
                   height: 200,
@@ -212,6 +303,30 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
                     ),
                     child: MobileScanner(
                       controller: _camara!,
+                      errorBuilder: (context, error) {
+                        return Container(
+                          color: ColoresDoyang.superficieAlterna,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                'Se necesita permiso de cámara para escanear el QR.',
+                                textAlign: TextAlign.center,
+                                style: TipografiaDoyang.celda(
+                                  color: ColoresDoyang.selloHong,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              FilledButton.icon(
+                                onPressed: () => _camara?.start(),
+                                icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                                label: const Text('Permitir cámara'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                       onDetect: (captura) {
                         for (final b in captura.barcodes) {
                           final v = b.rawValue;
@@ -246,30 +361,77 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
                 ),
               ),
             ],
+            const SizedBox(height: 14),
+            FilledButton(
+              key: _modoQr
+                  ? const Key('btn-confirmar-login-qr')
+                  : const Key('conexion-conectar'),
+              style: FilledButton.styleFrom(
+                backgroundColor: ColoresDoyang.selloHong,
+                minimumSize: const Size(double.infinity, 52),
+              ),
+              onPressed: _probando
+                  ? null
+                  : () => _modoQr ? _conectarConQr() : _conectar(),
+              child: Text(
+                _probando
+                    ? 'Conectando…'
+                    : _modoQr
+                        ? 'Vincular con QR'
+                        : 'Iniciar sesión',
+              ),
+            ),
           ],
         ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          key: _modoQr
-              ? const Key('btn-confirmar-login-qr')
-              : const Key('conexion-conectar'),
-          onPressed: _probando
-              ? null
-              : () => _modoQr ? _conectarConQr() : _conectar(),
-          child: Text(
-            _probando
-                ? 'Conectando…'
-                : _modoQr
-                    ? 'Vincular con QR'
-                    : 'Iniciar sesión',
+      const SizedBox(height: 14),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Flexible(
+            child: Text(
+              'MI DOYANG by Cupa · Servidor: ${hostCorto.isEmpty ? ConfigBackendDoyang.servidorFijoPorDefecto : hostCorto}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TipografiaDoyang.metadato(
+                color: Colors.white.withValues(alpha: 0.72),
+              ),
+            ),
+          ),
+          TextButton(
+            key: const Key('btn-cambiar-servidor-login'),
+            onPressed: () => setState(
+              () => _mostrarDireccion = !_mostrarDireccion,
+            ),
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            child: Text(_mostrarDireccion ? 'Ocultar' : 'Cambiar'),
+          ),
+        ],
+      ),
+      if (_mostrarDireccion) ...<Widget>[
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: TextField(
+            key: const Key('conexion-direccion'),
+            controller: _direccion,
+            decoration: const InputDecoration(
+              labelText: 'Dirección del servidor',
+              hintText: ConfigBackendDoyang.servidorFijoPorDefecto,
+            ),
           ),
         ),
       ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -516,6 +678,7 @@ class _DialogoEnlazarDispositivoState
     extends ConsumerState<DialogoEnlazarDispositivo> {
   String _rolDestino = 'recepcion';
   bool _generando = false;
+  int _solicitudId = 0;
   String? _error;
   ({EnlaceEntrada enlace, String expiraEnIso, String rol})? _qr;
 
@@ -526,7 +689,8 @@ class _DialogoEnlazarDispositivoState
   }
 
   Future<void> _generar() async {
-    if (_generando) return;
+    final idActual = ++_solicitudId;
+    final rolActual = _rolDestino;
     setState(() {
       _generando = true;
       _error = null;
@@ -534,14 +698,14 @@ class _DialogoEnlazarDispositivoState
     try {
       final res = await ref
           .read(controladorDoyangProvider.notifier)
-          .generarQrDispositivo(rolDestino: _rolDestino);
-      if (!mounted) return;
+          .generarQrDispositivo(rolDestino: rolActual);
+      if (!mounted || idActual != _solicitudId) return;
       setState(() {
         _qr = res;
         _generando = false;
       });
     } on Object catch (e) {
-      if (!mounted) return;
+      if (!mounted || idActual != _solicitudId) return;
       setState(() {
         _error = mensajeDeError(e);
         _generando = false;

@@ -1,8 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'campo_fecha_calendario.dart';
+import 'dialogo_rubros_examen.dart';
 
 /// Crea un examen. Regresa el id del nuevo, o `null` si se canceló.
 Future<String?> crearExamenConDialogo(
@@ -27,6 +30,8 @@ class _DialogoNuevoExamenState extends State<_DialogoNuevoExamen> {
   final _titulo = TextEditingController();
   final _fecha = TextEditingController();
   final _sinodal = TextEditingController();
+  List<SeccionExamen> _rubrosActivos = List<SeccionExamen>.from(SeccionExamen.values);
+  double _calificacionMinima = 7.0;
   String? _error;
 
   @override
@@ -42,6 +47,8 @@ class _DialogoNuevoExamenState extends State<_DialogoNuevoExamen> {
       titulo: _titulo.text,
       fechaIso: _fecha.text,
       sinodal: _sinodal.text,
+      rubrosActivos: _rubrosActivos,
+      calificacionMinima: _calificacionMinima,
     );
     if (r.id != null) {
       Navigator.of(context).pop(r.id);
@@ -70,15 +77,12 @@ class _DialogoNuevoExamenState extends State<_DialogoNuevoExamen> {
                 ),
               ),
               const SizedBox(height: DimensionesDoyang.espacioMd),
-              TextField(
-                key: const Key('nuevo-examen-fecha'),
+              CampoFechaCalendario(
+                campoKey: const Key('nuevo-examen-fecha'),
                 controller: _fecha,
-                keyboardType: TextInputType.datetime,
-                decoration: const InputDecoration(
-                  labelText: 'Fecha (día/mes/año)',
-                  hintText: '20/03/2027',
-                  helperText: 'El QR del sinodal solo funciona ese día.',
-                ),
+                labelText: 'Fecha (día/mes/año)',
+                hintText: '20/03/2027',
+                helperText: 'El QR del sinodal solo funciona ese día.',
               ),
               const SizedBox(height: DimensionesDoyang.espacioMd),
               TextField(
@@ -86,6 +90,27 @@ class _DialogoNuevoExamenState extends State<_DialogoNuevoExamen> {
                 controller: _sinodal,
                 decoration: const InputDecoration(labelText: 'Sinodal'),
                 onSubmitted: (_) => _crear(),
+              ),
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+              OutlinedButton.icon(
+                key: const Key('nuevo-examen-rubros-btn'),
+                onPressed: () async {
+                  final res = await mostrarDialogoRubrosExamen(
+                    context,
+                    tituloExamen: _titulo.text.trim(),
+                    rubrosIniciales: _rubrosActivos,
+                    minimaInicial: _calificacionMinima,
+                  );
+                  if (res == null || !mounted) return;
+                  setState(() {
+                    _rubrosActivos = res.rubrosActivos;
+                    _calificacionMinima = res.minima;
+                  });
+                },
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: Text(
+                  'Rubros que se califican (${_rubrosActivos.length}/5 · mín. ${_calificacionMinima.toStringAsFixed(1)})',
+                ),
               ),
               _AvisoError(_error),
             ],
@@ -188,7 +213,7 @@ class _DialogoInscribirState extends State<_DialogoInscribir> {
               Text(
                 'Presenta para ${widget.dictamen.siguienteGrado!.nombre} en '
                 '${widget.convocatoria.titulo}. Se genera su cargo de examen por '
-                '${formatearMxn(widget.dictamen.siguienteGrado!.costoExamenCentavos)}.',
+                '${formatearMxn(ProviderScope.containerOf(context).read(controladorDoyangProvider).motor.precioExamenParaGrado(widget.dictamen.siguienteGrado!.id))}.',
                 style: TipografiaDoyang.cuerpo(),
               ),
               if (_esExcepcion) ...<Widget>[

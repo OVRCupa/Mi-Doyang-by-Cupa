@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
+import '../widgets/codigo_qr.dart';
 import 'logo_mi_doyang.dart';
 import 'tema_doyang.dart';
 
@@ -76,10 +77,11 @@ class TicketTermicoWidget extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 6,
                   children: <Widget>[
-                    const LogoMiDoyang(
-                      compacto: true,
+                    LogoAcademia(
+                      logoBase64Opcional: academia.logoBase64Opcional,
+                      nombreAcademia: academia.nombre,
                       sobreOscuro: false,
-                      altoPersonalizado: 25,
+                      alto: 28,
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -262,8 +264,9 @@ class QrDeterministaDoyang extends StatelessWidget {
           borderRadius: const BorderRadius.all(Radius.circular(8)),
           border: Border.all(color: ColoresDoyang.bordePiedra),
         ),
-        child: CustomPaint(
-          painter: _PintorQrVerificacion(semilla: semilla),
+        child: CodigoQrDoyang(
+          datos: semilla,
+          tamano: tamano - 8,
         ),
       ),
     );

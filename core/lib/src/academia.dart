@@ -44,6 +44,13 @@ class AcademiaConfig {
   final int instructoresActivosCount;
   final int sueldoSemanalPlantillaCentavos;
   final String leyendaTicket;
+  final String? logoBase64Opcional;
+  final int? precioUnicoExamenCentavosOpcional;
+  final String? afiliacionTextoOpcional;
+  final String? afiliacionLogo1Base64Opcional;
+  final String? afiliacionLogo2Base64Opcional;
+  final String? plantillaFormatoBase64Opcional;
+  final Map<String, Map<String, double>>? plantillaPosicionesOpcional;
 
   AcademiaConfig({
     required this.id,
@@ -64,6 +71,13 @@ class AcademiaConfig {
     this.sueldoSemanalPlantillaCentavos = 0,
     this.leyendaTicket =
         'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
+    this.logoBase64Opcional,
+    this.precioUnicoExamenCentavosOpcional,
+    this.afiliacionTextoOpcional,
+    this.afiliacionLogo1Base64Opcional,
+    this.afiliacionLogo2Base64Opcional,
+    this.plantillaFormatoBase64Opcional,
+    this.plantillaPosicionesOpcional,
   }) {
     if (nombre.trim().isEmpty) {
       throw ArgumentError('El nombre de la academia no puede estar vacío.');
@@ -121,6 +135,16 @@ class AcademiaConfig {
     int? instructoresActivosCount,
     int? sueldoSemanalPlantillaCentavos,
     String? leyendaTicket,
+    String? logoBase64Opcional,
+    bool limpiarLogo = false,
+    int? precioUnicoExamenCentavosOpcional,
+    bool limpiarPrecioUnicoExamen = false,
+    String? afiliacionTextoOpcional,
+    String? afiliacionLogo1Base64Opcional,
+    String? afiliacionLogo2Base64Opcional,
+    String? plantillaFormatoBase64Opcional,
+    bool limpiarPlantillaFormato = false,
+    Map<String, Map<String, double>>? plantillaPosicionesOpcional,
   }) {
     return AcademiaConfig(
       id: id ?? this.id,
@@ -145,6 +169,24 @@ class AcademiaConfig {
       sueldoSemanalPlantillaCentavos:
           sueldoSemanalPlantillaCentavos ?? this.sueldoSemanalPlantillaCentavos,
       leyendaTicket: leyendaTicket ?? this.leyendaTicket,
+      logoBase64Opcional:
+          limpiarLogo ? null : (logoBase64Opcional ?? this.logoBase64Opcional),
+      precioUnicoExamenCentavosOpcional: limpiarPrecioUnicoExamen
+          ? null
+          : (precioUnicoExamenCentavosOpcional ??
+              this.precioUnicoExamenCentavosOpcional),
+      afiliacionTextoOpcional:
+          afiliacionTextoOpcional ?? this.afiliacionTextoOpcional,
+      afiliacionLogo1Base64Opcional:
+          afiliacionLogo1Base64Opcional ?? this.afiliacionLogo1Base64Opcional,
+      afiliacionLogo2Base64Opcional:
+          afiliacionLogo2Base64Opcional ?? this.afiliacionLogo2Base64Opcional,
+      plantillaFormatoBase64Opcional: limpiarPlantillaFormato
+          ? null
+          : (plantillaFormatoBase64Opcional ??
+              this.plantillaFormatoBase64Opcional),
+      plantillaPosicionesOpcional:
+          plantillaPosicionesOpcional ?? this.plantillaPosicionesOpcional,
     );
   }
 
@@ -166,9 +208,28 @@ class AcademiaConfig {
         'instructoresActivosCount': instructoresActivosCount,
         'sueldoSemanalPlantillaCentavos': sueldoSemanalPlantillaCentavos,
         'leyendaTicket': leyendaTicket,
+        'logoBase64Opcional': logoBase64Opcional,
+        'precioUnicoExamenCentavosOpcional': precioUnicoExamenCentavosOpcional,
+        'afiliacionTextoOpcional': ?afiliacionTextoOpcional,
+        'afiliacionLogo1Base64Opcional': ?afiliacionLogo1Base64Opcional,
+        'afiliacionLogo2Base64Opcional': ?afiliacionLogo2Base64Opcional,
+        'plantillaFormatoBase64Opcional': ?plantillaFormatoBase64Opcional,
+        'plantillaPosicionesOpcional': ?plantillaPosicionesOpcional,
       };
 
   factory AcademiaConfig.fromJson(Map<String, dynamic> json) {
+    Map<String, Map<String, double>>? pos;
+    final rawPos = json['plantillaPosicionesOpcional'];
+    if (rawPos is Map) {
+      pos = <String, Map<String, double>>{
+        for (final entry in rawPos.entries)
+          if (entry.value is Map)
+            entry.key.toString(): <String, double>{
+              for (final kv in (entry.value as Map).entries)
+                if (kv.value is num) kv.key.toString(): (kv.value as num).toDouble(),
+            },
+      };
+    }
     return AcademiaConfig(
       id: json['id'] as String,
       nombre: json['nombre'] as String,
@@ -192,6 +253,17 @@ class AcademiaConfig {
                   .round(),
       leyendaTicket: (json['leyendaTicket'] as String?) ??
           'Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.',
+      logoBase64Opcional: json['logoBase64Opcional'] as String?,
+      precioUnicoExamenCentavosOpcional:
+          json['precioUnicoExamenCentavosOpcional'] as int?,
+      afiliacionTextoOpcional: json['afiliacionTextoOpcional'] as String?,
+      afiliacionLogo1Base64Opcional:
+          json['afiliacionLogo1Base64Opcional'] as String?,
+      afiliacionLogo2Base64Opcional:
+          json['afiliacionLogo2Base64Opcional'] as String?,
+      plantillaFormatoBase64Opcional:
+          json['plantillaFormatoBase64Opcional'] as String?,
+      plantillaPosicionesOpcional: pos,
     );
   }
 }
@@ -207,6 +279,7 @@ class GradoCinta {
   final bool esPoom;
   final int mesesMinimos;
   final int asistenciasMinimas;
+  final int porcentajeAsistenciaMinimo;
   final int costoExamenCentavos;
 
   GradoCinta({
@@ -219,6 +292,7 @@ class GradoCinta {
     this.esPoom = false,
     required this.mesesMinimos,
     required this.asistenciasMinimas,
+    this.porcentajeAsistenciaMinimo = 80,
     required this.costoExamenCentavos,
   }) {
     if (orden < 1) {
@@ -226,6 +300,8 @@ class GradoCinta {
     }
     if (mesesMinimos < 0 ||
         asistenciasMinimas < 0 ||
+        porcentajeAsistenciaMinimo < 0 ||
+        porcentajeAsistenciaMinimo > 100 ||
         costoExamenCentavos < 0) {
       throw ArgumentError(
         'Los requisitos y costos del grado no pueden ser negativos.',
@@ -256,6 +332,7 @@ class GradoCinta {
     bool? esPoom,
     int? mesesMinimos,
     int? asistenciasMinimas,
+    int? porcentajeAsistenciaMinimo,
     int? costoExamenCentavos,
   }) {
     return GradoCinta(
@@ -269,6 +346,8 @@ class GradoCinta {
       esPoom: esPoom ?? this.esPoom,
       mesesMinimos: mesesMinimos ?? this.mesesMinimos,
       asistenciasMinimas: asistenciasMinimas ?? this.asistenciasMinimas,
+      porcentajeAsistenciaMinimo:
+          porcentajeAsistenciaMinimo ?? this.porcentajeAsistenciaMinimo,
       costoExamenCentavos: costoExamenCentavos ?? this.costoExamenCentavos,
     );
   }
@@ -283,13 +362,15 @@ class GradoCinta {
         'esPoom': esPoom,
         'mesesMinimos': mesesMinimos,
         'asistenciasMinimas': asistenciasMinimas,
+        'porcentajeAsistenciaMinimo': porcentajeAsistenciaMinimo,
         'costoExamenCentavos': costoExamenCentavos,
       };
 
   factory GradoCinta.fromJson(Map<String, dynamic> json) {
+    final orden = json['orden'] as int;
     return GradoCinta(
       id: json['id'] as String,
-      orden: json['orden'] as int,
+      orden: orden,
       codigo: json['codigo'] as String,
       nombre: json['nombre'] as String,
       colorBaseHex: json['colorBaseHex'] as String,
@@ -297,6 +378,9 @@ class GradoCinta {
       esPoom: (json['esPoom'] as bool?) ?? false,
       mesesMinimos: json['mesesMinimos'] as int,
       asistenciasMinimas: json['asistenciasMinimas'] as int,
+      porcentajeAsistenciaMinimo:
+          (json['porcentajeAsistenciaMinimo'] as int?) ??
+              (orden <= 1 ? 0 : (orden >= 8 ? 85 : 80)),
       costoExamenCentavos: json['costoExamenCentavos'] as int,
     );
   }
@@ -320,6 +404,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 0,
         asistenciasMinimas: 0,
+        porcentajeAsistenciaMinimo: 0,
         costoExamenCentavos: 0,
       ),
       GradoCinta(
@@ -404,6 +489,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 4,
         asistenciasMinimas: 26,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 70000,
       ),
       GradoCinta(
@@ -416,6 +502,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 4,
         asistenciasMinimas: 26,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 70000,
       ),
       GradoCinta(
@@ -428,6 +515,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 4,
         asistenciasMinimas: 28,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 75000,
       ),
       GradoCinta(
@@ -440,6 +528,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 4,
         asistenciasMinimas: 28,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 80000,
       ),
       GradoCinta(
@@ -452,6 +541,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 6,
         asistenciasMinimas: 36,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 90000,
       ),
       GradoCinta(
@@ -464,6 +554,7 @@ class EscalafonGrados {
         esPoom: true,
         mesesMinimos: 6,
         asistenciasMinimas: 48,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 250000,
       ),
       GradoCinta(
@@ -476,6 +567,7 @@ class EscalafonGrados {
         esPoom: false,
         mesesMinimos: 6,
         asistenciasMinimas: 48,
+        porcentajeAsistenciaMinimo: 85,
         costoExamenCentavos: 250000,
       ),
     ];

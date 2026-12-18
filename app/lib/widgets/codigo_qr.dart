@@ -20,9 +20,9 @@ class CodigoQrDoyang extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final imagen = QrImage(
-      QrCode(
-        payload: QrPayload.fromString(datos),
-        errorCorrectLevel: QrErrorCorrectLevel.medium,
+      QrCode.fromData(
+        data: datos,
+        errorCorrectLevel: QrErrorCorrectLevel.M,
       ),
     );
     return Semantics(

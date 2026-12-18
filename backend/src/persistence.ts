@@ -86,7 +86,7 @@ export interface UsuarioBasico {
 
 /** De quién es un código o un celular vinculado: un instructor o una familia (tutor). */
 export interface TitularVinculacion {
-  rol: 'instructor' | 'tutor';
+  rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor';
   academiaId: string;
   /** Solo instructores: su usuario en usuarios_academia. */
   usuarioId?: string;
@@ -365,6 +365,9 @@ const OPERACIONES_SOLO_DUENO = new Set<string>([
   'GUARDAR_GRADO_CINTA',
   'EJECUTAR_BAJA_ARCO',
   'BAJA_BLOQUEO_ARCO',
+  'GUARDAR_PUESTO_PERSONAL',
+  'GUARDAR_PERSONAL_ACADEMIA',
+  'REGISTRAR_PAGO_SUELDO',
 ]);
 
 const OPERACIONES_SOLO_ADMINISTRACION = new Set<string>([
@@ -382,6 +385,8 @@ const OPERACIONES_SOLO_ADMINISTRACION = new Set<string>([
   'ENTREGAR_PEDIDO_EQUIPO',
   'CREAR_TORNEO',
   'REVOCAR_CONSENTIMIENTO_SALUD',
+  'GUARDAR_GRUPO_ACADEMIA',
+  'ASIGNAR_GRUPOS_ALUMNO',
 ]);
 
 const OPERACIONES_PERMITIDAS_INSTRUCTOR = new Set<string>([
@@ -718,7 +723,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       CREATE TABLE IF NOT EXISTS codigos_vinculacion (
         hash_codigo TEXT PRIMARY KEY,
         academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
-        rol TEXT NOT NULL CHECK (rol IN ('instructor', 'tutor')),
+        rol TEXT NOT NULL CHECK (rol IN ('dueno', 'recepcion', 'instructor', 'tutor')),
         usuario_id TEXT REFERENCES usuarios_academia(id) ON DELETE CASCADE,
         tutor_id TEXT,
         nombre_titular TEXT NOT NULL,
@@ -730,7 +735,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
       CREATE TABLE IF NOT EXISTS dispositivos_vinculados (
         id TEXT PRIMARY KEY,
         academia_id TEXT NOT NULL REFERENCES academias(id) ON DELETE CASCADE,
-        rol TEXT NOT NULL CHECK (rol IN ('instructor', 'tutor')),
+        rol TEXT NOT NULL CHECK (rol IN ('dueno', 'recepcion', 'instructor', 'tutor')),
         usuario_id TEXT REFERENCES usuarios_academia(id) ON DELETE CASCADE,
         tutor_id TEXT,
         nombre_titular TEXT NOT NULL,
@@ -1376,7 +1381,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
         )
         .get(hashCodigo) as {
         academia_id: string;
-        rol: 'instructor' | 'tutor';
+        rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor';
         usuario_id: string | null;
         tutor_id: string | null;
         nombre_titular: string;
@@ -1393,7 +1398,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
           this.db.exec('ROLLBACK');
           return null;
         }
-      } else if (!c.tutor_id) {
+      } else if (c.rol === 'tutor' && !c.tutor_id) {
         this.db.exec('ROLLBACK');
         return null;
       }
@@ -2128,7 +2133,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
       await cliente.query('BEGIN');
       const marcado = await cliente.query<{
         academia_id: string;
-        rol: 'instructor' | 'tutor';
+        rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor';
         usuario_id: string | null;
         tutor_id: string | null;
         nombre_titular: string;
@@ -2153,7 +2158,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
           await cliente.query('ROLLBACK');
           return null;
         }
-      } else if (!c.tutor_id) {
+      } else if (c.rol === 'tutor' && !c.tutor_id) {
         await cliente.query('ROLLBACK');
         return null;
       }

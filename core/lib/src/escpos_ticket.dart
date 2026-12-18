@@ -53,9 +53,26 @@ Uint8List generarBytesEscPosTicket({
 String generarComprobanteHtmlImprimible({
   required TicketPago ticket,
   required AcademiaConfig academia,
+  String? nombreTutor,
+  String? nombreAlumno,
+  String? nombreCajero,
 }) {
   final sello = ticket.cancelado ? 'CANCELADO' : 'PAGADO';
   final colorSello = ticket.cancelado ? '#B82924' : '#146C43';
+  final logoHtml = (academia.logoBase64Opcional ?? '').trim().isNotEmpty
+      ? '<img src="data:image/png;base64,${_escaparHtml(academia.logoBase64Opcional!.trim())}" alt="${_escaparHtml(academia.nombre)}" style="max-height:56px;max-width:100%;object-fit:contain;">'
+      : _svgLogoMiDoyangSobreClaro;
+  final extras = <String>[
+    if (nombreTutor != null && nombreTutor.trim().isNotEmpty)
+      'Tutor: ${_escaparHtml(nombreTutor.trim())}',
+    if (nombreAlumno != null && nombreAlumno.trim().isNotEmpty)
+      'Alumno: ${_escaparHtml(nombreAlumno.trim())}',
+    if (nombreCajero != null && nombreCajero.trim().isNotEmpty)
+      'Cajero: ${_escaparHtml(nombreCajero.trim())}',
+  ];
+  final bloqueExtras = extras.isEmpty
+      ? ''
+      : '<div class="meta">${extras.join('<br>')}</div>';
   final textoTermico = _escaparHtml(
     ticket.renderizarTicketTermico(
       anchoColumnas: 48,
@@ -73,22 +90,26 @@ String generarComprobanteHtmlImprimible({
 <title>Comprobante ${_escaparHtml(ticket.folio)} · ${_escaparHtml(academia.nombre)}</title>
 <style>
   body { font-family: "Courier New", Courier, monospace; background: #F7F5F0; color: #14181F; padding: 24px; }
-  .ticket { max-width: 420px; margin: 0 auto; background: #FFFFFF; border: 1px solid #D6D1C7; padding: 20px; }
-  .brand { margin-bottom: 10px; }
+  .ticket { max-width: 340px; margin: 0 auto; background: #FFFFFF; border: 1px solid #D6D1C7; padding: 18px; }
+  .brand { margin-bottom: 10px; text-align: center; }
+  .academy-name { font-weight: bold; font-size: 14px; text-align: center; margin-bottom: 8px; }
+  .meta { font-size: 12px; line-height: 1.45; margin-bottom: 10px; border-bottom: 1px dashed #4A5260; padding-bottom: 8px; }
   .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed #4A5260; padding-bottom: 8px; margin-bottom: 12px; }
   .sello { border: 2px solid $colorSello; color: $colorSello; font-weight: bold; padding: 2px 8px; font-size: 13px; }
-  pre { margin: 0; font-size: 13px; line-height: 1.4; white-space: pre-wrap; }
+  pre { margin: 0; font-size: 12px; line-height: 1.4; white-space: pre-wrap; }
   .qr { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #4A5260; font-size: 11px; color: #4A5260; word-break: break-all; }
-  @media print { body { background: #FFFFFF; padding: 0; } .ticket { border: none; } }
+  @media print { body { background: #FFFFFF; padding: 0; } .ticket { border: none; max-width: 80mm; } }
 </style>
 </head>
 <body>
   <div class="ticket">
-    <div class="brand">$_svgLogoMiDoyangSobreClaro</div>
+    <div class="brand">$logoHtml</div>
+    <div class="academy-name">${_escaparHtml(academia.nombre)}</div>
     <div class="header">
       <strong>FOLIO ${_escaparHtml(ticket.folio)}</strong>
       <span class="sello">$sello</span>
     </div>
+    $bloqueExtras
     <pre>$textoTermico</pre>
     <div class="qr">
       <strong>Verificación QR:</strong> ${_escaparHtml(ticket.codigoVerificacionQr)}<br>

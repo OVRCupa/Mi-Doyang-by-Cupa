@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Mi Doyang" />
+  <meta name="theme-color" content="#031D38" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>Mi Doyang Familia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Oswald:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --navy: #031D38;
+      --cream: #F7F5F0;
+      --card: #FFFFFF;
+      --red: #B20602;
+      --blue: #1F4FD1;
+      --green: #146C43;
+      --amber: #8A5300;
+      --gray: #4A5260;
+      --border: #DDD6CA;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cream);
+      color: var(--navy);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      padding-bottom: env(safe-area-inset-bottom, 20px);
+    }
+    header {
+      background: var(--navy);
+      color: #fff;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header img {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: rgba(255,255,255,0.12);
+    }
+    .brand-title {
+      font-family: 'Oswald', sans-serif;
+      font-size: 20px;
+      letter-spacing: 0.4px;
+      margin: 0;
+      text-transform: uppercase;
+    }
+    .brand-sub { font-size: 13px; opacity: 0.85; margin: 2px 0 0; }
+    main { max-width: 460px; margin: 0 auto; padding: 14px; }
+    .seg-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 10px 0 14px; }
+    .seg { height: 5px; border-radius: 999px; background: var(--border); }
+    .seg.on { background: var(--navy); }
+    .btn-row { display: grid; gap: 8px; margin-top: 6px; }
+    .btn-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .btn-row.cols-2 { grid-template-columns: repeat(2, 1fr); }
+    .opt-btn { min-height: 46px; border: 1.5px solid var(--border); border-radius: 12px; background: #fff; color: var(--navy); font-weight: 600; font-size: 14px; cursor: pointer; padding: 8px 10px; }
+    .opt-btn.on { border-color: var(--navy); background: #EDF2FA; color: var(--navy); }
+    .dob-row { display: grid; grid-template-columns: 1fr 1.4fr 1.1fr; gap: 8px; }
+    .grp-card { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 8px; cursor: pointer; background: #fff; }
+    .grp-card.on { border-color: var(--navy); background: #EDF2FA; }
+    .belt-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
+    .belt-item { display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; background: #fff; font-size: 13px; font-weight: 600; }
+    .belt-item.on { border-color: var(--navy); background: #EDF2FA; }
+    .belt-dot { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,0.2); flex-shrink: 0; }
+    .sum-card { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; background: #FAF9F6; }
+    .sum-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-weight: 700; font-size: 14px; }
+    .edit-link { background: none; border: none; color: var(--blue); font-weight: 700; cursor: pointer; padding: 4px 6px; font-size: 13px; }
+    .sticky-foot { position: sticky; bottom: 0; background: var(--cream); padding: 10px 0 calc(8px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px; border-top: 1px solid var(--border); margin-top: 12px; }
+    .note-box { background: #F0F4FA; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--navy); margin-top: 10px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h2 {
+      font-family: 'Oswald', sans-serif;
+      text-transform: uppercase;
+      font-size: 18px;
+      margin: 0 0 10px;
+    }
+    label { display: block; font-size: 13px; font-weight: 600; color: var(--gray); margin: 10px 0 4px; }
+    input, select, textarea {
+      width: 100%;
+      min-height: 52px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 16px;
+      background: #fff;
+    }
+    textarea { min-height: 80px; }
+    .btn {
+      width: 100%;
+      min-height: 56px;
+      border: none;
+      border-radius: 14px;
+      background: var(--navy);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 14px;
+    }
+    .btn-sec {
+      background: #fff;
+      color: var(--navy);
+      border: 1px solid var(--border);
+      min-height: 48px;
+    }
+    .money { font-family: 'JetBrains Mono', monospace; font-weight: 700; }
+    .ok { color: var(--green); font-weight: 700; }
+    .err { color: var(--red); font-weight: 600; margin-top: 8px; }
+    .muted { color: var(--gray); font-size: 13px; }
+    .hidden { display: none; }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #E3F2E9;
+      color: var(--green);
+    }
+    .pill.pend { background: #FFF4DB; color: var(--amber); }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+</head>
+<body>
+  <header>
+    <img id="hdrLogo" alt="Logo" class="hidden" />
+    <div>
+      <p class="brand-title" id="hdrTitle">Mi Doyang Familia</p>
+      <p class="brand-sub" id="hdrSub">Portal de padres y tutores</p>
+    </div>
+  </header>
+  <main>
+    <section id="secInscripcion" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="muted" id="inscSub">Inscripción · Mi Doyang</span>
+        <span class="pill" id="inscPasoTxt">Paso 1 de 5</span>
+      </div>
+      <div class="seg-bar">
+        <div class="seg on" id="seg1"></div><div class="seg" id="seg2"></div><div class="seg" id="seg3"></div><div class="seg" id="seg4"></div><div class="seg" id="seg5"></div>
+      </div>
+
+      <!-- PASO 1: TUTOR -->
+      <div id="paso1">
+        <h2>1. Datos del padre o tutor</h2>
+        <label>Nombre completo *</label>
+        <input id="fTutor" placeholder="Ej. María Gómez Ruiz" />
+        <label>Parentesco *</label>
+        <div class="btn-row cols-3">
+          <button type="button" class="opt-btn on" data-par="Mamá">Mamá</button>
+          <button type="button" class="opt-btn" data-par="Papá">Papá</button>
+          <button type="button" class="opt-btn" data-par="Otro">Otro</button>
+        </div>
+        <label>WhatsApp (10 dígitos) *</label>
+        <input id="fWa" type="tel" maxlength="10" placeholder="5512345678" />
+        <label>Correo electrónico (opcional)</label>
+        <input id="fCorreo" type="email" placeholder="correo@ejemplo.com" />
+        <div class="note-box">¿Tienes más de un hijo? Al terminar podrás inscribir al siguiente sin volver a escribir tus datos.</div>
+      </div>
+
+      <!-- PASO 2: ALUMNO -->
+      <div id="paso2" class="hidden">
+        <h2>2. Datos del alumno</h2>
+        <label>Nombre(s) *</label>
+        <input id="fNombres" placeholder="Ej. Valentina" />
+        <label>Apellidos *</label>
+        <input id="fApellidos" placeholder="Ej. Pérez Gómez" />
+        <label>Fecha de nacimiento *</label>
+        <div class="dob-row">
+          <select id="fDia"></select>
+          <select id="fMes"></select>
+          <select id="fAnio"></select>
+        </div>
+        <p class="muted" id="txtEdad" style="margin:6px 0 0"></p>
+        <label>Rama *</label>
+        <div class="btn-row cols-2">
+          <button type="button" class="opt-btn on" data-rama="varonil">Varonil</button>
+          <button type="button" class="opt-btn" data-rama="femenil">Femenil</button>
+        </div>
+        <label>Grupo y horario</label>
+        <div id="listaGruposInsc"></div>
+      </div>
+
+      <!-- PASO 3: CINTA -->
+      <div id="paso3" class="hidden">
+        <h2>3. Cinta actual</h2>
+        <label>¿Ya practicaba taekwondo?</label>
+        <div class="btn-row cols-2">
+          <button type="button" class="opt-btn on" id="btnNuevoTkd">No, es nuevo</button>
+          <button type="button" class="opt-btn" id="btnYaTkd">Sí, ya entrenaba</button>
+        </div>
+        <div id="boxCintaPrevia" class="hidden">
+          <label>Selecciona su cinta actual</label>
+          <div class="belt-grid" id="gridCintas"></div>
+          <label>¿Dónde entrenaba antes? (opcional)</label>
+          <input id="fAcadAnt" placeholder="Nombre de la academia anterior" />
+        </div>
+      </div>
+
+      <!-- PASO 4: SALUD Y EMERGENCIA -->
+      <div id="paso4" class="hidden">
+        <h2>4. Salud y emergencia</h2>
+        <label>Alergias (opcional)</label>
+        <input id="fAlergias" placeholder="Ninguna" />
+        <label>Enfermedades o lesiones (opcional)</label>
+        <input id="fEnfermedades" placeholder="Ninguna" />
+        <label>Medicamentos actuales (opcional)</label>
+        <input id="fMedicamentos" placeholder="Ninguno" />
+        <label>Contacto de emergencia (distinto al tutor)</label>
+        <input id="fEmergNombre" placeholder="Nombre completo" />
+        <label>Teléfono de emergencia (10 dígitos)</label>
+        <input id="fEmergTel" type="tel" maxlength="10" placeholder="5598765432" />
+        <div class="note-box">Solo lo ven los instructores de la academia, para cuidar a tu hijo en clase.</div>
+      </div>
+
+      <!-- PASO 5: REVISAR -->
+      <div id="paso5" class="hidden">
+        <h2>5. Revisar inscripción</h2>
+        <div id="resumenInsc"></div>
+        <label style="display:flex;align-items:flex-start;gap:10px;margin-top:12px;font-weight:500;cursor:pointer">
+          <input id="fPrivacidad" type="checkbox" style="width:22px;height:22px;min-height:22px;margin:0;flex-shrink:0" />
+          <span>He leído y acepto el Aviso de Privacidad de la academia para el tratamiento de los datos del alumno.</span>
+        </label>
+      </div>
+
+      <!-- ENVIADA (6.6) -->
+      <div id="pasoEnviada" class="hidden" style="text-align:center;padding:12px 0">
+        <div style="width:58px;height:58px;border-radius:999px;background:#E3F2E9;color:#146C43;display:inline-flex;align-items:center;justify-content:center;font-size:28px;font-weight:700">✓</div>
+        <h2 style="margin-top:12px">¡Inscripción enviada!</h2>
+        <p class="muted">Tu solicitud quedó registrada y está esperando revisión en recepción.</p>
+        <div class="sum-card" style="text-align:left;margin-top:12px">
+          <div style="font-weight:700;margin-bottom:6px">Lo que sigue</div>
+          <div class="muted">1. La academia revisa la solicitud en recepción.</div>
+          <div class="muted">2. Te confirmamos por WhatsApp cuando quede activo.</div>
+          <div class="muted">3. Podrás entrar con tu WhatsApp para ver pagos y calendario.</div>
+        </div>
+        <button class="btn" id="btnOtroHijo" type="button">+ Inscribir a otro hijo</button>
+      </div>
+
+      <p id="inscErr" class="err hidden"></p>
+      <div class="sticky-foot" id="inscFoot">
+        <button class="btn btn-sec" id="btnPasoAtras" type="button" style="margin-top:0;flex:1">Atrás</button>
+        <button class="btn" id="btnPasoSig" type="button" style="margin-top:0;flex:2">Siguiente</button>
+      </div>
+    </section>
+
+    <section id="secLogin" class="card">
+      <h2>Entrar con WhatsApp</h2>
+      <p class="muted">Escribe tu número de WhatsApp de 10 dígitos para recibir tu código.</p>
+      <label>WhatsApp</label>
+      <input id="lWa" type="tel" maxlength="10" placeholder="5512345678" />
+      <div id="boxOtp" class="hidden">
+        <label>Código de 6 dígitos</label>
+        <input id="lOtp" type="number" placeholder="123456" />
+      </div>
+      <p id="loginErr" class="err hidden"></p>
+      <button class="btn" id="btnLogin">Recibir código</button>
+      <button class="btn btn-sec" id="btnAbrirLectorQr">Escanear QR de academia (inscribirme)</button>
+      <div id="boxLectorQr" class="hidden" style="margin-top:12px">
+        <video id="qrVideo" playsinline style="width:100%;border-radius:12px;background:#000"></video>
+        <label style="margin-top:8px">O sube/toma una foto del QR</label>
+        <input id="qrFile" type="file" accept="image/*" capture="environment" />
+        <button class="btn btn-sec" id="btnCerrarLectorQr">Cancelar cámara</button>
+      </div>
+    </section>
+
+    <section id="secPortal" class="hidden">
+      <div class="card">
+        <h2>Mis hijos</h2>
+        <div id="listaHijos"></div>
+      </div>
+      <div class="card">
+        <h2>Calendario y próximos eventos</h2>
+        <p class="muted">Ves los eventos de toda la academia y los de los grupos de tus hijos.</p>
+        <div id="listaEventos"></div>
+      </div>
+      <div class="card">
+        <h2>Pagos y comprobantes</h2>
+        <div id="listaPagos"></div>
+      </div>
+      <button class="btn btn-sec" id="btnSalir">Cerrar sesión</button>
+    </section>
+  </main>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+    const API_URL = localStorage.getItem('mi_doyang_api') || 'https://mi-doyang-api.administracion-f67.workers.dev';
+    const params = new URLSearchParams(location.search);
+    const codigoQr = params.get('codigo');
+    const academiaId = params.get('academiaId') || 'academia-1';
+    let esperandoOtp = false;
+
+    const $ = (id) => document.getElementById(id);
+    const mxn = (c) => '$' + (Number(c || 0) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function aplicarAcademia(acad) {
+      if (!acad) return;
+      if (acad.nombre) $('hdrTitle').textContent = acad.nombre;
+      if (acad.colorPrimarioHex) {
+        document.documentElement.style.setProperty('--navy', acad.colorPrimarioHex);
+      }
+      if (acad.logoBase64Opcional) {
+        $('hdrLogo').src = 'data:image/png;base64,' + acad.logoBase64Opcional;
+        $('hdrLogo').classList.remove('hidden');
+      }
+    }
+
+    let pasoActual = 1;
+    let parentescoSel = 'Mamá';
+    let ramaSel = 'varonil';
+    let yaPracticaba = false;
+    let gradoSelId = 'kup-10';
+    let grupoSelId = '';
+    let gradosCat = [];
+    let gruposCat = [];
+
+    function llenarSelectsFecha() {
+      const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+      $('fDia').innerHTML = Array.from({length: 31}, (_, i) => `<option value="${String(i+1).padStart(2,'0')}">${i+1}</option>`).join('');
+      $('fMes').innerHTML = meses.map((m, i) => `<option value="${String(i+1).padStart(2,'0')}">${m}</option>`).join('');
+      const anioMax = new Date().getFullYear() - 3;
+      const opts = [];
+      for (let a = anioMax; a >= anioMax - 60; a--) opts.push(`<option value="${a}"${a===2016?' selected':''}>${a}</option>`);
+      $('fAnio').innerHTML = opts.join('');
+      actualizarEdad();
+    }
+    function fechaIsoNac() {
+      return `${$('fAnio').value}-${$('fMes').value}-${$('fDia').value}`;
+    }
+    function calcularEdadAnios() {
+      const nac = new Date(Number($('fAnio').value), Number($('fMes').value) - 1, Number($('fDia').value));
+      const hoy = new Date();
+      let e = hoy.getFullYear() - nac.getFullYear();
+      if (hoy.getMonth() < nac.getMonth() || (hoy.getMonth() === nac.getMonth() && hoy.getDate() < nac.getDate())) e--;
+      return Math.max(0, e);
+    }
+    function actualizarEdad() {
+      const edad = calcularEdadAnios();
+      $('txtEdad').textContent = `Tiene ${edad} ${edad === 1 ? 'año' : 'años'}`;
+      renderGruposInsc(edad);
+    }
+    $('fDia').onchange = actualizarEdad;
+    $('fMes').onchange = actualizarEdad;
+    $('fAnio').onchange = actualizarEdad;
+
+    document.querySelectorAll('[data-par]').forEach(b => b.onclick = () => {
+      parentescoSel = b.dataset.par;
+      document.querySelectorAll('[data-par]').forEach(x => x.classList.toggle('on', x === b));
+    });
+    document.querySelectorAll('[data-rama]').forEach(b => b.onclick = () => {
+      ramaSel = b.dataset.rama;
+      document.querySelectorAll('[data-rama]').forEach(x => x.classList.toggle('on', x === b));
+    });
+    $('btnNuevoTkd').onclick = () => {
+      yaPracticaba = false;
+      $('btnNuevoTkd').classList.add('on');
+      $('btnYaTkd').classList.remove('on');
+      $('boxCintaPrevia').classList.add('hidden');
+      gradoSelId = gradosCat[0]?.id || 'kup-10';
+    };
+    $('btnYaTkd').onclick = () => {
+      yaPracticaba = true;
+      $('btnYaTkd').classList.add('on');
+      $('btnNuevoTkd').classList.remove('on');
+      $('boxCintaPrevia').classList.remove('hidden');
+    };
+
+    function renderGruposInsc(edad) {
+      if (!gruposCat.length) {
+        $('listaGruposInsc').innerHTML = '<div class="muted">La academia te asignará grupo en recepción.</div>';
+        return;
+      }
+      const sugeridoIdx = gruposCat.findIndex(g => {
+        const n = (g.nombre || '').toLowerCase();
+        if (edad <= 7 && (n.includes('infantil') || n.includes('kids') || n.includes('peque'))) return true;
+        if (edad >= 8 && edad <= 13 && (n.includes('juvenil') || n.includes('cadete') || n.includes('inter'))) return true;
+        if (edad >= 14 && (n.includes('adulto') || n.includes('mayor'))) return true;
+        return false;
+      });
+      $('listaGruposInsc').innerHTML = gruposCat.map((g, idx) => {
+        const sug = idx === (sugeridoIdx >= 0 ? sugeridoIdx : 0);
+        if (!grupoSelId && sug) grupoSelId = g.id;
+        return `<div class="grp-card ${grupoSelId===g.id?'on':''}" data-gid="${g.id}">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>${g.nombre || 'Grupo'}</strong>
+            ${sug ? '<span class="pill">Sugerido</span>' : ''}
+          </div>
+          <div class="muted">${g.diasTexto || ''} · ${g.horaInicio || ''} - ${g.horaFin || ''}</div>
+        </div>`;
+      }).join('');
+      document.querySelectorAll('[data-gid]').forEach(el => el.onclick = () => {
+        grupoSelId = el.dataset.gid;
+        renderGruposInsc(calcularEdadAnios());
+      });
+    }
+
+    function renderCintasInsc() {
+      const lista = gradosCat.length ? gradosCat : [
+        { id: 'kup-10', nombre: 'Blanca', colorHex: '#FFFFFF' },
+        { id: 'kup-8', nombre: 'Amarilla', colorHex: '#F4D03F' },
+        { id: 'kup-6', nombre: 'Verde', colorHex: '#1E8449' },
+        { id: 'kup-4', nombre: 'Azul', colorHex: '#1F4FD1' },
+        { id: 'kup-2', nombre: 'Roja', colorHex: '#B20602' },
+        { id: 'dan-1', nombre: 'Negra', colorHex: '#111827' },
+      ];
+      $('gridCintas').innerHTML = lista.map(gr => `
+        <div class="belt-item ${gradoSelId===gr.id?'on':''}" data-grid="${gr.id}">
+          <span class="belt-dot" style="background:${gr.colorHex || '#fff'}"></span>
+          <span>${gr.nombre}</span>
+        </div>`).join('');
+      document.querySelectorAll('[data-grid]').forEach(el => el.onclick = () => {
+        gradoSelId = el.dataset.grid;
+        renderCintasInsc();
+      });
+    }
+
+    function mostrarPaso(n) {
+      pasoActual = n;
+      $('inscErr').classList.add('hidden');
+      for (let i = 1; i <= 5; i++) {
+        $(`paso${i}`).classList.toggle('hidden', i !== n);
+        $(`seg${i}`).classList.toggle('on', i <= n);
+      }
+      $('pasoEnviada').classList.toggle('hidden', n !== 6);
+      $('inscFoot').classList.toggle('hidden', n === 6);
+      $('inscPasoTxt').textContent = n <= 5 ? `Paso ${n} de 5` : 'Enviada';
+      $('btnPasoAtras').classList.toggle('hidden', n === 1);
+      $('btnPasoSig').textContent = n === 5 ? 'Enviar inscripción' : 'Siguiente';
+      if (n === 5) renderResumenPaso5();
+    }
+
+    function renderResumenPaso5() {
+      const grp = gruposCat.find(g => g.id === grupoSelId);
+      const gr = gradosCat.find(g => g.id === gradoSelId);
+      $('resumenInsc').innerHTML = `
+        <div class="sum-card"><div class="sum-head"><span>Tutor (${parentescoSel})</span><button type="button" class="edit-link" data-go="1">Editar</button></div><div class="muted">${$('fTutor').value} · ${$('fWa').value}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Alumno</span><button type="button" class="edit-link" data-go="2">Editar</button></div><div class="muted">${$('fNombres').value} ${$('fApellidos').value} · ${calcularEdadAnios()} años · ${ramaSel}${grp ? ' · ' + grp.nombre : ''}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Cinta</span><button type="button" class="edit-link" data-go="3">Editar</button></div><div class="muted">${yaPracticaba ? (gr?.nombre || gradoSelId) : 'Nuevo ingreso (Cinta Blanca)'}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Salud y emergencia</span><button type="button" class="edit-link" data-go="4">Editar</button></div><div class="muted">Alergias: ${$('fAlergias').value || 'Ninguna'} · Emergencia: ${$('fEmergNombre').value || '—'} ${$('fEmergTel').value || ''}</div></div>`;
+      document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => mostrarPaso(Number(b.dataset.go)));
+    }
+
+    async function iniciarInscripcionQr() {
+      $('secLogin').classList.add('hidden');
+      $('secInscripcion').classList.remove('hidden');
+      llenarSelectsFecha();
+      mostrarPaso(1);
+      try {
+        const res = await fetch(`${API_URL}/api/v1/publico/inscripcion?codigo=${encodeURIComponent(codigoQr)}&academiaId=${encodeURIComponent(academiaId)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Código QR inválido');
+        aplicarAcademia(data.academia);
+        gradosCat = Array.isArray(data.grados) ? data.grados : [];
+        gruposCat = Array.isArray(data.grupos) ? data.grupos.filter(g => g.activo !== false) : [];
+        if (gradosCat.length) gradoSelId = gradosCat[0].id;
+        renderGruposInsc(calcularEdadAnios());
+        renderCintasInsc();
+      } catch (e) {
+        $('inscErr').textContent = e.message;
+        $('inscErr').classList.remove('hidden');
+      }
+    }
+
+    $('btnPasoAtras').onclick = () => { if (pasoActual > 1) mostrarPaso(pasoActual - 1); };
+    $('btnOtroHijo').onclick = () => {
+      $('fNombres').value = '';
+      $('fAlergias').value = '';
+      $('fEnfermedades').value = '';
+      $('fMedicamentos').value = '';
+      $('fPrivacidad').checked = false;
+      mostrarPaso(2);
+    };
+    $('btnPasoSig').onclick = async () => {
+      $('inscErr').classList.add('hidden');
+      if (pasoActual === 1) {
+        const wa = $('fWa').value.replace(/\D/g, '');
+        if (!$('fTutor').value.trim() || wa.length !== 10) {
+          $('inscErr').textContent = 'Escribe el nombre del tutor y un WhatsApp de 10 dígitos.';
+          $('inscErr').classList.remove('hidden');
+          return;
+        }
+        return mostrarPaso(2);
+      }
+      if (pasoActual === 2) {
+        if (!$('fNombres').value.trim() || !$('fApellidos').value.trim()) {
+          $('inscErr').textContent = 'Escribe el nombre y apellidos del alumno.';
+          $('inscErr').classList.remove('hidden');
+          return;
+        }
+        return mostrarPaso(3);
+      }
+      if (pasoActual === 3) return mostrarPaso(4);
+      if (pasoActual === 4) {
+        const telEm = $('fEmergTel').value.replace(/\D/g, '');
+        if (telEm && telEm === $('fWa').value.replace(/\D/g, '')) {
+          $('inscErr').textContent = 'El teléfono de emergencia debe ser distinto al WhatsApp del tutor.';
+          $('inscErr').classList.remove('hidden');
+          return;
+        }
+        return mostrarPaso(5);
+      }
+      if (pasoActual === 5) {
+        if (!$('fPrivacidad').checked) {
+          $('inscErr').textContent = 'Acepta el Aviso de Privacidad para enviar la inscripción.';
+          $('inscErr').classList.remove('hidden');
+          return;
+        }
+        try {
+          const res = await fetch(`${API_URL}/api/v1/publico/inscripcion`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              academiaId,
+              codigo: codigoQr,
+              nombreTutor: $('fTutor').value.trim(),
+              parentesco: parentescoSel,
+              whatsappTutor: $('fWa').value.replace(/\D/g, ''),
+              correoTutorOpcional: $('fCorreo').value.trim() || null,
+              nombresAlumno: $('fNombres').value.trim(),
+              apellidosAlumno: $('fApellidos').value.trim(),
+              fechaNacimientoIso: fechaIsoNac(),
+              rama: ramaSel,
+              grupoIdOpcional: grupoSelId || null,
+              gradoActualId: gradoSelId,
+              academiaAnteriorOpcional: $('fAcadAnt').value.trim() || null,
+              alergiasCuidadosOpcional: $('fAlergias').value.trim() || null,
+              enfermedadesLesionesOpcional: $('fEnfermedades').value.trim() || null,
+              medicamentosOpcional: $('fMedicamentos').value.trim() || null,
+              contactoEmergenciaNombreOpcional: $('fEmergNombre').value.trim() || null,
+              contactoEmergenciaTelefonoOpcional: $('fEmergTel').value.replace(/\D/g, '') || null,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'No se pudo enviar');
+          mostrarPaso(6);
+        } catch (e) {
+          $('inscErr').textContent = e.message;
+          $('inscErr').classList.remove('hidden');
+        }
+      }
+    };
+
+    $('btnLogin').onclick = async () => {
+      $('loginErr').classList.add('hidden');
+      const tel = $('lWa').value.replace(/\D/g, '');
+      try {
+        if (!esperandoOtp) {
+          const r = await fetch(`${API_URL}/api/v1/familia/otp/solicitar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ telefonoWhatsapp: tel }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'No pudimos enviar el código');
+          esperandoOtp = true;
+          $('boxOtp').classList.remove('hidden');
+          $('btnLogin').textContent = 'Entrar';
+        } else {
+          const r = await fetch(`${API_URL}/api/v1/familia/otp/verificar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ telefonoWhatsapp: tel, codigo: $('lOtp').value.trim() }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || 'Código incorrecto');
+          localStorage.setItem('mi_doyang_jwt', d.token);
+          await cargarPortal();
+        }
+      } catch (e) {
+        $('loginErr').textContent = e.message;
+        $('loginErr').classList.remove('hidden');
+      }
+    };
+
+    async function cargarPortal() {
+      const jwt = localStorage.getItem('mi_doyang_jwt');
+      if (!jwt) return;
+      const r = await fetch(`${API_URL}/api/v1/sync/mi-vista`, {
+        headers: { Authorization: `Bearer ${jwt}` },
+      });
+      if (!r.ok) {
+        localStorage.removeItem('mi_doyang_jwt');
+        return;
+      }
+      const vista = await r.json();
+      aplicarAcademia(vista.academia);
+      $('secLogin').classList.add('hidden');
+      $('secPortal').classList.remove('hidden');
+      const grados = Object.fromEntries((vista.grados || []).map((g) => [g.id, g.nombre]));
+      $('listaHijos').innerHTML = (vista.alumnos || []).map((a) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+          <strong>${a.nombres} ${a.apellidos}</strong>
+          <div class="muted">Cinta: ${grados[a.gradoActualId] || a.gradoActualId}</div>
+          <div class="muted">Sangre: ${a.tipoSangreOpcional || 'No registrada'} · Seguro: ${a.tipoSeguroOpcional || 'Sin seguro'}</div>
+          <div class="muted">Alergias: ${a.alergiasCuidadosOpcional || 'Ninguna'}</div>
+        </div>
+      `).join('') || '<p class="muted">Sin alumnos registrados.</p>';
+      $('listaPagos').innerHTML = (vista.tickets || []).map((t) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between">
+          <div>
+            <div><strong>${t.folio || t.id}</strong></div>
+            <div class="muted">${t.fechaIso || ''} · ${t.metodoPago || 'Efectivo'}</div>
+          </div>
+          <div class="money">${mxn(t.montoPagadoCentavos)}</div>
+        </div>
+      `).join('') || '<p class="muted">Aún no hay comprobantes.</p>';
+
+      const eventos = (vista.eventosCalendario || []).slice().sort((a, b) => (a.fechaInicioIso || '').localeCompare(b.fechaInicioIso || ''));
+      window._eventosFamilia = eventos;
+      $('listaEventos').innerHTML = eventos.map((e, i) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+          <div style="font-weight:700">${e.titulo}</div>
+          <div class="muted">${e.fechaInicioIso}${e.fechaFinIso && e.fechaFinIso !== e.fechaInicioIso ? ' al ' + e.fechaFinIso : ''} · ${e.todoElDia ? 'Todo el día' : ((e.horaInicioOpcional || '') + ' - ' + (e.horaFinOpcional || ''))}</div>
+          ${e.lugarOpcional ? `<div class="muted">Lugar: ${e.lugarOpcional}</div>` : ''}
+          <button class="btn btn-sec" style="margin-top:8px" onclick="descargarIcs(${i})">Agregar a mi calendario (.ics)</button>
+        </div>
+      `).join('') || '<p class="muted">Sin eventos próximos.</p>';
+    }
+
+    window.descargarIcs = (idx) => {
+      const e = (window._eventosFamilia || [])[idx];
+      if (!e) return;
+      const ini = (e.fechaInicioIso || '').replace(/-/g, '');
+      const fin = (e.fechaFinIso || e.fechaInicioIso || '').replace(/-/g, '');
+      const dtStart = e.todoElDia ? `DTSTART;VALUE=DATE:${ini}` : `DTSTART:${ini}T${(e.horaInicioOpcional || '09:00').replace(':','')}00`;
+      const dtEnd = e.todoElDia ? `DTEND;VALUE=DATE:${fin}` : `DTEND:${fin}T${(e.horaFinOpcional || '10:00').replace(':','')}00`;
+      const ics = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `UID:${e.id || idx}@midoyang.cupa`,
+        dtStart,
+        dtEnd,
+        `SUMMARY:${e.titulo}`,
+        `LOCATION:${e.lugarOpcional || 'Dojang'}`,
+        'END:VEVENT',
+        'END:VCALENDAR'
+      ].join('\r\n');
+      const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${(e.titulo || 'evento').replace(/\s+/g, '_')}.ics`;
+      a.click();
+    };
+
+    $('btnSalir').onclick = () => {
+      localStorage.removeItem('mi_doyang_jwt');
+      location.reload();
+    };
+
+    if (codigoQr) iniciarInscripcionQr();
+    else cargarPortal();
+
+    let camStream = null;
+    function procesarTextoQr(texto) {
+      if (!texto) return;
+      try {
+        const u = new URL(texto);
+        if (u.searchParams.get('codigo')) {
+          location.href = '?codigo=' + encodeURIComponent(u.searchParams.get('codigo')) + '&academiaId=' + encodeURIComponent(u.searchParams.get('academiaId') || 'academia-1');
+          return;
+        }
+      } catch (_) {}
+      if (texto.startsWith('INS-')) {
+        location.href = '?codigo=' + encodeURIComponent(texto) + '&academiaId=' + encodeURIComponent(academiaId);
+      }
+    }
+
+    function detenerCamaraQr() {
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+      }
+      $('boxLectorQr').classList.add('hidden');
+    }
+
+    $('btnCerrarLectorQr').onclick = detenerCamaraQr;
+
+    $('btnAbrirLectorQr').onclick = async () => {
+      $('loginErr').classList.add('hidden');
+      $('boxLectorQr').classList.remove('hidden');
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        const video = $('qrVideo');
+        video.srcObject = camStream;
+        await video.play();
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const escanear = () => {
+          if (!camStream) return;
+          if (video.readyState === video.HAVE_ENOUGH_DATA && window.jsQR) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const res = window.jsQR(img.data, img.width, img.height);
+            if (res && res.data) {
+              detenerCamaraQr();
+              procesarTextoQr(res.data);
+              return;
+            }
+          }
+          requestAnimationFrame(escanear);
+        };
+        requestAnimationFrame(escanear);
+      } catch (_) {
+        $('loginErr').textContent = 'Si Safari no abrió la cámara en vivo, usa el botón de abajo para tomar foto del QR.';
+        $('loginErr').classList.remove('hidden');
+      }
+    };
+
+    $('qrFile').onchange = (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file || !window.jsQR) return;
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const res = window.jsQR(data.data, data.width, data.height);
+        if (res && res.data) {
+          detenerCamaraQr();
+          procesarTextoQr(res.data);
+        } else {
+          $('loginErr').textContent = 'No se detectó un código QR en la imagen.';
+          $('loginErr').classList.remove('hidden');
+        }
+      };
+      img.src = URL.createObjectURL(file);
+    };
+  </script>
+</body>
+</html>

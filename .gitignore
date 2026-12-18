@@ -22,5 +22,7 @@ escritorio/node_modules/
 escritorio/app-web/
 escritorio/servidor-embebido.mjs
 instaladores/
+.wrangler/
+**/.wrangler/
 
 

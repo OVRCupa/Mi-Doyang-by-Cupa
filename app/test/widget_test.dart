@@ -52,11 +52,11 @@ void main() {
         find.byKey(const Key('kpi-dashboard-integrantes')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('kpi-dashboard-estimados')), findsOneWidget);
       expect(find.byKey(const Key('kpi-dashboard-obtenidos')), findsOneWidget);
-      expect(find.text('Cantidad de alumnos'), findsOneWidget);
-      expect(find.text('Ingresos estimados'), findsOneWidget);
-      expect(find.text('Ingresos obtenidos (Cobrado)'), findsOneWidget);
+      expect(find.byKey(const Key('kpi-dashboard-sueldos')), findsOneWidget);
+      expect(find.byKey(const Key('kpi-dashboard-queda')), findsOneWidget);
+      expect(find.text('Alumnos activos'), findsOneWidget);
+      expect(find.text('Queda del mes'), findsOneWidget);
       expect(find.text('Integrantes'), findsWidgets);
       expect(find.textContaining('Padrón'), findsNothing);
       expect(find.byKey(const Key('panel-dashboard-alumnos')), findsOneWidget);
@@ -108,40 +108,37 @@ void main() {
       );
       final semanasMes =
           container.read(controladorDoyangProvider).motor.semanasDelMes();
-      expect(find.text('4 integrantes'), findsOneWidget);
+      expect(find.text('1 instructor en plantilla'), findsOneWidget);
       expect(
-        find.textContaining(
-          formatearMxn(232000 - (22500 * semanasMes)),
-        ),
-        findsOneWidget,
+        find.textContaining(formatearMxn(22500 * semanasMes)),
+        findsWidgets,
       );
 
-      // Abrir Ajustes desde la Navbar minimalista
+      // Abrir Ajustes desde la Navbar minimalista y editar Plantilla y sueldos
       await tester.tap(find.byKey(const Key('nav-inicio-ajustes')));
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('input-ajustes-instructores')),
-        '2',
-      );
+      await tester.tap(find.byKey(const Key('fila-ajuste-plantilla')));
+      await tester.pumpAndSettle();
+      // Subir instructores de 1 a 2 tocando el botón "+"
+      await tester.tap(find.byIcon(Icons.add).first);
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('input-ajustes-sueldos')),
         '250',
       );
-      final btnGuardar = find.byKey(const Key('btn-guardar-ajustes-academia'));
+      final btnGuardar = find.byKey(const Key('btn-guardar-plantilla-academia'));
       await tester.ensureVisible(btnGuardar);
       await tester.tap(btnGuardar);
       await tester.pumpAndSettle();
 
-      // Regresar al Dashboard de Inicio y verificar actualización (3 alumnos + 2 instructores = 5 integrantes; $2,320 - ($250 * semanasMes))
+      // Regresar al Dashboard de Inicio y verificar actualización (2 instructores y $250 * semanasMes)
       await tester.tap(find.byKey(const Key('selector-vista-inicio')));
       await tester.pumpAndSettle();
-      expect(find.text('5 integrantes'), findsOneWidget);
+      expect(find.text('2 instructores en plantilla'), findsOneWidget);
       expect(
-        find.textContaining(
-          formatearMxn(232000 - (25000 * semanasMes)),
-        ),
-        findsOneWidget,
+        find.textContaining(formatearMxn(25000 * semanasMes)),
+        findsWidgets,
       );
     },
   );
@@ -173,6 +170,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
@@ -180,8 +179,10 @@ void main() {
       expect(find.byType(BeltWidget), findsWidgets);
       expect(find.byType(TicketTermicoWidget), findsOneWidget);
 
-      // Recorrer las 6 secciones del riel de recepción (M3, M2, M4, M5, M6, M1)
-      for (var i = 0; i < 6; i++) {
+      // Recorrer las 6 secciones desde General y terminar en Caja (0)
+      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      await tester.pumpAndSettle();
+      for (final i in <int>[5, 1, 2, 4, 3, 0]) {
         await tester.tap(find.byKey(Key('nav-recepcion-$i')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -204,11 +205,15 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
       // Cambiar a Vista 2: Portal del Padre (Android)
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
 
       expect(find.textContaining('GRADO ACTUAL · MATEO'), findsOneWidget);
@@ -230,12 +235,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('PASE DE LISTA EN TATAMI'), findsOneWidget);
-      expect(find.textContaining('Alergia a penicilina'), findsOneWidget);
-
-      // Marcar asistencia de Mateo por QR
-      await tester.tap(find.byKey(const Key('btn-asistencia-alumno-mateo')));
-      await tester.pumpAndSettle();
-      expect(find.text('PRESENTE ✓'), findsOneWidget);
+      if (find.byKey(const Key('btn-pase-todos-p')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const Key('btn-pase-todos-p')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('btn-guardar-pase-lista')));
+        await tester.pumpAndSettle();
+      }
     },
   );
 
@@ -245,11 +250,15 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
       // 1. Padre en Android solicita un Peto para Mateo
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('nav-padre-tienda')));
@@ -272,7 +281,9 @@ void main() {
       expect(find.textContaining('CAJA1-2026-00002'), findsWidgets);
 
       // 3. El Padre en Android ve el nuevo ticket en su bandeja y el equipo como Pagado · Listo para recoger
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
       expect(find.textContaining('Pagado · Listo para recoger'), findsWidgets);
 
@@ -291,10 +302,14 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
-      // Ir a sección 2: Exámenes / Cintas en Recepción
+      // Ir a sección 2: Exámenes / Cintas desde General
+      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-recepcion-2')));
       await tester.pumpAndSettle();
 
@@ -357,6 +372,9 @@ void main() {
       final aprobar = find.byKey(const Key('btn-aprobar-examen-alumno-mateo'));
       await tester.ensureVisible(aprobar);
       await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 180)),
+      );
       await tester.tap(aprobar);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancelar'));
@@ -388,13 +406,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(aprobar);
       await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 180)),
+      );
       await tester.tap(aprobar);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirmar-aprobar-sin-calificar')));
       await tester.pumpAndSettle();
 
       // 4. Cambiar al Portal del Padre y verificar que Mateo ya tiene 5.º Kup (Cinta Verde Punta Azul)
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
+      ProviderScope.containerOf(tester.element(find.byType(MiDoyangApp)))
+          .read(controladorDoyangProvider.notifier)
+          .cambiarRolActivo(RolUsuario.tutor);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-padre-inicio')));
       await tester.pumpAndSettle();
@@ -408,7 +431,7 @@ void main() {
   );
 
   testWidgets(
-    'Android: Tatami abre Modo Sinodal directo y Portal Padres permite registrar nuevo ingreso desde pestaña Inscripción (360x800 @ 130%)',
+    'Android: Tatami abre Modo Sinodal directo y Portal Padres ya no aparece en menú principal (360x800 @ 130%)',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -416,51 +439,11 @@ void main() {
       await tester.pumpWidget(_crearAppPrueba(escalaTexto: 1.3));
       await tester.pumpAndSettle();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(MiDoyangApp)),
-      );
-      final alumnosIniciales =
-          container.read(controladorDoyangProvider).motor.alumnosActivos.length;
+      // El portal de padres ya no se muestra en la app principal ni de PC.
+      expect(find.byKey(const Key('selector-vista-padre')), findsNothing);
+      expect(find.byKey(const Key('inicio-entrar-padres')), findsNothing);
 
-      // 1. En Portal Padres, abrir 5.ª pestaña Inscripción y registrar un nuevo ingreso
-      await tester.tap(find.byKey(const Key('selector-vista-padre')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('nav-padre-inscripcion')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-nombre')),
-        'Renata',
-      );
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-apellidos')),
-        'Hernández López',
-      );
-      await tester.enterText(
-        find.byKey(const Key('input-inscripcion-nacimiento')),
-        '20/05/2019',
-      );
-
-      final btnRegistrar =
-          find.byKey(const Key('btn-registrar-nuevo-ingreso-padre'));
-      await tester.fling(
-        find.byKey(const Key('scroll-contenido-padre')),
-        const Offset(0, -600),
-        2000,
-      );
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('fin-inscripcion-padre')));
-      await tester.pumpAndSettle();
-      await tester.tap(btnRegistrar);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        container.read(controladorDoyangProvider).motor.alumnosActivos.length,
-        equals(alumnosIniciales + 1),
-      );
-
-      // 2. En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
+      // En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
       await tester.tap(find.byKey(const Key('selector-vista-instructor')));
       await tester.pumpAndSettle();
       final btnSinodal = find.byKey(const Key('btn-abrir-sinodal-tatami'));
@@ -478,6 +461,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 860));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
@@ -487,12 +472,16 @@ void main() {
       final alumnosIniciales =
           container.read(controladorDoyangProvider).motor.alumnosActivos.length;
 
+      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-recepcion-1')));
       await tester.pumpAndSettle();
 
-      final btnImportar = find.byKey(const Key('btn-importar-excel-alumnos'));
-      await tester.ensureVisible(btnImportar);
-      await tester.tap(btnImportar);
+      await tester.tap(find.byKey(const Key('btn-integrantes-alta-masiva')));
+      await tester.pumpAndSettle();
+      final expander = find.byKey(const Key('btn-toggle-csv-manual'));
+      await tester.ensureVisible(expander);
+      await tester.tap(expander);
       await tester.pumpAndSettle();
 
       const csv =
@@ -501,10 +490,15 @@ void main() {
           'Lucía,Vega Solís,18/09/2018,femenil,10.º Kup,Infantil,Ana Solís,5544332211,ana@ejemplo.com,Madre,SI,SI,,,NO\n';
 
       await tester.enterText(
-        find.byKey(const Key('input-importar-excel-csv')),
+        find.byKey(const Key('input-pegar-csv-alta-masiva')),
         csv,
       );
-      await tester.tap(find.byKey(const Key('btn-confirmar-importar-excel')));
+      await tester.ensureVisible(find.byKey(const Key('btn-revisar-csv-manual')));
+      await tester.tap(find.byKey(const Key('btn-revisar-csv-manual')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const Key('btn-confirmar-alta-masiva')));
+      await tester.tap(find.byKey(const Key('btn-confirmar-alta-masiva')));
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);

@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
+import 'campo_fecha_calendario.dart';
+import 'dialogo_rubros_examen.dart';
 
 /// Recepción prepara el día del examen: horarios de los bloques, quién va en
 /// cada uno, su número y la asistencia. La tablet del sinodal lee de aquí.
@@ -62,6 +66,21 @@ class OrganizarExamen extends StatelessWidget {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Agregar bloque'),
             ),
+            OutlinedButton.icon(
+              key: const Key('examen-grupos-btn'),
+              onPressed: convocatoria.cerrada
+                  ? null
+                  : () => _editarGrupoExamen(context, null),
+              icon: const Icon(Icons.groups_2_outlined),
+              label: const Text('Nuevo grupo de examen'),
+            ),
+            if (!convocatoria.cerrada && convocatoria.gruposExamen.isNotEmpty)
+              FilledButton.icon(
+                key: const Key('examen-grupos-a-bloques'),
+                onPressed: () => _convertirGruposABloques(inscritos),
+                icon: const Icon(Icons.auto_fix_high_rounded),
+                label: const Text('Usar grupos como bloques'),
+              ),
             OutlinedButton(
               key: const Key('examen-minima'),
               onPressed: convocatoria.cerrada ||
@@ -73,6 +92,35 @@ class OrganizarExamen extends StatelessWidget {
                 '${convocatoria.calificacionMinima.toStringAsFixed(1)}',
               ),
             ),
+            if (!convocatoria.cerrada &&
+                !convocatoria.bloques.any((b) => b.firmado))
+              OutlinedButton.icon(
+                key: const Key('examen-rubros-btn'),
+                onPressed: () async {
+                  final conNotas = <SeccionExamen>{
+                    for (final ins in inscritos)
+                      if (ins.evaluacionOpcional case final ev?)
+                        ...ev.calificaciones.keys,
+                  };
+                  final res = await mostrarDialogoRubrosExamen(
+                    context,
+                    tituloExamen: convocatoria.titulo,
+                    rubrosIniciales: convocatoria.rubrosActivos,
+                    minimaInicial: convocatoria.calificacionMinima,
+                    rubrosConCalificaciones: conNotas,
+                  );
+                  if (res == null) return;
+                  ctrl.actualizarRubrosExamen(
+                    convocatoriaId: convocatoria.id,
+                    rubrosActivos: res.rubrosActivos,
+                    calificacionMinima: res.minima,
+                  );
+                },
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: Text(
+                  'Rubros (${convocatoria.rubrosActivos.length}/5)',
+                ),
+              ),
             if (convocatoria.numerosFijos)
               Text(
                 'Números fijos: ya no cambian.',
@@ -113,6 +161,141 @@ class OrganizarExamen extends StatelessWidget {
           ),
         ],
         const SizedBox(height: DimensionesDoyang.espacioMd),
+        if (convocatoria.gruposExamen.isNotEmpty) ...<Widget>[
+          _Recuadro(
+            fondo: ColoresDoyang.papelDobok,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  'Grupos de examen (independientes del grupo de clase)',
+                  style: TipografiaDoyang.subtituloSeccion(),
+                ),
+                const SizedBox(height: 8),
+                for (final ge in convocatoria.gruposExamen)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: InkWell(
+                                key: Key('btn-abrir-grupo-examen-${ge.id}'),
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: convocatoria.cerrada
+                                    ? null
+                                    : () => _seleccionarAlumnosGrupoExamen(
+                                          context,
+                                          ge,
+                                          inscritos,
+                                        ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                    horizontal: 4,
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: Text(
+                                          '${ge.nombre} (${inscritos.where((i) => i.grupoExamenIdOpcional == ge.id).length} alumno(s))',
+                                          style: TipografiaDoyang.celda(
+                                            peso: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      if (!convocatoria.cerrada) ...<Widget>[
+                                        const SizedBox(width: 6),
+                                        Icon(
+                                          Icons.checklist_rounded,
+                                          size: 18,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Elegir alumnos',
+                                          style: TipografiaDoyang.metadato(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                            peso: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (!convocatoria.cerrada) ...<Widget>[
+                              IconButton(
+                                tooltip: 'Renombrar grupo de examen',
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                onPressed: () => _editarGrupoExamen(context, ge),
+                              ),
+                              IconButton(
+                                tooltip: 'Eliminar grupo de examen',
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 18,
+                                  color: ColoresDoyang.selloHong,
+                                ),
+                                onPressed: () => ctrl.eliminarGrupoExamen(
+                                  convocatoriaId: convocatoria.id,
+                                  grupoExamenId: ge.id,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            for (final i
+                                in inscritos.where((x) => x.grupoExamenIdOpcional == ge.id))
+                              ActionChip(
+                                label: Text('${_nombre(i)} · Mover a'),
+                                onPressed: convocatoria.cerrada
+                                    ? null
+                                    : () => _moverDeGrupoExamen(context, i),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                if (inscritos.any((i) => i.grupoExamenIdOpcional == null)) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Sin grupo de examen:',
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final i
+                          in inscritos.where((x) => x.grupoExamenIdOpcional == null))
+                        ActionChip(
+                          label: Text('${_nombre(i)} · Asignar grupo'),
+                          onPressed: convocatoria.cerrada
+                              ? null
+                              : () => _moverDeGrupoExamen(context, i),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: DimensionesDoyang.espacioMd),
+        ],
         if (inscritos.isEmpty) ...<Widget>[
           Text(
             'Inscribe alumnos abajo y aparecerán aquí para acomodarlos.',
@@ -158,6 +341,7 @@ class OrganizarExamen extends StatelessWidget {
                     insc: i,
                     nombre: _nombre(i),
                     grado: _motor.obtenerGradoPorId(i.gradoActualId),
+                    rubrosActivos: convocatoria.rubrosActivos,
                     acciones: <Widget>[
                       for (final b in abiertos)
                         TextButton(
@@ -222,12 +406,68 @@ class OrganizarExamen extends StatelessWidget {
                 style: TipografiaDoyang.subtituloSeccion(),
               ),
               if (bloque.firmado)
-                Text(
-                  'Firmado por ${bloque.firmadoPorOpcional}',
-                  style: TipografiaDoyang.celda(
-                    color: ColoresDoyang.jadeAprobado,
-                    peso: FontWeight.w700,
-                  ),
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      'Firmado por ${bloque.firmadoPorOpcional}',
+                      style: TipografiaDoyang.celda(
+                        color: ColoresDoyang.jadeAprobado,
+                        peso: FontWeight.w700,
+                      ),
+                    ),
+                    if (bloque.firmaPngBase64Opcional case final firmaB64?
+                        when firmaB64.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: ColoresDoyang.bordePiedra),
+                        ),
+                        child: Image.memory(
+                          base64Decode(firmaB64),
+                          width: 72,
+                          height: 24,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    if (!convocatoria.cerrada)
+                      OutlinedButton.icon(
+                        key: Key('examen-reabrir-bloque-${bloque.numero}'),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text('¿Reabrir el bloque ${bloque.numero}?'),
+                              content: const Text(
+                                'Podrás cambiar las calificaciones de este bloque. '
+                                'Los resultados no cuentan hasta que lo firmes otra vez.',
+                              ),
+                              actions: <Widget>[
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: const Text('Cancelar'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: const Text('Reabrir bloque'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            ctrl.reabrirBloqueExamen(
+                              convocatoriaId: convocatoria.id,
+                              bloque: bloque.numero,
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.lock_open_rounded, size: 16),
+                        label: const Text('Reabrir bloque'),
+                      ),
+                  ],
                 )
               else if (editable)
                 Wrap(
@@ -261,6 +501,10 @@ class OrganizarExamen extends StatelessWidget {
               insc: alumnos[n],
               nombre: _nombre(alumnos[n]),
               grado: _motor.obtenerGradoPorId(alumnos[n].gradoActualId),
+              rubrosActivos: convocatoria.rubrosActivos,
+              revisionNecesaria: _motor
+                  .obtenerAlumnoPorId(alumnos[n].alumnoId)
+                  .revisionNecesaria,
               acciones: <Widget>[
                 if (editable)
                   OutlinedButton(
@@ -331,6 +575,43 @@ class OrganizarExamen extends StatelessWidget {
   void _pasar(InscripcionExamen insc, int de, int a) {
     _asignar(de, _delBloque(de).where((i) => i.id != insc.id).toList());
     _sumar(a, <InscripcionExamen>[insc]);
+  }
+
+  void _convertirGruposABloques(List<InscripcionExamen> inscritos) {
+    final grupos = convocatoria.gruposExamen.take(9).toList();
+    if (grupos.isEmpty) return;
+    final bloques = <BloqueExamen>[
+      for (var i = 0; i < grupos.length; i++)
+        if (convocatoria.bloque(i + 1) case final existente?
+            when existente.firmado)
+          existente
+        else
+          BloqueExamen(
+            numero: i + 1,
+            horaInicio: '${(9 + i).toString().padLeft(2, '0')}:00',
+            horaFin: '${(10 + i).toString().padLeft(2, '0')}:00',
+          ),
+    ];
+    final ok = ctrl.organizarBloquesExamen(
+      convocatoriaId: convocatoria.id,
+      bloques: bloques,
+    );
+    if (!ok) return;
+    for (var i = 0; i < grupos.length; i++) {
+      if (convocatoria.bloque(i + 1)?.firmado ?? false) continue;
+      final ge = grupos[i];
+      final ids = inscritos
+          .where((ins) => ins.grupoExamenIdOpcional == ge.id)
+          .map((ins) => ins.id)
+          .toList();
+      if (ids.isNotEmpty) {
+        ctrl.asignarBloqueExamen(
+          convocatoriaId: convocatoria.id,
+          bloque: i + 1,
+          inscripcionIdsEnOrden: ids,
+        );
+      }
+    }
   }
 
   Future<void> _editarBloque(BuildContext context, BloqueExamen? bloque) async {
@@ -427,12 +708,16 @@ class _FilaAlumno extends StatelessWidget {
   final InscripcionExamen insc;
   final String nombre;
   final GradoCinta grado;
+  final List<SeccionExamen> rubrosActivos;
+  final bool revisionNecesaria;
   final List<Widget> acciones;
 
   const _FilaAlumno({
     required this.insc,
     required this.nombre,
     required this.grado,
+    this.rubrosActivos = SeccionExamen.values,
+    this.revisionNecesaria = false,
     required this.acciones,
   });
 
@@ -440,12 +725,12 @@ class _FilaAlumno extends StatelessWidget {
     if (insc.falto) return 'Faltó';
     final ev = insc.evaluacionOpcional;
     if (ev == null) return null;
-    if (!ev.tieneResultado) {
-      return 'Faltan ${ev.seccionesFaltantes.length} de ${SeccionExamen.values.length}';
+    if (!ev.tieneResultadoPara(rubrosActivos)) {
+      return 'Faltan ${ev.seccionesFaltantesPara(rubrosActivos).length} de ${rubrosActivos.length}';
     }
-    final promedio = ev.promedio;
+    final promedio = ev.promedioPara(rubrosActivos);
     final nota = promedio == null ? '' : ' · ${promedio.toStringAsFixed(1)}';
-    return ev.aprobado ? 'Aprobado$nota' : 'No aprobado$nota';
+    return ev.aprobadoPara(rubrosActivos) ? 'Aprobado$nota' : 'No aprobado$nota';
   }
 
   @override
@@ -474,6 +759,24 @@ class _FilaAlumno extends StatelessWidget {
                 ),
               Text(nombre, style: TipografiaDoyang.cuerpo(peso: FontWeight.w600)),
               BeltWidget(grado: grado, minimalista: true),
+              if (revisionNecesaria)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ColoresDoyang.fondoAmbarSuave,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Revisión necesaria',
+                    style: TipografiaDoyang.metadato(
+                      color: ColoresDoyang.ambarTatami,
+                      peso: FontWeight.w700,
+                    ),
+                  ),
+                ),
               if (estado != null)
                 Text(
                   estado,
@@ -551,15 +854,12 @@ class _DialogoDatosExamenState extends State<_DialogoDatosExamen> {
                 decoration: const InputDecoration(labelText: 'Nombre del examen'),
               ),
               const SizedBox(height: DimensionesDoyang.espacioMd),
-              TextField(
-                key: const Key('examen-datos-fecha'),
+              CampoFechaCalendario(
+                campoKey: const Key('examen-datos-fecha'),
                 controller: _fecha,
-                keyboardType: TextInputType.datetime,
-                decoration: const InputDecoration(
-                  labelText: 'Fecha (día/mes/año)',
-                  hintText: '20/03/2027',
-                  helperText: 'El QR del sinodal solo funciona ese día.',
-                ),
+                labelText: 'Fecha (día/mes/año)',
+                hintText: '20/03/2027',
+                helperText: 'El QR del sinodal solo funciona ese día.',
               ),
               const SizedBox(height: DimensionesDoyang.espacioMd),
               TextField(
@@ -759,4 +1059,237 @@ class _DialogoMinimaState extends State<_DialogoMinima> {
           ),
         ],
       );
+}
+
+extension on OrganizarExamen {
+  Future<void> _editarGrupoExamen(
+    BuildContext context,
+    GrupoExamen? actual,
+  ) async {
+    final nombreCtrl = TextEditingController(text: actual?.nombre ?? '');
+    final instructores = _motor.personalAcademia.where((p) => p.activo).toList();
+    final elegidos = Set<String>.from(actual?.instructoresIds ?? const <String>[]);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(actual == null ? 'Nuevo grupo de examen' : 'Editar grupo de examen'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TextField(
+                controller: nombreCtrl,
+                decoration: const InputDecoration(labelText: 'Nombre del grupo de examen'),
+              ),
+              if (instructores.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 10),
+                const Text('Instructores del grupo de examen:'),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: <Widget>[
+                    for (final inst in instructores)
+                      FilterChip(
+                        label: Text(inst.nombre),
+                        selected: elegidos.contains(inst.id),
+                        onSelected: (sel) {
+                          setDlg(() {
+                            if (sel) {
+                              elegidos.add(inst.id);
+                            } else {
+                              elegidos.remove(inst.id);
+                            }
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && nombreCtrl.text.trim().isNotEmpty) {
+      ctrl.guardarGrupoExamen(
+        convocatoriaId: convocatoria.id,
+        grupoExamenId: actual?.id,
+        nombre: nombreCtrl.text.trim(),
+        instructoresIds: elegidos.toList(),
+      );
+    }
+    nombreCtrl.dispose();
+  }
+
+  Future<void> _moverDeGrupoExamen(
+    BuildContext context,
+    InscripcionExamen ins,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Mover a ${_nombre(ins)}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (final ge in convocatoria.gruposExamen)
+              ListTile(
+                title: Text(ge.nombre),
+                trailing: ins.grupoExamenIdOpcional == ge.id
+                    ? const Icon(Icons.check, color: ColoresDoyang.jadeAprobado)
+                    : null,
+                onTap: () {
+                  ctrl.moverInscripcionesAGrupoExamen(
+                    convocatoriaId: convocatoria.id,
+                    inscripcionIds: <String>[ins.id],
+                    grupoExamenId: ge.id,
+                  );
+                  Navigator.of(ctx).pop();
+                },
+              ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _seleccionarAlumnosGrupoExamen(
+    BuildContext context,
+    GrupoExamen ge,
+    List<InscripcionExamen> inscritos,
+  ) async {
+    final iniciales = inscritos
+        .where((i) => i.grupoExamenIdOpcional == ge.id)
+        .map((i) => i.id)
+        .toSet();
+    final elegidos = Set<String>.from(iniciales);
+    final nombresGrupos = <String, String>{
+      for (final g in convocatoria.gruposExamen) g.id: g.nombre,
+    };
+    var filtro = '';
+
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) {
+          final visibles = inscritos.where((ins) {
+            if (filtro.isEmpty) return true;
+            return _nombre(ins).toLowerCase().contains(filtro);
+          }).toList();
+          return AlertDialog(
+            title: Text('Alumnos en ${ge.nombre}'),
+            content: SizedBox(
+              width: 460,
+              height: 420,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  TextField(
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Buscar alumno...',
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setStateDialog(
+                      () => filtro = v.trim().toLowerCase(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${elegidos.length} seleccionado(s) de ${inscritos.length}',
+                    style: TipografiaDoyang.metadato(
+                      peso: FontWeight.w700,
+                      color: ColoresDoyang.tintaGrafito,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: visibles.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No hay alumnos que coincidan.',
+                              style: TipografiaDoyang.metadato(),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: visibles.length,
+                            itemBuilder: (_, idx) {
+                              final ins = visibles[idx];
+                              final marcado = elegidos.contains(ins.id);
+                              final otroGrupoId = ins.grupoExamenIdOpcional;
+                              final subtitulo = otroGrupoId == null
+                                  ? 'Sin grupo de examen'
+                                  : otroGrupoId == ge.id
+                                      ? 'En este grupo'
+                                      : 'Actualmente en: ${nombresGrupos[otroGrupoId] ?? 'Otro grupo'}';
+                              return CheckboxListTile(
+                                dense: true,
+                                value: marcado,
+                                title: Text(_nombre(ins)),
+                                subtitle: Text(subtitulo),
+                                controlAffinity: ListTileControlAffinity.leading,
+                                onChanged: (v) => setStateDialog(() {
+                                  if (v == true) {
+                                    elegidos.add(ins.id);
+                                  } else {
+                                    elegidos.remove(ins.id);
+                                  }
+                                }),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Guardar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (guardar != true) return;
+    final agregados = elegidos.difference(iniciales).toList();
+    final quitados = iniciales.difference(elegidos).toList();
+    if (agregados.isNotEmpty) {
+      ctrl.moverInscripcionesAGrupoExamen(
+        convocatoriaId: convocatoria.id,
+        inscripcionIds: agregados,
+        grupoExamenId: ge.id,
+      );
+    }
+    if (quitados.isNotEmpty) {
+      ctrl.moverInscripcionesAGrupoExamen(
+        convocatoriaId: convocatoria.id,
+        inscripcionIds: quitados,
+        grupoExamenId: null,
+      );
+    }
+  }
 }

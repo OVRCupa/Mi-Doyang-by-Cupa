@@ -652,6 +652,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('no tiene ninguna calificación'), findsNWidgets(2));
+      await tester.ensureVisible(find.byKey(const Key('firma-canvas')));
+      await tester.drag(find.byKey(const Key('firma-canvas')), const Offset(80, 20));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('sinodal-confirmar-firma')));
       await tester.pumpAndSettle();
       expect(estado().examen!.convocatoria.bloque(1)!.firmado, isTrue);

@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
@@ -48,10 +50,15 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
   final _enlace = TextEditingController();
   bool _leyendo = false;
 
+  static bool get _soportaCamara =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void initState() {
     super.initState();
-    if (widget.usarCamara) {
+    if (widget.usarCamara && _soportaCamara) {
       _camara = MobileScannerController(
         detectionSpeed: DetectionSpeed.noDuplicates,
         formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
@@ -325,32 +332,125 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
     final pendientes = estado.pendientes;
     final faltantes = examen.faltantesDelBloque(bloqueElegido);
 
+    final esTabletHorizontal = MediaQuery.sizeOf(context).width >= 960;
+    final acad = esTabletHorizontal
+        ? ref.watch(controladorDoyangProvider).motor.academia
+        : null;
+    final logoB64 = acad?.logoBase64Opcional;
+    final grupoExamenNombre = datosBloque != null && datosBloque.horaInicio.isNotEmpty
+        ? '${datosBloque.horaInicio}–${datosBloque.horaFin}'
+        : null;
+
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
       // Solo se escribe dentro de diálogos: el teclado no debe aplastar la hoja.
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        title: Text(convocatoria.titulo),
+        toolbarHeight: esTabletHorizontal ? 64 : kToolbarHeight,
+        backgroundColor: ColoresDoyang.tintaCinturonNegro,
+        foregroundColor: Colors.white,
         leading: IconButton(
           tooltip: 'Regresar al inicio (el examen se queda guardado)',
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: ctrl.cerrar,
         ),
+        title: esTabletHorizontal
+            ? Row(
+                children: <Widget>[
+                  if (logoB64 != null && logoB64.isNotEmpty)
+                    Builder(
+                      builder: (_) {
+                        try {
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.memory(
+                              base64Decode(logoB64),
+                              width: 40,
+                              height: 40,
+                              fit: BoxFit.cover,
+                            ),
+                          );
+                        } catch (_) {
+                          return const SizedBox.shrink();
+                        }
+                      },
+                    ),
+                  if (logoB64 != null && logoB64.isNotEmpty)
+                    const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          examen.academiaNombre.isNotEmpty
+                              ? examen.academiaNombre
+                              : (acad?.nombre ?? 'Mi Doyang'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TipografiaDoyang.etiqueta(color: Colors.white),
+                        ),
+                        Text(
+                          '${convocatoria.titulo} · ${fechaLegible(convocatoria.fechaIso)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TipografiaDoyang.metadato(
+                            color: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Text(convocatoria.titulo, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: DimensionesDoyang.espacioSm),
-            child: Center(
-              child: Text(
-                key: const Key('sinodal-pendientes'),
-                pendientes == 0
-                    ? 'Todo enviado'
-                    : estado.enviando
-                        ? 'Enviando…'
-                        : '$pendientes por enviar',
-                style: TipografiaDoyang.metadato(peso: FontWeight.w600),
+          if (MediaQuery.sizeOf(context).width >= 960) ...<Widget>[
+            if (bloques.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  grupoExamenNombre != null && grupoExamenNombre.isNotEmpty
+                      ? 'Bloque $bloqueElegido de ${bloques.length} · $grupoExamenNombre'
+                      : 'Bloque $bloqueElegido de ${bloques.length}',
+                  style: TipografiaDoyang.metadato(color: Colors.white),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(
+                child: Text(
+                  'MI DOYANG by Cupa',
+                  style: TipografiaDoyang.metadato(
+                    color: Colors.white.withValues(alpha: 0.7),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
+          if (MediaQuery.sizeOf(context).width >= 420)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: DimensionesDoyang.espacioSm),
+              child: Center(
+                child: Text(
+                  key: const Key('sinodal-pendientes'),
+                  pendientes == 0
+                      ? 'Todo enviado'
+                      : estado.enviando
+                          ? 'Enviando…'
+                          : '$pendientes por enviar',
+                  style: TipografiaDoyang.metadato(
+                    color: Colors.white,
+                    peso: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
           IconButton(
             key: const Key('sinodal-enviar'),
             tooltip: 'Enviar ahora a la computadora',

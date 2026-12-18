@@ -134,7 +134,8 @@ abstract final class DimensionesDoyang {
 
   /// Grosor del anillo de foco, que se dibuja por fuera del botón.
   static const anilloFoco = 3.0;
-  static const altoBotonPrincipal = 52.0;
+  static const altoBotonPrincipal = 56.0;
+  static const altoCampo = 52.0;
   static const altoFilaTactil = 56.0;
   static const altoNavbarEscritorio = 88.0;
   static const anchoMaxDashboard = 1320.0;
@@ -150,6 +151,8 @@ abstract final class DimensionesDoyang {
 }
 
 const _familiaOswald = 'Oswald';
+const _familiaPlusJakarta = 'PlusJakartaSans';
+const _familiaJetBrainsMono = 'JetBrainsMono';
 const _variacionOswaldSemiBold = <FontVariation>[FontVariation('wght', 600)];
 const _familiaCuerpoFallback = <String>[
   'Plus Jakarta Sans',
@@ -167,6 +170,7 @@ abstract final class TipografiaDoyang {
     FontWeight peso = FontWeight.w500,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.metadato,
         fontWeight: peso,
@@ -180,6 +184,7 @@ abstract final class TipografiaDoyang {
     FontWeight peso = FontWeight.w400,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.celda,
         fontWeight: peso,
@@ -193,6 +198,7 @@ abstract final class TipografiaDoyang {
     FontWeight peso = FontWeight.w600,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.celda,
         fontWeight: peso,
@@ -206,6 +212,7 @@ abstract final class TipografiaDoyang {
     FontWeight peso = FontWeight.w400,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.cuerpo,
         fontWeight: peso,
@@ -219,6 +226,7 @@ abstract final class TipografiaDoyang {
     FontWeight peso = FontWeight.w700,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.subtitulo,
         fontWeight: peso,
@@ -232,6 +240,7 @@ abstract final class TipografiaDoyang {
     Color color = ColoresDoyang.papelDobok,
   }) =>
       TextStyle(
+        fontFamily: _familiaPlusJakarta,
         fontFamilyFallback: _familiaCuerpoFallback,
         fontSize: EscalaTipograficaDoyang.celda,
         fontWeight: FontWeight.w700,
@@ -305,6 +314,27 @@ abstract final class TipografiaDoyang {
         fontFeatures: _cifrasTabulares,
       );
 
+  /// Estilo monoespaciado tabular para cantidades de dinero.
+  static TextStyle dinero({
+    Color color = ColoresDoyang.tintaCinturonNegro,
+    double tamano = EscalaTipograficaDoyang.cuerpo,
+    FontWeight peso = FontWeight.w700,
+  }) =>
+      TextStyle(
+        fontFamily: _familiaJetBrainsMono,
+        fontFamilyFallback: const <String>[
+          'JetBrains Mono',
+          'Cascadia Mono',
+          'Consolas',
+          'monospace',
+        ],
+        fontSize: tamano,
+        fontWeight: peso,
+        color: color,
+        height: 1.25,
+        fontFeatures: _cifrasTabulares,
+      );
+
   /// Estilo monoespaciado tabular exclusivo para el widget de ticket térmico
   /// y folios de caja (`docs/diseno.md` §5.3).
   static TextStyle ticketMonoespaciado({
@@ -313,7 +343,7 @@ abstract final class TipografiaDoyang {
     bool compacto = false,
   }) =>
       TextStyle(
-        fontFamily: 'JetBrains Mono',
+        fontFamily: _familiaJetBrainsMono,
         fontFamilyFallback: const <String>[
           'Cascadia Mono',
           'Consolas',

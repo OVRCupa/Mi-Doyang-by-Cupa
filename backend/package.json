@@ -16,6 +16,10 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.175.0"
   }
 }

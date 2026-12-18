@@ -7,6 +7,7 @@ import '../estado/controlador_doyang.dart';
 import '../estado/controlador_sinodal.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/barra_superior_pc_doyang.dart';
 import '../widgets/dialogos_servidor.dart';
 import 'pantalla_inicio_doyang.dart';
 import 'pantalla_sinodal.dart';
@@ -41,11 +42,11 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
         mostrarDialogoChoque(context, ctrl, choque);
       }
     });
-    // La tablet del sinodal tiene su propia pantalla, sin nada de la academia.
-    if (ref.watch(controladorSinodalProvider.select((s) => s.abierto))) {
-      return const PantallaSinodal();
-    }
-    if (estado.mostrarInicio) {
+    // Guardamos si Sinodal está abierto para mostrarlo dentro del mismo Scaffold
+    // manteniendo el navbar superior.
+    final sinodalAbierto =
+        ref.watch(controladorSinodalProvider.select((s) => s.abierto));
+    if (estado.mostrarInicio && !sinodalAbierto) {
       return const PantallaInicioDoyang();
     }
 
@@ -86,7 +87,59 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          bottomNavigationBar: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 600 ||
+                  !(mostrarChipsAdministrativos || modoDemostracion)) {
+                return const SizedBox.shrink();
+              }
+              return SafeArea(
+                top: false,
+                child: BarraInferiorMovilDoyang(
+                  indiceActivo: estado.rolActivo == RolUsuario.instructor
+                      ? 3
+                      : estado.seccionRecepcionIndex == 1
+                          ? 2
+                          : 1,
+                  mostrarAdmin: mostrarChipsAdministrativos,
+                  mostrarTatami: modoDemostracion,
+                  mostrarSinodal:
+                      modoDemostracion ||
+                      estado.rolActivo == RolUsuario.instructor,
+                  alIrAInicio: () {
+                    if (sinodalAbierto) {
+                      ref.read(controladorSinodalProvider.notifier).cerrar();
+                    }
+                    ctrl.irAInicio();
+                  },
+                  alIrARecepcion: () {
+                    if (sinodalAbierto) {
+                      ref.read(controladorSinodalProvider.notifier).cerrar();
+                    }
+                    ctrl.cambiarRolActivo(RolUsuario.dueno);
+                    ctrl.cambiarSeccionRecepcion(0);
+                  },
+                  alIrAIntegrantes: () {
+                    if (sinodalAbierto) {
+                      ref.read(controladorSinodalProvider.notifier).cerrar();
+                    }
+                    ctrl.abrirRecepcionSeccion(1);
+                  },
+                  alIrATatami: () {
+                    if (sinodalAbierto) {
+                      ref.read(controladorSinodalProvider.notifier).cerrar();
+                    }
+                    ctrl.cambiarRolActivo(RolUsuario.instructor);
+                  },
+                  alIrASinodal: () =>
+                      ref.read(controladorSinodalProvider.notifier).abrir(),
+                ),
+              );
+            },
+          ),
           body: SafeArea(
+            bottom: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -104,12 +157,103 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final esEscritorio = constraints.maxWidth >= 980;
+                      if (esEscritorio) {
+                        final seccionPc = sinodalAbierto
+                            ? 'sinodal'
+                            : estado.rolActivo == RolUsuario.instructor
+                                ? 'tatami'
+                                : (estado.seccionRecepcionIndex == 0 ||
+                                        estado.seccionRecepcionIndex == 3 ||
+                                        estado.seccionRecepcionIndex == 8)
+                                    ? 'recepcion'
+                                    : 'general';
+                        return BarraSuperiorPcDoyang(
+                          colorPrimarioHex:
+                              estado.motor.academia.colorPrimarioHex,
+                          nombreAcademia: estado.motor.academia.nombre,
+                          logoBase64Opcional:
+                              estado.motor.academia.logoBase64Opcional,
+                          sincronizando: estado.sincronizando,
+                          conectada: conectada,
+                          pendientesOutbox: pendientesOutbox,
+                          seccionActiva: seccionPc,
+                          mostrarTatami: modoDemostracion,
+                          mostrarSinodal: modoDemostracion ||
+                              estado.rolActivo == RolUsuario.instructor,
+                          mostrarAdmin: mostrarChipsAdministrativos,
+                          alIrAInicio: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.irAInicio();
+                          },
+                          alIrARecepcion: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.cambiarRolActivo(RolUsuario.dueno);
+                            ctrl.cambiarSeccionRecepcion(0);
+                          },
+                          alIrATatami: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.cambiarRolActivo(RolUsuario.instructor);
+                          },
+                          alIrASinodal: () => ref
+                              .read(controladorSinodalProvider.notifier)
+                              .abrir(),
+                          alIrAGeneral: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.cambiarRolActivo(RolUsuario.dueno);
+                            ctrl.abrirRecepcionSeccion(
+                              estado.seccionRecepcionIndex == 0
+                                  ? 5
+                                  : estado.seccionRecepcionIndex,
+                            );
+                          },
+                          alIrAAjustes: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.abrirRecepcionSeccion(5);
+                          },
+                          alEnlazarOConectar: () {
+                            if (conectada) {
+                              mostrarDialogoEnlazarDispositivo(context);
+                            } else {
+                              mostrarDialogoConexion(context);
+                            }
+                          },
+                          alCerrarSesion:
+                              !modoDemostracion ? ctrl.cerrarSesion : null,
+                        );
+                      }
                       final logoWidget = Tooltip(
                         message: 'Volver al Dashboard de Inicio',
                         child: Material(
                           color: ColoresDoyang.transparente,
                           child: InkWell(
-                            onTap: ctrl.irAInicio,
+                            onTap: () {
+                              if (sinodalAbierto) {
+                                ref
+                                    .read(controladorSinodalProvider.notifier)
+                                    .cerrar();
+                              }
+                              ctrl.irAInicio();
+                            },
                             borderRadius:
                                 const BorderRadius.all(Radius.circular(8)),
                             child: ConstrainedBox(
@@ -149,51 +293,45 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             icono: Icons.space_dashboard_outlined,
                             activo: false,
                             colorActivo: primario,
-                            alTocar: ctrl.irAInicio,
+                            alTocar: () {
+                              if (sinodalAbierto) {
+                                ref.read(controladorSinodalProvider.notifier).cerrar();
+                              }
+                              ctrl.irAInicio();
+                            },
                           ),
                           if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-recepcion'),
                             etiqueta: 'Recepción',
                             icono: Icons.point_of_sale_outlined,
-                            activo: esOperadorAdministrativo &&
-                                estado.seccionRecepcionIndex != 1 &&
-                                estado.seccionRecepcionIndex != 5,
+                            activo: !sinodalAbierto &&
+                                esOperadorAdministrativo &&
+                                (estado.seccionRecepcionIndex == 0 ||
+                                    estado.seccionRecepcionIndex == 3),
                             colorActivo: primario,
                             alTocar: () {
+                              if (sinodalAbierto) {
+                                ref.read(controladorSinodalProvider.notifier).cerrar();
+                              }
                               ctrl.cambiarRolActivo(RolUsuario.dueno);
                               ctrl.cambiarSeccionRecepcion(0);
                             },
-                          ),
-                          if (mostrarChipsAdministrativos)
-                          _ChipSelectorVista(
-                            llave: const Key('selector-vista-integrantes'),
-                            etiqueta: 'Integrantes',
-                            icono: Icons.groups_outlined,
-                            activo: esOperadorAdministrativo &&
-                                estado.seccionRecepcionIndex == 1,
-                            colorActivo: primario,
-                            alTocar: () => ctrl.abrirRecepcionSeccion(1),
-                          ),
-                          if (modoDemostracion)
-                          _ChipSelectorVista(
-                            llave: const Key('selector-vista-padre'),
-                            etiqueta: 'Padres',
-                            icono: Icons.family_restroom_outlined,
-                            activo: estado.rolActivo == RolUsuario.tutor,
-                            colorActivo: primario,
-                            alTocar: () =>
-                                ctrl.cambiarRolActivo(RolUsuario.tutor),
                           ),
                           if (modoDemostracion)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-instructor'),
                             etiqueta: 'Tatami',
                             icono: Icons.sports_martial_arts_outlined,
-                            activo: estado.rolActivo == RolUsuario.instructor,
+                            activo: !sinodalAbierto &&
+                                estado.rolActivo == RolUsuario.instructor,
                             colorActivo: primario,
-                            alTocar: () =>
-                                ctrl.cambiarRolActivo(RolUsuario.instructor),
+                            alTocar: () {
+                              if (sinodalAbierto) {
+                                ref.read(controladorSinodalProvider.notifier).cerrar();
+                              }
+                              ctrl.cambiarRolActivo(RolUsuario.instructor);
+                            },
                           ),
                           if (modoDemostracion ||
                               estado.rolActivo == RolUsuario.instructor)
@@ -201,11 +339,33 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               llave: const Key('selector-vista-sinodal'),
                               etiqueta: 'Sinodal',
                               icono: Icons.qr_code_scanner_rounded,
-                              activo: false,
+                              activo: sinodalAbierto,
                               colorActivo: primario,
                               alTocar: () => ref
                                   .read(controladorSinodalProvider.notifier)
                                   .abrir(),
+                            ),
+                          if (mostrarChipsAdministrativos)
+                            _ChipSelectorVista(
+                              llave: const Key('selector-vista-general'),
+                              etiqueta: 'General',
+                              icono: Icons.tune_outlined,
+                              activo: !sinodalAbierto &&
+                                  esOperadorAdministrativo &&
+                                  estado.seccionRecepcionIndex != 0 &&
+                                  estado.seccionRecepcionIndex != 3,
+                              colorActivo: primario,
+                              alTocar: () {
+                                if (sinodalAbierto) {
+                                  ref.read(controladorSinodalProvider.notifier).cerrar();
+                                }
+                                ctrl.cambiarRolActivo(RolUsuario.dueno);
+                                ctrl.abrirRecepcionSeccion(
+                                  estado.seccionRecepcionIndex == 0
+                                      ? 5
+                                      : estado.seccionRecepcionIndex,
+                                );
+                              },
                             ),
                         ],
                       );
@@ -271,9 +431,16 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             activo: esOperadorAdministrativo &&
                                 estado.seccionRecepcionIndex == 5,
                             colorActivo: primario,
-                            alTocar: () => ctrl.abrirRecepcionSeccion(5),
+                            alTocar: () {
+                              if (sinodalAbierto) {
+                                ref
+                                    .read(controladorSinodalProvider.notifier)
+                                    .cerrar();
+                              }
+                              ctrl.abrirRecepcionSeccion(5);
+                            },
                           ),
-                          if (esEscritorio && !conectada && mostrarChipsAdministrativos)
+                          if (!conectada && mostrarChipsAdministrativos)
                             _ChipSelectorVista(
                               llave: const Key('btn-abrir-login-servidor'),
                               etiqueta: 'Iniciar sesión',
@@ -282,7 +449,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               colorActivo: primario,
                               alTocar: () => mostrarDialogoConexion(context),
                             ),
-                          if (esEscritorio && conectada && mostrarChipsAdministrativos)
+                          if (conectada && mostrarChipsAdministrativos)
                             _ChipSelectorVista(
                               llave: const Key('btn-enlazar-dispositivo-qr'),
                               etiqueta: 'Enlazar QR',
@@ -327,6 +494,129 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ),
                             ],
                           ),
+                        );
+                      }
+
+                      final esMovil = constraints.maxWidth < 600;
+                      if (esMovil) {
+                        final tituloMovil = estado.rolActivo == RolUsuario.instructor
+                            ? 'TATAMI'
+                            : estado.seccionRecepcionIndex == 1
+                                ? 'INTEGRANTES'
+                                : estado.seccionRecepcionIndex == 5
+                                    ? 'AJUSTES'
+                                    : 'RECEPCIÓN';
+                        return Row(
+                          children: <Widget>[
+                            LogoAcademia(
+                              logoBase64Opcional:
+                                  estado.motor.academia.logoBase64Opcional,
+                              nombreAcademia: estado.motor.academia.nombre,
+                              sobreOscuro: true,
+                              alto: 40,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    tituloMovil,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TipografiaDoyang.tituloSeccion(
+                                      color: ColoresDoyang.superficieTatami,
+                                    ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: conectada && pendientesOutbox == 0
+                                              ? ColoresDoyang.jadeAprobado
+                                              : ColoresDoyang.ambarTatami,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          '${estado.motor.academia.nombre} · ${conectada ? (pendientesOutbox == 0 ? 'Sincronizado' : 'Cola ($pendientesOutbox)') : 'Sin servidor'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TipografiaDoyang.metadato(
+                                            color: ColoresDoyang.papelDobok,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (mostrarChipsAdministrativos)
+                              IconButton(
+                                key: Key(
+                                  conectada
+                                      ? 'btn-enlazar-dispositivo-qr'
+                                      : 'btn-abrir-login-servidor',
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                  minHeight:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                ),
+                                tooltip:
+                                    conectada ? 'Enlazar QR' : 'Iniciar sesión',
+                                color: ColoresDoyang.superficieTatami,
+                                onPressed: () => conectada
+                                    ? mostrarDialogoEnlazarDispositivo(context)
+                                    : mostrarDialogoConexion(context),
+                                icon: const Icon(Icons.qr_code_2_rounded),
+                              ),
+                            if (mostrarChipsAdministrativos)
+                              IconButton(
+                                key: const Key('selector-vista-ajustes'),
+                                constraints: const BoxConstraints(
+                                  minWidth:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                  minHeight:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                ),
+                                tooltip: 'Ajustes',
+                                color: ColoresDoyang.superficieTatami,
+                                onPressed: () {
+                                  if (sinodalAbierto) {
+                                    ref
+                                        .read(
+                                          controladorSinodalProvider.notifier,
+                                        )
+                                        .cerrar();
+                                  }
+                                  ctrl.abrirRecepcionSeccion(5);
+                                },
+                                icon: const Icon(Icons.settings_outlined),
+                              ),
+                            if (!modoDemostracion)
+                              IconButton(
+                                key: const Key('selector-cerrar-sesion'),
+                                constraints: const BoxConstraints(
+                                  minWidth:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                  minHeight:
+                                      DimensionesDoyang.objetivoTactilMinimo,
+                                ),
+                                tooltip: 'Cambiar de usuario',
+                                color: ColoresDoyang.superficieTatami,
+                                onPressed: ctrl.cerrarSesion,
+                                icon: const Icon(Icons.logout_rounded),
+                              ),
+                          ],
                         );
                       }
 
@@ -415,7 +705,9 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                   ),
 
                 Expanded(
-                  child: _construirVistaPorRol(estado.rolActivo),
+                  child: sinodalAbierto
+                      ? const PantallaSinodal()
+                      : _construirVistaPorRol(estado.rolActivo),
                 ),
               ],
             ),
@@ -511,6 +803,130 @@ class _ChipSelectorVista extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Barra inferior fija de 5 secciones (PDF Parte 1) para celular (< 600 px).
+class BarraInferiorMovilDoyang extends StatelessWidget {
+  final int indiceActivo;
+  final bool mostrarAdmin;
+  final bool mostrarTatami;
+  final bool mostrarSinodal;
+  final VoidCallback alIrAInicio;
+  final VoidCallback alIrARecepcion;
+  final VoidCallback alIrAIntegrantes;
+  final VoidCallback alIrATatami;
+  final VoidCallback alIrASinodal;
+
+  const BarraInferiorMovilDoyang({
+    super.key,
+    required this.indiceActivo,
+    required this.mostrarAdmin,
+    required this.mostrarTatami,
+    required this.mostrarSinodal,
+    required this.alIrAInicio,
+    required this.alIrARecepcion,
+    required this.alIrAIntegrantes,
+    required this.alIrATatami,
+    required this.alIrASinodal,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <({Key key, String etiqueta, IconData icono, bool activo, VoidCallback alTocar})>[
+      if (mostrarAdmin)
+        (
+          key: const Key('selector-vista-inicio'),
+          etiqueta: 'Inicio',
+          icono: Icons.home_outlined,
+          activo: indiceActivo == 0,
+          alTocar: alIrAInicio,
+        ),
+      if (mostrarAdmin)
+        (
+          key: const Key('selector-vista-recepcion'),
+          etiqueta: 'Recepción',
+          icono: Icons.point_of_sale_outlined,
+          activo: indiceActivo == 1,
+          alTocar: alIrARecepcion,
+        ),
+      if (mostrarAdmin)
+        (
+          key: const Key('selector-vista-integrantes'),
+          etiqueta: 'Integrantes',
+          icono: Icons.groups_outlined,
+          activo: indiceActivo == 2,
+          alTocar: alIrAIntegrantes,
+        ),
+      if (mostrarTatami)
+        (
+          key: const Key('selector-vista-instructor'),
+          etiqueta: 'Tatami',
+          icono: Icons.view_list_outlined,
+          activo: indiceActivo == 3,
+          alTocar: alIrATatami,
+        ),
+      if (mostrarSinodal)
+        (
+          key: const Key('selector-vista-sinodal'),
+          etiqueta: 'Sinodal',
+          icono: Icons.workspace_premium_outlined,
+          activo: indiceActivo == 4,
+          alTocar: alIrASinodal,
+        ),
+    ];
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: ColoresDoyang.superficieTatami,
+        border: Border(top: BorderSide(color: ColoresDoyang.bordePiedra)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
+        children: <Widget>[
+          for (final item in items)
+            Expanded(
+              child: InkWell(
+                key: item.key,
+                onTap: item.alTocar,
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: DimensionesDoyang.objetivoTactilMinimo,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          item.icono,
+                          size: 22,
+                          color: item.activo
+                              ? ColoresDoyang.tintaCinturonNegro
+                              : ColoresDoyang.tintaGrafito,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.etiqueta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TipografiaDoyang.metadato(
+                            color: item.activo
+                                ? ColoresDoyang.tintaCinturonNegro
+                                : ColoresDoyang.tintaGrafito,
+                            peso: item.activo ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

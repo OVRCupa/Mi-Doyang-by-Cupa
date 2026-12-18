@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' show min;
 
 import 'package:flutter/gestures.dart';
@@ -33,6 +34,25 @@ class CalificarPorFila extends StatefulWidget {
   /// Toca la tarjeta de un alumno para escribir un comentario (teclado o S Pen).
   final void Function(InscripcionExamen insc, SeccionExamen seccion)? alComentar;
 
+  /// Guarda un comentario inline desde el tablero del examen.
+  final void Function(
+    InscripcionExamen insc,
+    SeccionExamen seccion,
+    String comentario,
+  )? alGuardarComentario;
+
+  /// Reordena los alumnos del bloque y persiste el nuevo orden.
+  final void Function(List<String> inscripcionIdsEnOrden)? alReordenar;
+
+  /// Marca o desmarca al alumno destacado del bloque.
+  final void Function(String inscripcionId)? alMarcarDestacado;
+
+  /// Guarda el comentario general del bloque.
+  final void Function(String comentario)? alGuardarComentarioGeneral;
+
+  final String? academiaNombre;
+  final String? academiaLogoBase64;
+
   const CalificarPorFila({
     super.key,
     required this.convocatoria,
@@ -41,6 +61,12 @@ class CalificarPorFila extends StatefulWidget {
     required this.datosDe,
     required this.alCalificar,
     this.alComentar,
+    this.alGuardarComentario,
+    this.alReordenar,
+    this.alMarcarDestacado,
+    this.alGuardarComentarioGeneral,
+    this.academiaNombre,
+    this.academiaLogoBase64,
   });
 
   @override
@@ -55,8 +81,18 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
   late final PageController _paginas = PageController();
   SeccionExamen _seccion = SeccionExamen.soguiKisul;
   int _filaActual = 0;
+  bool _modoTablero = false;
   String? _aviso;
   Timer? _ocultarAviso;
+
+  @override
+  void initState() {
+    super.initState();
+    _modoTablero = widget.alReordenar != null;
+    if (!widget.convocatoria.rubrosActivos.contains(_seccion)) {
+      _seccion = widget.convocatoria.rubrosActivos.first;
+    }
+  }
 
   @override
   void dispose() {
@@ -66,6 +102,28 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
   }
 
   int _porFila = alumnosPorFilaExamen;
+
+  void _alCalificarEnTarjeta(
+    InscripcionExamen insc,
+    List<InscripcionExamen> alumnosFila,
+    int indiceFila,
+    int totalFilas,
+    double valor,
+  ) {
+    final faltabaEste = alumnosFila.every(
+      (a) =>
+          a.id == insc.id ||
+          (a.evaluacionOpcional?.calificaciones.containsKey(_seccion) ?? false),
+    );
+    widget.alCalificar(insc, _seccion, valor);
+    if (faltabaEste && indiceFila + 1 < totalFilas) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _filaActual == indiceFila) {
+          _irAFila(indiceFila + 1);
+        }
+      });
+    }
+  }
 
   /// En una tarjeta más angosta los botones de 48 dp quedarían uno por renglón.
   static int _alumnosQueCaben(double ancho) => ancho >= 840
@@ -115,8 +173,9 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       : '${fila.first.numeroOpcional} a ${fila.last.numeroOpcional}';
 
   SeccionExamen? get _siguienteSeccion {
-    final i = SeccionExamen.values.indexOf(_seccion);
-    return i + 1 < SeccionExamen.values.length ? SeccionExamen.values[i + 1] : null;
+    final activos = widget.convocatoria.rubrosActivos;
+    final i = activos.indexOf(_seccion);
+    return i >= 0 && i + 1 < activos.length ? activos[i + 1] : null;
   }
 
   void _cambiarSeccion(SeccionExamen seccion) {
@@ -125,6 +184,19 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       _filaActual = 0;
     });
     if (_paginas.hasClients) _paginas.jumpToPage(0);
+  }
+
+  Future<void> _editarComentarioGeneral(String actual) async {
+    final guardado = await showDialog<String>(
+      context: context,
+      builder: (_) => _DialogoComentarioGeneralBloque(
+        bloque: widget.bloque,
+        inicial: actual,
+      ),
+    );
+    if (guardado != null) {
+      widget.alGuardarComentarioGeneral?.call(guardado);
+    }
   }
 
   @override
@@ -170,9 +242,121 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     final ultimaFila = filaActual == filas.length - 1;
     final siguiente = _siguienteSeccion;
 
+    final delBloqueOrdenados = widget.inscripciones
+        .where((i) => i.bloqueOpcional == widget.bloque && !i.falto)
+        .toList()
+      ..sort(
+        (a, b) =>
+            (a.numeroOpcional ?? 1 << 30).compareTo(b.numeroOpcional ?? 1 << 30),
+      );
+
+    if (_modoTablero) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Tablero · Bloque ${widget.bloque} (${delBloqueOrdenados.length} alumnos)',
+                  style: TipografiaDoyang.subtituloSeccion(
+                    color: ColoresDoyang.tintaPrincipal,
+                  ),
+                ),
+              ),
+              SegmentedButton<bool>(
+                segments: const <ButtonSegment<bool>>[
+                  ButtonSegment<bool>(
+                    value: true,
+                    icon: Icon(Icons.grid_view_rounded, size: 18),
+                    label: Text('Tablero'),
+                  ),
+                  ButtonSegment<bool>(
+                    value: false,
+                    icon: Icon(Icons.view_carousel_outlined, size: 18),
+                    label: Text('Por fila'),
+                  ),
+                ],
+                selected: <bool>{_modoTablero},
+                onSelectionChanged: (sel) {
+                  setState(() => _modoTablero = sel.first);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: DimensionesDoyang.espacioSm),
+          Expanded(
+            child: _TableroBloqueExamen(
+              alumnos: delBloqueOrdenados,
+              datosDe: widget.datosDe,
+              firmado: firmado,
+              numerosFijos: widget.convocatoria.numerosFijos,
+              bloqueDatos: bloque,
+              rubrosActivos: widget.convocatoria.rubrosActivos,
+              alReordenar: widget.alReordenar,
+              alMarcarDestacado: widget.alMarcarDestacado,
+              alTocarAlumno: (indice) {
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => _DialogoCalificarAlumnoTablero(
+                    alumnos: delBloqueOrdenados,
+                    indiceInicial: indice,
+                    datosDe: widget.datosDe,
+                    firmado: firmado,
+                    bloqueDatos: bloque,
+                    rubrosActivos: widget.convocatoria.rubrosActivos,
+                    academiaNombre: widget.academiaNombre,
+                    academiaLogoBase64: widget.academiaLogoBase64,
+                    convocatoriaTitulo: widget.convocatoria.titulo,
+                    alCalificar: widget.alCalificar,
+                    alGuardarComentario: widget.alGuardarComentario,
+                    alMarcarDestacado: widget.alMarcarDestacado,
+                  ),
+                );
+              },
+            ),
+          ),
+          if (widget.alGuardarComentarioGeneral != null) ...<Widget>[
+            const SizedBox(height: 8),
+            _RecuadroComentarioGeneralBloque(
+              comentario: bloque?.comentarioGeneralOpcional ?? '',
+              bloqueado: firmado,
+              onEditar: () => _editarComentarioGeneral(
+                bloque?.comentarioGeneralOpcional ?? '',
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (widget.alReordenar != null) ...<Widget>[
+          Align(
+            alignment: Alignment.centerRight,
+            child: SegmentedButton<bool>(
+              segments: const <ButtonSegment<bool>>[
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.grid_view_rounded, size: 18),
+                  label: Text('Tablero'),
+                ),
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: Icon(Icons.view_carousel_outlined, size: 18),
+                  label: Text('Por fila'),
+                ),
+              ],
+              selected: <bool>{_modoTablero},
+              onSelectionChanged: (sel) {
+                setState(() => _modoTablero = sel.first);
+              },
+            ),
+          ),
+          const SizedBox(height: DimensionesDoyang.espacioXs),
+        ],
         // Encabezado: bloque, fila y rango de números
         AnimatedSwitcher(
           duration: _sinAnimaciones ? Duration.zero : _duracion,
@@ -189,6 +373,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
         const SizedBox(height: 8),
         _SelectorSeccion(
           seccion: _seccion,
+          rubrosActivos: widget.convocatoria.rubrosActivos,
           alElegir: _cambiarSeccion,
           enUnRenglon: unRenglon,
         ),
@@ -275,7 +460,13 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                                           seccion: _seccion,
                                           bloqueado: firmado,
                                           alCalificar: (v) =>
-                                              widget.alCalificar(alumnosFila[i], _seccion, v),
+                                              _alCalificarEnTarjeta(
+                                            alumnosFila[i],
+                                            alumnosFila,
+                                            indiceFila,
+                                            filas.length,
+                                            v,
+                                          ),
                                           alComentar: widget.alComentar == null
                                               ? null
                                               : () => widget.alComentar!(alumnosFila[i], _seccion),
@@ -334,12 +525,15 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
   }
 }
 
-/// Solo el dedo desliza la fila; el S Pen (stylus) y el mouse no.
+/// Solo el dedo y el mouse deslizan la fila; el S Pen (stylus) nunca la mueve.
 class _SoloDedo extends MaterialScrollBehavior {
   const _SoloDedo();
 
   @override
-  Set<PointerDeviceKind> get dragDevices => const <PointerDeviceKind>{PointerDeviceKind.touch};
+  Set<PointerDeviceKind> get dragDevices => const <PointerDeviceKind>{
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+      };
 }
 
 /// Página en la que empezó el arrastre (la llena el NotificationListener).
@@ -395,11 +589,13 @@ class _FisicaUnCuarto extends PageScrollPhysics {
 
 class _SelectorSeccion extends StatelessWidget {
   final SeccionExamen seccion;
+  final List<SeccionExamen> rubrosActivos;
   final ValueChanged<SeccionExamen> alElegir;
   final bool enUnRenglon;
 
   const _SelectorSeccion({
     required this.seccion,
+    required this.rubrosActivos,
     required this.alElegir,
     required this.enUnRenglon,
   });
@@ -407,7 +603,7 @@ class _SelectorSeccion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final opciones = <Widget>[
-      for (final s in SeccionExamen.values)
+      for (final s in rubrosActivos)
         ChoiceChip(
           label: Text(
             enUnRenglon ? s.descripcion : '${s.nombre} · ${s.descripcion}',
@@ -778,11 +974,14 @@ class _BotonNotaState extends State<_BotonNota> {
             constraints: const BoxConstraints(
               minWidth: DimensionesDoyang.objetivoTactilMinimo,
               minHeight: DimensionesDoyang.objetivoTactilMinimo,
+              maxWidth: DimensionesDoyang.objetivoTactilMinimo,
             ),
             child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
                 texto,
                 style: TipografiaDoyang.cuerpo(
                   color: elegido
@@ -792,11 +991,776 @@ class _BotonNotaState extends State<_BotonNota> {
                           : ColoresDoyang.tintaPrincipal,
                   peso: FontWeight.w700,
                 ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TableroBloqueExamen extends StatelessWidget {
+  final List<InscripcionExamen> alumnos;
+  final DatosAlumnoExamen Function(InscripcionExamen) datosDe;
+  final bool firmado;
+  final bool numerosFijos;
+  final BloqueExamen? bloqueDatos;
+  final List<SeccionExamen> rubrosActivos;
+  final void Function(List<String> idsEnOrden)? alReordenar;
+  final void Function(String inscripcionId)? alMarcarDestacado;
+  final void Function(int indice) alTocarAlumno;
+
+  const _TableroBloqueExamen({
+    required this.alumnos,
+    required this.datosDe,
+    required this.firmado,
+    required this.numerosFijos,
+    this.bloqueDatos,
+    this.rubrosActivos = SeccionExamen.values,
+    required this.alReordenar,
+    this.alMarcarDestacado,
+    required this.alTocarAlumno,
+  });
+
+  void _mover(int origen, int destino) {
+    if (alReordenar == null || origen == destino) return;
+    if (origen < 0 ||
+        origen >= alumnos.length ||
+        destino < 0 ||
+        destino >= alumnos.length) {
+      return;
+    }
+    final ids = alumnos.map((a) => a.id).toList();
+    final movido = ids.removeAt(origen);
+    ids.insert(destino, movido);
+    alReordenar!(ids);
+  }
+
+  static String _etiquetaCortoSeccion(SeccionExamen s) {
+    switch (s) {
+      case SeccionExamen.soguiKisul:
+        return 'Básicos';
+      case SeccionExamen.balKisul:
+        return 'Pateo';
+      case SeccionExamen.poomsae:
+        return 'Poomsae';
+      case SeccionExamen.sonKisul:
+        return 'Defensa';
+      case SeccionExamen.kyokPa:
+        return 'Kyok pa';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final puedeReordenar = !firmado && !numerosFijos && alReordenar != null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columnas = constraints.maxWidth >= 960
+            ? 4
+            : constraints.maxWidth >= 600
+                ? 3
+                : 2;
+        return GridView.builder(
+          key: const Key('grid-tablero-examen'),
+          itemCount: alumnos.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columnas,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: constraints.maxWidth < 600 ? 0.92 : 1.15,
+          ),
+          itemBuilder: (context, index) {
+            final insc = alumnos[index];
+            final datos = datosDe(insc);
+            final eval = insc.evaluacionOpcional;
+            final calificados = rubrosActivos
+                .where((r) => eval?.calificaciones.containsKey(r) ?? false)
+                .length;
+            final completo = calificados >= rubrosActivos.length;
+            final promedio = eval?.promedioPara(rubrosActivos);
+            final esDestacado =
+                bloqueDatos?.destacadoInscripcionIdOpcional == insc.id;
+            double? promedioAnterior;
+            if (bloqueDatos?.reabierto == true) {
+              final rawEvals =
+                  bloqueDatos?.respaldoAntesReabrirOpcional?['evaluaciones'];
+              if (rawEvals is Map && rawEvals[insc.id] is Map) {
+                final prev = EvaluacionExamen.fromJson(
+                  Map<String, dynamic>.from(rawEvals[insc.id] as Map),
+                );
+                promedioAnterior = prev.promedioPara(rubrosActivos);
+              }
+            }
+            final fueEditado = promedioAnterior != null &&
+                promedio != null &&
+                (promedioAnterior - promedio).abs() > 0.01;
+
+            final tarjeta = DragTarget<int>(
+              onWillAcceptWithDetails: (d) =>
+                  puedeReordenar && d.data != index,
+              onAcceptWithDetails: (d) => _mover(d.data, index),
+              builder: (context, candidatos, _) {
+                final resaltado = candidatos.isNotEmpty;
+                return Card(
+                  key: Key('tarjeta-tablero-${insc.id}'),
+                  elevation: resaltado ? 3 : 0,
+                  color: esDestacado
+                      ? ColoresDoyang.fondoAmbarSuave
+                      : completo
+                          ? ColoresDoyang.fondoJadeSuave
+                          : ColoresDoyang.superficieTatami,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      DimensionesDoyang.radioContenedor,
+                    ),
+                    side: BorderSide(
+                      color: resaltado
+                          ? ColoresDoyang.azulChung
+                          : esDestacado
+                              ? ColoresDoyang.ambarTatami
+                              : completo
+                                  ? ColoresDoyang.jadeAprobado
+                                  : ColoresDoyang.bordePiedra,
+                      width: (resaltado || esDestacado) ? 2 : 1,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      DimensionesDoyang.radioContenedor,
+                    ),
+                    onTap: () => alTocarAlumno(index),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ColoresDoyang.tintaCinturonNegro,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '#${insc.numeroOpcional ?? index + 1}',
+                                  style: TipografiaDoyang.etiqueta(
+                                    color: ColoresDoyang.superficieTatami,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  completo ? 'Calificado' : '$calificados/${rubrosActivos.length}',
+                                  textAlign: TextAlign.end,
+                                  style: TipografiaDoyang.etiqueta(
+                                    color: completo
+                                        ? ColoresDoyang.jadeAprobado
+                                        : ColoresDoyang.tintaGrafito,
+                                  ),
+                                ),
+                              ),
+                              if (alMarcarDestacado != null) ...<Widget>[
+                                const SizedBox(width: 2),
+                                InkWell(
+                                  key: Key('tablero-estrella-${insc.id}'),
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: firmado
+                                      ? null
+                                      : () => alMarcarDestacado!(insc.id),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      esDestacado
+                                          ? Icons.star_rounded
+                                          : Icons.star_border_rounded,
+                                      size: 20,
+                                      color: esDestacado
+                                          ? ColoresDoyang.ambarTatami
+                                          : ColoresDoyang.tintaGrafito,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            datos.nombre,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TipografiaDoyang.cuerpo(
+                              color: ColoresDoyang.tintaPrincipal,
+                              peso: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          BeltWidget(
+                            grado: datos.grado,
+                            minimalista: true,
+                          ),
+                          const Spacer(),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  fueEditado
+                                      ? 'Editado · ${promedioAnterior!.toStringAsFixed(1)} → ${promedio.toStringAsFixed(1)}'
+                                      : promedio == null
+                                          ? 'Prom: —'
+                                          : '${firmado ? '🔒 ' : ''}Prom: ${promedio.toStringAsFixed(1)}',
+                                  style: TipografiaDoyang.celda(
+                                    color: fueEditado
+                                        ? ColoresDoyang.ambarTatami
+                                        : ColoresDoyang.tintaPrincipal,
+                                    peso: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (puedeReordenar) ...<Widget>[
+                                IconButton(
+                                  key: Key('tablero-subir-${insc.id}'),
+                                  tooltip: 'Subir lugar',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  onPressed: index > 0
+                                      ? () => _mover(index, index - 1)
+                                      : null,
+                                  icon: const Icon(Icons.arrow_upward_rounded),
+                                ),
+                                IconButton(
+                                  key: Key('tablero-bajar-${insc.id}'),
+                                  tooltip: 'Bajar lugar',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  onPressed: index + 1 < alumnos.length
+                                      ? () => _mover(index, index + 1)
+                                      : null,
+                                  icon: const Icon(Icons.arrow_downward_rounded),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+
+            if (!puedeReordenar) return tarjeta;
+            return LongPressDraggable<int>(
+              data: index,
+              feedback: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(
+                  DimensionesDoyang.radioContenedor,
+                ),
+                child: SizedBox(
+                  width: 180,
+                  height: 110,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      '#${insc.numeroOpcional ?? index + 1} · ${datos.nombre}',
+                      style: TipografiaDoyang.cuerpo(
+                        color: ColoresDoyang.tintaPrincipal,
+                        peso: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child: tarjeta,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _DialogoCalificarAlumnoTablero extends StatefulWidget {
+  final List<InscripcionExamen> alumnos;
+  final int indiceInicial;
+  final DatosAlumnoExamen Function(InscripcionExamen) datosDe;
+  final bool firmado;
+  final BloqueExamen? bloqueDatos;
+  final List<SeccionExamen> rubrosActivos;
+  final String? academiaNombre;
+  final String? academiaLogoBase64;
+  final String? convocatoriaTitulo;
+  final void Function(InscripcionExamen insc, SeccionExamen seccion, double calificacion)
+      alCalificar;
+  final void Function(
+    InscripcionExamen insc,
+    SeccionExamen seccion,
+    String comentario,
+  )? alGuardarComentario;
+  final void Function(String inscripcionId)? alMarcarDestacado;
+
+  const _DialogoCalificarAlumnoTablero({
+    required this.alumnos,
+    required this.indiceInicial,
+    required this.datosDe,
+    required this.firmado,
+    this.bloqueDatos,
+    this.rubrosActivos = SeccionExamen.values,
+    this.academiaNombre,
+    this.academiaLogoBase64,
+    this.convocatoriaTitulo,
+    required this.alCalificar,
+    this.alGuardarComentario,
+    this.alMarcarDestacado,
+  });
+
+  @override
+  State<_DialogoCalificarAlumnoTablero> createState() =>
+      _DialogoCalificarAlumnoTableroState();
+}
+
+class _DialogoCalificarAlumnoTableroState
+    extends State<_DialogoCalificarAlumnoTablero> {
+  late int _indiceAlumno;
+  SeccionExamen _seccion = SeccionExamen.soguiKisul;
+  late final TextEditingController _comentarioCtrl;
+  final Map<String, Map<SeccionExamen, double>> _cacheLocal =
+      <String, Map<SeccionExamen, double>>{};
+
+  late String? _destacadoId;
+
+  @override
+  void initState() {
+    super.initState();
+    _indiceAlumno = widget.indiceInicial;
+    _destacadoId = widget.bloqueDatos?.destacadoInscripcionIdOpcional;
+    if (!widget.rubrosActivos.contains(_seccion)) {
+      _seccion = widget.rubrosActivos.first;
+    }
+    _comentarioCtrl = TextEditingController();
+    _cargarComentarioDeAlumno();
+  }
+
+  @override
+  void dispose() {
+    _comentarioCtrl.dispose();
+    super.dispose();
+  }
+
+  InscripcionExamen get _alumnoActual => widget.alumnos[_indiceAlumno];
+
+  void _cargarComentarioDeAlumno() {
+    final eval = _alumnoActual.evaluacionOpcional;
+    final notaSeccion = eval?.notasPorSeccion[_seccion] ?? '';
+    _comentarioCtrl.text =
+        notaSeccion.isNotEmpty ? notaSeccion : (eval?.observaciones ?? '');
+  }
+
+  double? _calificacionActual(SeccionExamen s) {
+    final local = _cacheLocal[_alumnoActual.id]?[s];
+    if (local != null) return local;
+    return _alumnoActual.evaluacionOpcional?.calificaciones[s];
+  }
+
+  void _seleccionarCalificacion(double valor) {
+    if (widget.firmado) return;
+    final insc = _alumnoActual;
+    widget.alCalificar(insc, _seccion, valor);
+    setState(() {
+      _cacheLocal.putIfAbsent(insc.id, () => <SeccionExamen, double>{})[_seccion] =
+          valor;
+      final actualIdx = widget.rubrosActivos.indexOf(_seccion);
+      if (actualIdx + 1 < widget.rubrosActivos.length) {
+        _seccion = widget.rubrosActivos[actualIdx + 1];
+        _cargarComentarioDeAlumno();
+      }
+    });
+  }
+
+  void _cambiarAlumno(int nuevoIndice) {
+    setState(() {
+      _indiceAlumno = nuevoIndice;
+      _seccion = widget.rubrosActivos.first;
+      _cargarComentarioDeAlumno();
+    });
+  }
+
+  double? _calificacionFirmadaAntes(String inscId, SeccionExamen seccion) {
+    if (widget.bloqueDatos?.reabierto != true) return null;
+    final rawEvals = widget.bloqueDatos?.respaldoAntesReabrirOpcional?['evaluaciones'];
+    if (rawEvals is! Map || rawEvals[inscId] is! Map) return null;
+    final prev = EvaluacionExamen.fromJson(
+      Map<String, dynamic>.from(rawEvals[inscId] as Map),
+    );
+    return prev.calificaciones[seccion];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insc = _alumnoActual;
+    final datos = widget.datosDe(insc);
+    final actual = _calificacionActual(_seccion);
+    final esDestacado = _destacadoId == insc.id;
+    final firmadaAntes = _calificacionFirmadaAntes(insc.id, _seccion);
+    final logoB64 = widget.academiaLogoBase64;
+
+    return AlertDialog(
+      title: Row(
+        children: <Widget>[
+          if (logoB64 != null && logoB64.isNotEmpty) ...<Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(
+                base64Decode(logoB64),
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if ((widget.academiaNombre ?? '').isNotEmpty ||
+                    (widget.convocatoriaTitulo ?? '').isNotEmpty)
+                  Text(
+                    [
+                      if ((widget.academiaNombre ?? '').isNotEmpty)
+                        widget.academiaNombre!,
+                      if ((widget.convocatoriaTitulo ?? '').isNotEmpty)
+                        widget.convocatoriaTitulo!,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TipografiaDoyang.metadato(),
+                  ),
+                Text(
+                  '#${insc.numeroOpcional ?? _indiceAlumno + 1} · ${datos.nombre}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                BeltWidget(grado: datos.grado, minimalista: true),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Cerrar',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (widget.alMarcarDestacado != null && !widget.firmado) ...<Widget>[
+                InkWell(
+                  key: const Key('modal-destacado-bloque'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    widget.alMarcarDestacado!(insc.id);
+                    setState(() {
+                      _destacadoId = _destacadoId == insc.id ? null : insc.id;
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: esDestacado
+                          ? ColoresDoyang.fondoAmbarSuave
+                          : ColoresDoyang.papelDobok,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: esDestacado
+                            ? ColoresDoyang.ambarTatami
+                            : ColoresDoyang.bordePiedra,
+                      ),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          esDestacado
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: esDestacado
+                              ? ColoresDoyang.ambarTatami
+                              : ColoresDoyang.tintaGrafito,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(child: Text('★ Destacado del bloque')),
+                        Text(
+                          esDestacado ? 'Marcado' : 'Marcar',
+                          style: TipografiaDoyang.metadato(
+                            peso: FontWeight.w700,
+                            color: esDestacado
+                                ? ColoresDoyang.ambarTatami
+                                : ColoresDoyang.tintaGrafito,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (firmadaAntes != null) ...<Widget>[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ColoresDoyang.fondoAmbarSuave,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'Calificación firmada en ${_TableroBloqueExamen._etiquetaCortoSeccion(_seccion)}: ${firmadaAntes.toInt()}',
+                    style: TipografiaDoyang.metadato(
+                      color: ColoresDoyang.ambarTatami,
+                      peso: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  for (final s in widget.rubrosActivos)
+                    ChoiceChip(
+                      key: Key('modal-seccion-${s.clave}'),
+                      label: Text(
+                        _TableroBloqueExamen._etiquetaCortoSeccion(s) +
+                            (_calificacionActual(s) != null
+                                ? ' (${_calificacionActual(s)!.toInt()})'
+                                : ''),
+                      ),
+                      selected: _seccion == s,
+                      onSelected: (_) {
+                        setState(() {
+                          _seccion = s;
+                          _cargarComentarioDeAlumno();
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Calificación para ${_TableroBloqueExamen._etiquetaCortoSeccion(_seccion)}',
+                style: TipografiaDoyang.celda(
+                  color: ColoresDoyang.tintaPrincipal,
+                  peso: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (var n = 0; n <= 10; n++)
+                    ChoiceChip(
+                      key: Key('modal-nota-$n'),
+                      label: Text('$n'),
+                      selected: actual?.round() == n,
+                      onSelected: widget.firmado
+                          ? null
+                          : (_) => _seleccionarCalificacion(n.toDouble()),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('modal-comentario-examen'),
+                controller: _comentarioCtrl,
+                maxLines: 2,
+                enabled: !widget.firmado,
+                decoration: InputDecoration(
+                  labelText: 'Comentario breve (opcional)',
+                  suffixIcon: widget.alGuardarComentario == null || widget.firmado
+                      ? null
+                      : IconButton(
+                          key: const Key('modal-guardar-comentario'),
+                          tooltip: 'Guardar comentario',
+                          onPressed: () {
+                            widget.alGuardarComentario!(
+                              insc,
+                              _seccion,
+                              _comentarioCtrl.text.trim(),
+                            );
+                          },
+                          icon: const Icon(Icons.check_rounded),
+                        ),
+                ),
+                onSubmitted: widget.alGuardarComentario == null || widget.firmado
+                    ? null
+                    : (txt) => widget.alGuardarComentario!(
+                          insc,
+                          _seccion,
+                          txt.trim(),
+                        ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        OutlinedButton.icon(
+          key: const Key('modal-alumno-anterior'),
+          onPressed: _indiceAlumno > 0
+              ? () => _cambiarAlumno(_indiceAlumno - 1)
+              : null,
+          icon: const Icon(Icons.chevron_left_rounded),
+          label: const Text('Anterior'),
+        ),
+        OutlinedButton.icon(
+          key: const Key('modal-alumno-siguiente'),
+          onPressed: _indiceAlumno + 1 < widget.alumnos.length
+              ? () => _cambiarAlumno(_indiceAlumno + 1)
+              : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+          label: const Text('Siguiente'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecuadroComentarioGeneralBloque extends StatelessWidget {
+  final String comentario;
+  final bool bloqueado;
+  final VoidCallback onEditar;
+
+  const _RecuadroComentarioGeneralBloque({
+    required this.comentario,
+    required this.bloqueado,
+    required this.onEditar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final limpio = comentario.trim();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: ColoresDoyang.bordePiedra),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Comentario general del bloque',
+                  style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  limpio.isEmpty ? 'Sin comentario aún.' : '"$limpio"',
+                  style: TipografiaDoyang.metadato(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            key: const Key('btn-editar-comentario-bloque'),
+            onPressed: bloqueado ? null : onEditar,
+            child: const Text('Editar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DialogoComentarioGeneralBloque extends StatefulWidget {
+  final int bloque;
+  final String inicial;
+
+  const _DialogoComentarioGeneralBloque({
+    required this.bloque,
+    required this.inicial,
+  });
+
+  @override
+  State<_DialogoComentarioGeneralBloque> createState() =>
+      _DialogoComentarioGeneralBloqueState();
+}
+
+class _DialogoComentarioGeneralBloqueState
+    extends State<_DialogoComentarioGeneralBloque> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.inicial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Comentario general del bloque ${widget.bloque}'),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              key: const Key('input-comentario-general-bloque'),
+              controller: _ctrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText:
+                    'Ej. Buen nivel de pateo. Falta trabajar las posiciones.',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Lo ven los sinodales y queda en el acta del examen. No se envía a los papás.',
+              style: TipografiaDoyang.metadato(),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          key: const Key('btn-guardar-comentario-general-bloque'),
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          child: const Text('Guardar comentario'),
+        ),
+      ],
     );
   }
 }

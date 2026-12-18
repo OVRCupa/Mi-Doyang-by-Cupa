@@ -41,26 +41,47 @@ class ConexionServidor extends Notifier<ConfigBackendDoyang> {
     return inicial;
   }
 
+  RolUsuario? _rolDeSesionGuardado;
+  String? _tutorIdGuardado;
+
+  RolUsuario? get rolDeSesionGuardado => _rolDeSesionGuardado;
+  String? get tutorIdGuardado => _tutorIdGuardado;
+
   Future<void> _preparar(ConfigBackendDoyang inicial) async {
     // Da tiempo a que el proveedor termine de crearse antes de tocar `state`.
     await Future<void>.value();
-    if (inicial.tieneDireccion) return;
     try {
-      final local = await ref.read(puenteLocalProvider)?.conexion();
-      if (!ref.mounted) return;
-      if (local != null) {
-        state = ConfigBackendDoyang(
-          apiUrl: local.apiUrl,
-          correo: local.correo,
-          password: local.password,
-        );
-        return;
+      if (!inicial.tieneDireccion) {
+        final local = await ref.read(puenteLocalProvider)?.conexion();
+        if (!ref.mounted) return;
+        if (local != null) {
+          state = ConfigBackendDoyang(
+            apiUrl: local.apiUrl,
+            correo: local.correo,
+            password: local.password,
+          );
+          return;
+        }
       }
       final guardada = await ref.read(almacenConexionProvider).leer();
-      if (!ref.mounted || guardada == null || state.tieneDireccion) return;
+      if (!ref.mounted || guardada == null) return;
+      final apiGuardada = '${guardada['apiUrl'] ?? ''}'.trim();
+      final correoGuardado = '${guardada['correo'] ?? ''}'.trim();
+      final tokenGuardado = (guardada['tokenJwt'] as String?)?.trim();
+      final rolRaw = guardada['rolDeSesion'] as String?;
+      if (rolRaw != null && rolRaw.isNotEmpty) {
+        _rolDeSesionGuardado = RolUsuario.values
+            .where((r) => r.name == rolRaw)
+            .firstOrNull;
+      }
+      _tutorIdGuardado = guardada['tutorId'] as String?;
       state = ConfigBackendDoyang(
-        apiUrl: '${guardada['apiUrl'] ?? ''}',
-        correo: '${guardada['correo'] ?? ''}',
+        apiUrl: apiGuardada.isNotEmpty ? apiGuardada : inicial.apiUrl,
+        correo: correoGuardado.isNotEmpty ? correoGuardado : inicial.correo,
+        password: inicial.password,
+        tokenJwt: (tokenGuardado != null && tokenGuardado.isNotEmpty)
+            ? tokenGuardado
+            : inicial.tokenJwt,
       );
     } on Object {
       // Sin conexión guardada: la app trabaja sola hasta que alguien conecte.
@@ -115,8 +136,50 @@ class ConexionServidor extends Notifier<ConfigBackendDoyang> {
     ref.read(almacenConexionProvider).guardar(<String, dynamic>{
       'apiUrl': apiUrl,
       'correo': correo.trim(),
+      'tokenJwt': tokenJwt.trim(),
     }).catchError((Object _) {});
     return null;
+  }
+
+  /// Guarda el token JWT de sesión en disco para mantener la sesión abierta
+  /// al reiniciar la app (sin guardar nunca la contraseña).
+  void guardarTokenSesion(
+    String tokenJwt, {
+    RolUsuario? rolDeSesion,
+    String? tutorId,
+  }) {
+    final limpio = tokenJwt.trim();
+    if (limpio.isEmpty) return;
+    if (rolDeSesion != null) _rolDeSesionGuardado = rolDeSesion;
+    if (tutorId != null) _tutorIdGuardado = tutorId;
+    state = ConfigBackendDoyang(
+      apiUrl: state.apiUrl,
+      correo: state.correo,
+      password: state.password,
+      tokenJwt: limpio,
+    );
+    ref.read(almacenConexionProvider).guardar(<String, dynamic>{
+      'apiUrl': state.apiUrl,
+      'correo': state.correo,
+      'tokenJwt': limpio,
+      if (_rolDeSesionGuardado != null)
+        'rolDeSesion': _rolDeSesionGuardado!.name,
+      if (_tutorIdGuardado != null) 'tutorId': _tutorIdGuardado,
+    }).catchError((Object _) {});
+  }
+
+  /// Cierra la sesión guardada en este dispositivo conservando servidor y correo.
+  void limpiarSesion() {
+    _rolDeSesionGuardado = null;
+    _tutorIdGuardado = null;
+    state = ConfigBackendDoyang(
+      apiUrl: state.apiUrl,
+      correo: state.correo,
+    );
+    ref.read(almacenConexionProvider).guardar(<String, dynamic>{
+      'apiUrl': state.apiUrl,
+      'correo': state.correo,
+    }).catchError((Object _) {});
   }
 
   /// La conexión nueva no funcionó: se queda la que había.

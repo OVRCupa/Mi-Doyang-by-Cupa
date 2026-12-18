@@ -7,14 +7,17 @@ library;
 
 export 'src/academia.dart';
 export 'src/caja_tickets.dart';
+export 'src/calendario.dart';
 export 'src/dia_examen.dart';
 export 'src/equipo.dart';
 export 'src/escpos_ticket.dart';
 export 'src/examenes.dart';
 export 'src/familia_alumnos.dart';
 export 'src/gastos.dart';
+export 'src/grupos.dart';
 export 'src/importador_alumnos_csv.dart';
 export 'src/motor_doyang.dart';
+export 'src/nomina.dart';
 export 'src/reglas_color.dart';
 export 'src/reloj.dart';
 export 'src/sincronizacion.dart';

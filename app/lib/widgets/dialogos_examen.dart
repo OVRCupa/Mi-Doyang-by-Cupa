@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
@@ -83,8 +86,41 @@ Future<String?> confirmarFirmaBloque(
   required bool puedeCambiarFirmante,
   required List<FaltanteDeFirma> faltantes,
   required String Function(String alumnoId) nombreDe,
+  int? calificados,
+  int? aprueban,
+  String? destacadoNombre,
+  List<String> sinodalesOpciones = const <String>[],
+}) async {
+  final res = await confirmarFirmaBloqueConTrazo(
+    context,
+    bloque: bloque,
+    firmante: firmante,
+    puedeCambiarFirmante: puedeCambiarFirmante,
+    faltantes: faltantes,
+    nombreDe: nombreDe,
+    calificados: calificados,
+    aprueban: aprueban,
+    destacadoNombre: destacadoNombre,
+    sinodalesOpciones: sinodalesOpciones,
+  );
+  return res?.firmante;
+}
+
+/// Confirma la firma de un bloque con trazo en pantalla (dedo o pluma).
+Future<({String firmante, String firmaPngBase64})?> confirmarFirmaBloqueConTrazo(
+  BuildContext context, {
+  required int bloque,
+  required String firmante,
+  required bool puedeCambiarFirmante,
+  required List<FaltanteDeFirma> faltantes,
+  required String Function(String alumnoId) nombreDe,
+  int? calificados,
+  int? aprueban,
+  String? destacadoNombre,
+  List<String> sinodalesOpciones = const <String>[],
+  String? tituloBloque,
 }) =>
-    showDialog<String>(
+    showDialog<({String firmante, String firmaPngBase64})>(
       context: context,
       builder: (context) => _DialogoFirma(
         bloque: bloque,
@@ -92,6 +128,11 @@ Future<String?> confirmarFirmaBloque(
         puedeCambiarFirmante: puedeCambiarFirmante,
         faltantes: faltantes,
         nombreDe: nombreDe,
+        calificados: calificados,
+        aprueban: aprueban,
+        destacadoNombre: destacadoNombre,
+        sinodalesOpciones: sinodalesOpciones,
+        tituloBloque: tituloBloque,
       ),
     );
 
@@ -101,6 +142,11 @@ class _DialogoFirma extends StatefulWidget {
   final bool puedeCambiarFirmante;
   final List<FaltanteDeFirma> faltantes;
   final String Function(String alumnoId) nombreDe;
+  final int? calificados;
+  final int? aprueban;
+  final String? destacadoNombre;
+  final List<String> sinodalesOpciones;
+  final String? tituloBloque;
 
   const _DialogoFirma({
     required this.bloque,
@@ -108,6 +154,11 @@ class _DialogoFirma extends StatefulWidget {
     required this.puedeCambiarFirmante,
     required this.faltantes,
     required this.nombreDe,
+    this.calificados,
+    this.aprueban,
+    this.destacadoNombre,
+    this.sinodalesOpciones = const <String>[],
+    this.tituloBloque,
   });
 
   @override
@@ -116,7 +167,9 @@ class _DialogoFirma extends StatefulWidget {
 
 class _DialogoFirmaState extends State<_DialogoFirma> {
   late final _nombre = TextEditingController(text: widget.firmante);
+  final List<List<Offset>> _trazos = <List<Offset>>[];
   bool _sinNombre = false;
+  bool _exportando = false;
 
   @override
   void dispose() {
@@ -124,13 +177,53 @@ class _DialogoFirmaState extends State<_DialogoFirma> {
     super.dispose();
   }
 
-  void _firmar() {
+  bool get _tieneTrazo => _trazos.any((t) => t.isNotEmpty);
+
+  Future<String> _renderizarPngBase64() async {
+    const ancho = 480.0;
+    const alto = 160.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, ancho, alto));
+    final paint = Paint()
+      ..color = const Color(0xFF031D38)
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    for (final trazo in _trazos) {
+      if (trazo.isEmpty) continue;
+      if (trazo.length == 1) {
+        canvas.drawCircle(trazo.first, 1.6, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+      } else {
+        final path = Path()..moveTo(trazo.first.dx, trazo.first.dy);
+        for (var i = 1; i < trazo.length; i++) {
+          path.lineTo(trazo[i].dx, trazo[i].dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(ancho.toInt(), alto.toInt());
+    final bytes = await image
+        .toByteData(format: ui.ImageByteFormat.png)
+        .timeout(const Duration(milliseconds: 150), onTimeout: () => null);
+    if (bytes == null) return '';
+    return base64Encode(bytes.buffer.asUint8List());
+  }
+
+  Future<void> _firmar() async {
+    if (_exportando || !_tieneTrazo) return;
     final nombre = _nombre.text.trim();
     if (nombre.isEmpty) {
       setState(() => _sinNombre = true);
       return;
     }
-    Navigator.of(context).pop(nombre);
+    setState(() => _exportando = true);
+    final png = await _renderizarPngBase64();
+    if (!mounted) return;
+    Navigator.of(context).pop((firmante: nombre, firmaPngBase64: png));
   }
 
   String _loQueFalta(FaltanteDeFirma f) {
@@ -145,15 +238,50 @@ class _DialogoFirmaState extends State<_DialogoFirma> {
   @override
   Widget build(BuildContext context) {
     final faltantes = widget.faltantes;
+    final opciones = <String>{
+      if (widget.firmante.trim().isNotEmpty) widget.firmante.trim(),
+      ...widget.sinodalesOpciones.map((e) => e.trim()).where((e) => e.isNotEmpty),
+    }.toList();
+
     return AlertDialog(
       scrollable: true,
-      title: Text('Firmar bloque ${widget.bloque}'),
+      title: Text(widget.tituloBloque ?? 'Firmar bloque ${widget.bloque}'),
       content: SizedBox(
-        width: 440,
+        width: 480,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            if (widget.calificados != null || widget.aprueban != null) ...<Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _TarjetaResumenFirma(
+                      valor: '${widget.calificados ?? 0}',
+                      etiqueta: 'alumnos calificados',
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _TarjetaResumenFirma(
+                      valor: '${widget.aprueban ?? 0}',
+                      etiqueta: 'aprueban',
+                    ),
+                  ),
+                  if (widget.destacadoNombre != null &&
+                      widget.destacadoNombre!.isNotEmpty) ...<Widget>[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _TarjetaResumenFirma(
+                        valor: '★ ${widget.destacadoNombre}',
+                        etiqueta: 'destacado',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+            ],
             if (faltantes.isNotEmpty) ...<Widget>[
               Container(
                 key: const Key('firma-faltantes'),
@@ -195,21 +323,115 @@ class _DialogoFirmaState extends State<_DialogoFirma> {
               style: TipografiaDoyang.cuerpo(),
             ),
             const SizedBox(height: DimensionesDoyang.espacioMd),
-            if (widget.puedeCambiarFirmante)
-              TextField(
-                key: const Key('firma-nombre'),
-                controller: _nombre,
-                decoration: InputDecoration(
-                  labelText: 'Nombre de quien firma',
-                  errorText: _sinNombre ? 'Escribe quién firma el bloque.' : null,
+            if (widget.puedeCambiarFirmante) ...<Widget>[
+              if (opciones.length > 1)
+                DropdownButtonFormField<String>(
+                  key: const Key('firma-sinodal-dropdown'),
+                  initialValue: opciones.contains(_nombre.text.trim())
+                      ? _nombre.text.trim()
+                      : opciones.first,
+                  decoration: const InputDecoration(labelText: 'Sinodal que firma'),
+                  items: <DropdownMenuItem<String>>[
+                    for (final op in opciones)
+                      DropdownMenuItem<String>(value: op, child: Text(op)),
+                  ],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _nombre.text = v;
+                      _sinNombre = false;
+                    });
+                  },
+                )
+              else
+                TextField(
+                  key: const Key('firma-nombre'),
+                  controller: _nombre,
+                  decoration: InputDecoration(
+                    labelText: 'Sinodal que firma',
+                    errorText: _sinNombre ? 'Escribe quién firma el bloque.' : null,
+                  ),
+                  onSubmitted: (_) => _firmar(),
                 ),
-                onSubmitted: (_) => _firmar(),
-              )
-            else
+            ] else
               Text(
-                'Firmas como ${widget.firmante}.',
+                'Sinodal que firma: ${widget.firmante}',
                 style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
               ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Firma aquí con el dedo o con pluma',
+                    style: TipografiaDoyang.metadato(peso: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const Key('firma-borrar'),
+                  onPressed: _tieneTrazo
+                      ? () => setState(() => _trazos.clear())
+                      : null,
+                  child: const Text('Borrar'),
+                ),
+              ],
+            ),
+            Container(
+              height: 160,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: ColoresDoyang.bordePiedra,
+                  width: 1.5,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Listener(
+                  key: const Key('firma-canvas'),
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (d) => setState(
+                    () => _trazos.add(<Offset>[d.localPosition]),
+                  ),
+                  onPointerMove: (d) => setState(() {
+                    if (_trazos.isEmpty) {
+                      _trazos.add(<Offset>[d.localPosition]);
+                    } else {
+                      _trazos.last.add(d.localPosition);
+                    }
+                  }),
+                  child: CustomPaint(
+                    painter: _PintorFirma(_trazos),
+                    child: Stack(
+                      children: <Widget>[
+                        Positioned(
+                          left: 16,
+                          right: 16,
+                          bottom: 28,
+                          child: Container(
+                            height: 1,
+                            color: ColoresDoyang.bordePiedra,
+                          ),
+                        ),
+                        if (!_tieneTrazo)
+                          Positioned(
+                            left: 16,
+                            bottom: 8,
+                            child: Text(
+                              'Firma aquí con el dedo o con pluma',
+                              style: TipografiaDoyang.metadato(
+                                color: ColoresDoyang.tintaGrafito,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -221,12 +443,78 @@ class _DialogoFirmaState extends State<_DialogoFirma> {
         FilledButton(
           key: const Key('sinodal-confirmar-firma'),
           style: EstilosBotonDoyang.confirmacionJade(),
-          onPressed: _firmar,
+          onPressed: (_tieneTrazo && !_exportando) ? _firmar : null,
           child: Text(faltantes.isEmpty ? 'Firmar bloque' : 'Firmar así'),
         ),
       ],
     );
   }
+}
+
+class _TarjetaResumenFirma extends StatelessWidget {
+  final String valor;
+  final String etiqueta;
+
+  const _TarjetaResumenFirma({required this.valor, required this.etiqueta});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: ColoresDoyang.papelDobok,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: ColoresDoyang.bordePiedra),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              valor,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TipografiaDoyang.celda(peso: FontWeight.w700),
+            ),
+            Text(
+              etiqueta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TipografiaDoyang.metadato(),
+            ),
+          ],
+        ),
+      );
+}
+
+class _PintorFirma extends CustomPainter {
+  final List<List<Offset>> trazos;
+
+  const _PintorFirma(this.trazos);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = ColoresDoyang.tintaCinturonNegro
+      ..strokeWidth = 2.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    for (final trazo in trazos) {
+      if (trazo.isEmpty) continue;
+      if (trazo.length == 1) {
+        canvas.drawCircle(trazo.first, 1.5, paint..style = PaintingStyle.fill);
+        paint.style = PaintingStyle.stroke;
+      } else {
+        final path = Path()..moveTo(trazo.first.dx, trazo.first.dy);
+        for (var i = 1; i < trazo.length; i++) {
+          path.lineTo(trazo[i].dx, trazo[i].dy);
+        }
+        canvas.drawPath(path, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PintorFirma oldDelegate) => true;
 }
 
 /// Botón para firmar. Solo llama la atención cuando el bloque ya está completo;

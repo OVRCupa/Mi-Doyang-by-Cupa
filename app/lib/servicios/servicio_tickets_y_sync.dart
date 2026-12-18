@@ -8,7 +8,7 @@ import 'servicio_tickets_y_sync_web.dart'
 class ConfigBackendDoyang {
   /// Dirección fija por defecto del servidor central de la academia en la nube.
   static const String servidorFijoPorDefecto =
-      'https://mi-doyang-api.onrender.com';
+      'https://mi-doyang-api.administracion-f67.workers.dev';
 
   final String apiUrl;
   final String correo;
@@ -44,8 +44,17 @@ class ExportadorComprobantesLocal {
   static Future<String> guardarComprobanteHtml({
     required TicketPago ticket,
     required AcademiaConfig academia,
+    String? nombreTutor,
+    String? nombreAlumno,
+    String? nombreCajero,
   }) =>
-      impl.guardarComprobanteHtmlImpl(ticket: ticket, academia: academia);
+      impl.guardarComprobanteHtmlImpl(
+        ticket: ticket,
+        academia: academia,
+        nombreTutor: nombreTutor,
+        nombreAlumno: nombreAlumno,
+        nombreCajero: nombreCajero,
+      );
 
   static Future<String> guardarComprobanteEscPos({
     required TicketPago ticket,
