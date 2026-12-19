@@ -1,5 +1,12 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.10.1] · Ajustes a la 1.10.0 (19 dic)
+- **QR "No autorizado":** la sesión de correo y contraseña duraba 12 horas y la app la seguía usando vencida. Ahora dura 30 días y, si vence, la app lo dice y pide entrar otra vez.
+- **Menú interno igual al de Tatami:** Recepción e Integrantes usan los mismos botones claros con palomita, en una sola fila (Caja, Equipo y Tienda, Nómina, Exámenes, Precios).
+- **Sin rol en el encabezado:** debajo del nombre de la academia va si está sincronizado.
+- **Sinodal con el encabezado de la app:** sin flecha ni encabezado propio; en el examen solo queda una barra delgada con enviar y terminar.
+- Pruebas: app 173, backend 54.
+
 ## [1.10.0] · Menús por área, Sinodal y QR (19 dic)
 - **Recepción solo con Caja, Nómina y Exámenes:** Equipo y Tienda es una pestaña dentro de Caja y Precios una pestaña dentro de Exámenes. Igual en celular, tablet y PC.
 - **Integrantes:** reemplaza a "General" y junta Integrantes y Familias con Grupos y Horarios. Ajustes queda en el engrane.

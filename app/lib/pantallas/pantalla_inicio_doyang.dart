@@ -216,11 +216,6 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
               colorPrimarioHex: academia.colorPrimarioHex,
               nombreAcademia: academia.nombre,
               logoBase64Opcional: academia.logoBase64Opcional,
-              etiquetaSesion: estado.rolActivo == RolUsuario.dueno
-                  ? 'Sesión de Dueño'
-                  : estado.rolActivo == RolUsuario.instructor
-                      ? 'Sesión de Instructor'
-                      : 'Sesión de Recepción',
               pendientesOutbox: pendientesOutbox,
               sincronizando: estado.sincronizando,
               alIrACaja: () => ctrl.abrirRecepcionSeccion(0),
@@ -1194,7 +1189,6 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
   final String colorPrimarioHex;
   final String nombreAcademia;
   final String? logoBase64Opcional;
-  final String etiquetaSesion;
   final int pendientesOutbox;
   final bool sincronizando;
   final VoidCallback alIrACaja;
@@ -1207,7 +1201,6 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
     required this.colorPrimarioHex,
     required this.nombreAcademia,
     this.logoBase64Opcional,
-    required this.etiquetaSesion,
     required this.pendientesOutbox,
     required this.sincronizando,
     required this.alIrACaja,
@@ -1412,7 +1405,6 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
             return EncabezadoComunMovilDoyang(
               nombreAcademia: nombreAcademia,
               logoBase64Opcional: logoBase64Opcional,
-              etiquetaSesion: etiquetaSesion,
               sincronizadoOk: conectada && pendientesOutbox == 0,
               qrButtonKey: const Key('inicio-sesion-o-qr'),
               qrTooltip: conectada ? 'Enlazar QR' : 'Iniciar sesión',

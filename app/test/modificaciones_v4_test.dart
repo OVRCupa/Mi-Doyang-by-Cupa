@@ -289,7 +289,6 @@ void main() {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: EncabezadoComunMovilDoyang(
                 nombreAcademia: 'Leones Woo Taekwondo',
-                etiquetaSesion: 'Sesión de Dueño',
                 alTocarQr: () {},
                 alTocarAjustes: () {},
               ),
@@ -300,8 +299,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Leones Woo Taekwondo'), findsOneWidget);
-      // Punto 14: solo el rol y el logo de Mi Doyang en imagen.
-      expect(find.text('Dueño'), findsOneWidget);
+      // Sin rol (19 dic): debajo del nombre solo va si está sincronizado.
+      expect(find.text('Dueño'), findsNothing);
+      expect(find.text('Sincronizado'), findsOneWidget);
       expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsOneWidget);
       expect(find.byIcon(Icons.qr_code_2_rounded), findsOneWidget);
       expect(find.byIcon(Icons.settings_outlined), findsOneWidget);

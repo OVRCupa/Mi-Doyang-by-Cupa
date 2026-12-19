@@ -13,11 +13,12 @@ import '../theme/tema_doyang.dart';
 /// - Centro: nombre completo en Oswald 18 px (baja a 16 px en hasta 2 líneas)
 ///   y debajo "Sesión de ..." en 12 px `#B8C4DA` con punto de sincronización
 /// - Derecha: logo de Mi Doyang by Cupa como imagen (26 px de alto) e iconos
-///   de QR y Ajustes (40 px cada uno). Debajo del nombre va solo el rol.
+///   de QR y Ajustes (40 px cada uno). Debajo del nombre va si está
+///   sincronizado; el rol no se muestra porque es la misma cuenta en todas las
+///   pestañas (decisión del 19 dic).
 class EncabezadoComunMovilDoyang extends StatelessWidget {
   final String nombreAcademia;
   final String? logoBase64Opcional;
-  final String etiquetaSesion;
   final bool sincronizadoOk;
   final bool mostrarQr;
   final Key? qrButtonKey;
@@ -34,7 +35,6 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
     super.key,
     required this.nombreAcademia,
     this.logoBase64Opcional,
-    required this.etiquetaSesion,
     this.sincronizadoOk = true,
     this.mostrarQr = true,
     this.qrButtonKey,
@@ -164,8 +164,7 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        // 14 · Solo el rol: "Dueño", "Recepción"…
-                        etiquetaSesion.replaceFirst('Sesión de ', ''),
+                        sincronizadoOk ? 'Sincronizado' : 'Sin sincronizar',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

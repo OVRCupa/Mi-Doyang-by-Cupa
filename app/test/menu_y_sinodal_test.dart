@@ -58,18 +58,22 @@ void main() {
     testWidgets('Recepción solo trae Caja, Nómina y Exámenes en $nombre', (tester) async {
       await montar(tester, tamano);
       await tocar(tester, k('selector-vista-recepcion'));
-      for (final i in <int>[0, 7, 2]) {
+      // Una sola fila: Caja, Equipo y Tienda, Nómina, Exámenes y Precios.
+      for (final i in <int>[0, 3, 7, 2, 8]) {
         expect(k('nav-recepcion-$i'), findsOneWidget, reason: 'falta $i');
       }
-      for (final i in <int>[1, 3, 4, 5, 6, 8]) {
+      for (final i in <int>[1, 4, 5, 6]) {
         expect(k('nav-recepcion-$i'), findsNothing, reason: 'sobra $i');
       }
-      // Equipo y Tienda va dentro de Caja; los precios dentro de Exámenes.
-      await tocar(tester, k('nav-recepcion-0'));
-      await tocar(tester, k('subpestana-3'));
+      if (tamano.width < 720) {
+        // Mismo estilo que Tatami.
+        expect(find.descendant(of: k('nav-recepcion-0'), matching: find.byType(ChoiceChip)),
+            findsNothing);
+        expect(tester.widget(k('nav-recepcion-0')), isA<ChoiceChip>());
+      }
+      await tocar(tester, k('nav-recepcion-3'));
       expect(c.read(controladorDoyangProvider).seccionRecepcionIndex, 3);
-      await tocar(tester, k('nav-recepcion-2'));
-      await tocar(tester, k('subpestana-8'));
+      await tocar(tester, k('nav-recepcion-8'));
       expect(c.read(controladorDoyangProvider).seccionRecepcionIndex, 8);
       expect(tester.takeException(), isNull);
 
@@ -88,12 +92,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(k('sinodal-camara'), findsNothing);
       expect(k('sinodal-evaluar-aqui'), findsOneWidget);
-      // Un solo encabezado.
+      // Un solo encabezado, el de la app, sin rol.
       expect(find.byType(EncabezadoComunMovilDoyang), tamano.width < 600 ? findsOneWidget : findsNothing);
-      if (tamano.width < 600) {
-        expect(find.text('Sinodal'), findsWidgets);
-        expect(find.textContaining('Instructor'), findsNothing);
-      }
+      expect(k('sinodal-regresar'), findsNothing);
+      expect(find.text('Dueño'), findsNothing);
+      expect(find.textContaining('Instructor'), findsNothing);
       await tocar(tester, k('sinodal-evaluar-aqui'));
       expect(find.text('Evaluar en este aparato'), findsOneWidget);
       expect(tester.takeException(), isNull);

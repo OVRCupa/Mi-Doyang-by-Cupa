@@ -5,8 +5,8 @@
 /// 4 Torneos CUPA · 5 Ajustes · 6 Grupos y Horarios · 7 Nómina y Puestos
 /// 8 Precio de exámenes.
 ///
-/// - **Recepción**: Caja, Nómina (solo dueño) y Exámenes. Equipo y Tienda va
-///   como pestaña dentro de Caja, y los precios como pestaña dentro de Exámenes.
+/// - **Recepción**: Caja, Equipo y Tienda, Nómina (solo dueño), Exámenes y
+///   Precios, en una sola fila con el mismo estilo que Tatami.
 /// - **Integrantes**: Integrantes y Familias, y Grupos y Horarios.
 /// - **Tatami**: pase de lista, evaluar examen y Torneos CUPA.
 /// - **Ajustes**: el engrane de arriba.
@@ -36,31 +36,12 @@ List<int> seccionesDelGrupo(GrupoSecciones grupo, {required bool esDueno}) =>
     switch (grupo) {
       GrupoSecciones.recepcion => <int>[
           seccionCaja,
+          seccionEquipo,
           if (esDueno) seccionNomina,
           seccionExamenes,
+          seccionPrecios,
         ],
       GrupoSecciones.integrantes => const <int>[seccionIntegrantes, seccionGrupos],
       GrupoSecciones.ajustes => const <int>[seccionAjustes],
       GrupoSecciones.torneos => const <int>[seccionTorneos],
-    };
-
-/// Equipo vive dentro de Caja y los precios dentro de Exámenes: en el menú se
-/// marca la pestaña que los contiene.
-int pestanaPrincipalDe(int seccion) => switch (seccion) {
-      seccionEquipo => seccionCaja,
-      seccionPrecios => seccionExamenes,
-      _ => seccion,
-    };
-
-/// Pestañas internas de una sección: (número de sección, nombre).
-List<(int, String)> subpestanasDe(int seccion) => switch (pestanaPrincipalDe(seccion)) {
-      seccionCaja => const <(int, String)>[
-          (seccionCaja, 'Cobrar'),
-          (seccionEquipo, 'Equipo y Tienda'),
-        ],
-      seccionExamenes => const <(int, String)>[
-          (seccionExamenes, 'Exámenes y Cintas'),
-          (seccionPrecios, 'Precios'),
-        ],
-      _ => const <(int, String)>[],
     };

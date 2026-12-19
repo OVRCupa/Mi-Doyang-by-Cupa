@@ -12,7 +12,6 @@ import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
-import '../widgets/encabezado_movil_doyang.dart';
 import 'vista_instructor_android.dart';
 
 /// Lo que ve la tablet del sinodal: escanear su QR o, ya dentro, su examen.
@@ -98,7 +97,6 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
   @override
   Widget build(BuildContext context) {
     final estado = ref.watch(controladorSinodalProvider);
-    final ctrl = ref.read(controladorSinodalProvider.notifier);
     final doyang = ref.watch(controladorDoyangProvider);
     final camara = _camara;
     // Evaluar sin QR es solo para el dueño (o el aparato sin sesión de otro rol).
@@ -106,33 +104,9 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
         doyang.rolDeSesion == null || doyang.rolDeSesion == RolUsuario.dueno;
     final hayExamenes = doyang.motor.convocatoriasExamen.isNotEmpty;
 
-    final esMovilSinodal = MediaQuery.sizeOf(context).width < 600;
-    final acad = doyang.motor.academia;
-
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
-      // En tablet y PC ya está la barra de la app arriba: no se pone otra.
-      appBar: esMovilSinodal
-          ? AppBar(
-              toolbarHeight: 72,
-              backgroundColor: ColoresDoyang.tintaCinturonNegro,
-              foregroundColor: Colors.white,
-              automaticallyImplyLeading: false,
-              titleSpacing: 12,
-              title: EncabezadoComunMovilDoyang(
-                nombreAcademia: acad.nombre,
-                logoBase64Opcional: acad.logoBase64Opcional,
-                etiquetaSesion: 'Sinodal',
-                sincronizadoOk: true,
-                mostrarQr: false,
-                mostrarAjustes: false,
-                regresarKey: const Key('sinodal-regresar'),
-                alRegresar: _evaluarAqui
-                    ? () => setState(() => _evaluarAqui = false)
-                    : ctrl.cerrar,
-              ),
-            )
-          : null,
+      // Sinodal usa el encabezado de la app, como las demás pestañas.
       body: SafeArea(
         child: _evaluarAqui
             ? Column(
@@ -488,12 +462,13 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
       backgroundColor: ColoresDoyang.papelDobok,
       // Solo se escribe dentro de diálogos: el teclado no debe aplastar la hoja.
       resizeToAvoidBottomInset: false,
+      // En el celular arriba va el encabezado de la app; aquí solo queda una
+      // barra delgada con el examen y los botones de enviar y terminar.
       appBar: AppBar(
-        toolbarHeight: esTabletHorizontal ? 64 : (esMovilSinodal ? 72 : kToolbarHeight),
+        toolbarHeight: esTabletHorizontal ? 64 : kToolbarHeight,
         backgroundColor: ColoresDoyang.tintaCinturonNegro,
         foregroundColor: Colors.white,
         automaticallyImplyLeading: false,
-        titleSpacing: esMovilSinodal ? 12 : null,
         leading: esMovilSinodal
             ? null
             : IconButton(
@@ -501,19 +476,7 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                 icon: const Icon(Icons.arrow_back_rounded),
                 onPressed: ctrl.cerrar,
               ),
-        title: esMovilSinodal
-            ? EncabezadoComunMovilDoyang(
-                nombreAcademia: examen.academiaNombre.isNotEmpty
-                    ? examen.academiaNombre
-                    : 'Mi Doyang',
-                logoBase64Opcional: logoB64,
-                etiquetaSesion: 'Sesión de Sinodal',
-                sincronizadoOk: true,
-                mostrarQr: false,
-                mostrarAjustes: false,
-                alRegresar: ctrl.cerrar,
-              )
-            : esTabletHorizontal
+        title: esTabletHorizontal
             ? Row(
                 children: <Widget>[
                   if (logoB64 != null && logoB64.isNotEmpty)

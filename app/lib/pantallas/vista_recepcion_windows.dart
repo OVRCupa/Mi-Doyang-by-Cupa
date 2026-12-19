@@ -215,7 +215,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final esMovilEstrecho = constraints.maxWidth < 600;
+        final esMovilEstrecho = constraints.maxWidth < 720;
         final usarRailCompacto = constraints.maxWidth <
             DimensionesDoyang.puntoQuiebreEscritorioCompacto;
 
@@ -242,15 +242,11 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(10),
-                  child: _conSubpestanas(
+                  child: _construirSeccionActiva(
+                    context,
                     estado,
                     ctrl,
-                    _construirSeccionActiva(
-                      context,
-                      estado,
-                      ctrl,
-                      constraints.maxWidth,
-                    ),
+                    constraints.maxWidth,
                   ),
                 ),
               ),
@@ -279,58 +275,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: _conSubpestanas(
+                child: _construirSeccionActiva(
+                  context,
                   estado,
                   ctrl,
-                  _construirSeccionActiva(
-                    context,
-                    estado,
-                    ctrl,
-                    constraints.maxWidth,
-                  ),
+                  constraints.maxWidth,
                 ),
               ),
             ),
           ],
         );
       },
-    );
-  }
-
-  /// Equipo y Tienda va dentro de Caja, y los precios dentro de Exámenes.
-  Widget _conSubpestanas(
-    EstadoAppDoyang estado,
-    ControladorDoyang ctrl,
-    Widget contenido,
-  ) {
-    final activa = estado.seccionRecepcionIndex;
-    final pestanas = subpestanasDe(activa);
-    if (pestanas.isEmpty) return contenido;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                for (final (numero, nombre) in pestanas)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      key: Key('subpestana-$numero'),
-                      label: Text(nombre),
-                      selected: activa == numero,
-                      onSelected: (_) => ctrl.cambiarSeccionRecepcion(numero),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(child: contenido),
-      ],
     );
   }
 
@@ -2353,177 +2308,26 @@ class _BarraNavegacionHorizontalMovil extends StatefulWidget {
 
 class _BarraNavegacionHorizontalMovilState
     extends State<_BarraNavegacionHorizontalMovil> {
-  final ScrollController _scroll = ScrollController();
-  final Map<int, GlobalKey> _llavesPildoras = <int, GlobalKey>{};
-  bool _hayIzq = false;
-  bool _hayDer = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_actualizarBordes);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _actualizarBordes();
-      _centrarActiva();
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _BarraNavegacionHorizontalMovil oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.indiceActivo != widget.indiceActivo) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _centrarActiva();
-        _actualizarBordes();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _scroll.removeListener(_actualizarBordes);
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _actualizarBordes() {
-    if (!mounted || !_scroll.hasClients) return;
-    final pos = _scroll.position;
-    final izq = pos.pixels > 4;
-    final der = pos.pixels < (pos.maxScrollExtent - 4);
-    if (izq != _hayIzq || der != _hayDer) {
-      setState(() {
-        _hayIzq = izq;
-        _hayDer = der;
-      });
-    }
-  }
-
-  void _centrarActiva() {
-    final ctx = _llavesPildoras[pestanaPrincipalDe(widget.indiceActivo)]?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: 0.5,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final activa = pestanaPrincipalDe(widget.indiceActivo);
     final indicesVisibles = seccionesDelGrupo(
       grupoDeSeccion(widget.indiceActivo),
       esDueno: widget.esDueno,
     );
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: ColoresDoyang.bordePiedra),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Stack(
+    // Mismo menú que Tatami: botones claros con palomita en una sola fila.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Row(
         children: <Widget>[
-          SingleChildScrollView(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: <Widget>[
-                for (final i in indicesVisibles)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Semantics(
-                      button: true,
-                      selected: i == activa,
-                      child: InkWell(
-                        key: Key('nav-recepcion-$i'),
-                        onTap: () => widget.alSeleccionar(i),
-                        borderRadius:
-                            const BorderRadius.all(Radius.circular(24)),
-                        child: Container(
-                          key: _llavesPildoras.putIfAbsent(i, GlobalKey.new),
-                          constraints: const BoxConstraints(
-                            minHeight: DimensionesDoyang.objetivoTactilMinimo,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: i == activa
-                                ? ColoresDoyang.tintaCinturonNegro
-                                : Colors.white,
-                            borderRadius:
-                                const BorderRadius.all(Radius.circular(24)),
-                            border: Border.all(
-                              color: i == activa
-                                  ? ColoresDoyang.tintaCinturonNegro
-                                  : ColoresDoyang.bordePiedra,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              _BarraNavegacionLateral._destinos[i].$2,
-                              style: TipografiaDoyang.metadato(
-                                color: i == activa
-                                    ? Colors.white
-                                    : ColoresDoyang.tintaCinturonNegro,
-                                peso: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (_hayIzq)
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: 24,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: <Color>[
-                        Colors.white,
-                        Colors.white.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          if (_hayDer)
-            Positioned(
-              right: 0,
-              top: 0,
-              bottom: 0,
-              width: 24,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerRight,
-                      end: Alignment.centerLeft,
-                      colors: <Color>[
-                        Colors.white,
-                        Colors.white.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                ),
+          for (final i in indicesVisibles)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                key: Key('nav-recepcion-$i'),
+                label: Text(_BarraNavegacionLateral._destinos[i].$2),
+                selected: i == widget.indiceActivo,
+                onSelected: (_) => widget.alSeleccionar(i),
               ),
             ),
         ],
@@ -2613,7 +2417,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
   ];
 
   Widget _construirItem(BuildContext context, int i) {
-    final activo = i == pestanaPrincipalDe(indiceActivo);
+    final activo = i == indiceActivo;
     final destino = _destinos[i];
     final primario = Theme.of(context).colorScheme.primary;
 

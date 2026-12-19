@@ -149,9 +149,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Navbar superior ampliada homogénea con Boceto A. En el celular,
-                // Sinodal trae su propio encabezado: no se ponen dos.
-                if (!(sinodalAbierto && MediaQuery.sizeOf(context).width < 600))
+                // Navbar superior ampliada homogénea con Boceto A (también en Sinodal).
                 Container(
                   decoration: BoxDecoration(
                     gradient: ColoresDoyang.gradienteEncabezado(
@@ -501,18 +499,10 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
 
                       final esMovil = constraints.maxWidth < 600;
                       if (esMovil) {
-                        final sesionLabel = estado.rolActivo == RolUsuario.dueno
-                            ? 'Sesión de Dueño'
-                            : estado.rolActivo == RolUsuario.instructor
-                                ? 'Sesión de Instructor'
-                                : estado.rolActivo == RolUsuario.tutor
-                                    ? 'Sesión de Familia'
-                                    : 'Sesión de Recepción';
                         return EncabezadoComunMovilDoyang(
                           nombreAcademia: estado.motor.academia.nombre,
                           logoBase64Opcional:
                               estado.motor.academia.logoBase64Opcional,
-                          etiquetaSesion: sesionLabel,
                           sincronizadoOk: conectada && pendientesOutbox == 0,
                           mostrarQr: mostrarChipsAdministrativos,
                           qrButtonKey: Key(

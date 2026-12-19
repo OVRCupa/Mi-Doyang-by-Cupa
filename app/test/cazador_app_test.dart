@@ -594,7 +594,7 @@ void main() {
         // BUG-013: En Equipo (sección 3) seleccionar a la 2.ª hermana Sofía y apartar equipo para ella
         await tester.tap(find.byKey(const Key('selector-vista-recepcion')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('subpestana-3')));
+        await tester.tap(find.byKey(const Key('nav-recepcion-3')));
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const Key('chip-comprador-equipo-alumno-sofia')),
