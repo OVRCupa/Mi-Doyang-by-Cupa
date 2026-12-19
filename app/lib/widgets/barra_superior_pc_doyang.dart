@@ -7,7 +7,7 @@ import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 
 /// Punto 5 · Barra superior única de 72 px para PC en todas las secciones:
-/// Inicio, Recepción, Tatami, Sinodal y General.
+/// Inicio, Recepción, Integrantes, Tatami y Sinodal.
 class BarraSuperiorPcDoyang extends StatelessWidget {
   final String colorPrimarioHex;
   final String nombreAcademia;
@@ -15,7 +15,7 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
   final bool sincronizando;
   final bool conectada;
   final int pendientesOutbox;
-  final String seccionActiva; // 'inicio' | 'recepcion' | 'tatami' | 'sinodal' | 'general'
+  final String seccionActiva; // 'inicio' | 'recepcion' | 'tatami' | 'sinodal' | 'integrantes' | 'ajustes'
   final bool mostrarTatami;
   final bool mostrarSinodal;
   final bool mostrarAdmin;
@@ -23,7 +23,7 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
   final VoidCallback alIrARecepcion;
   final VoidCallback alIrATatami;
   final VoidCallback alIrASinodal;
-  final VoidCallback alIrAGeneral;
+  final VoidCallback alIrAIntegrantes;
   final VoidCallback alIrAAjustes;
   final VoidCallback alEnlazarOConectar;
   final VoidCallback? alCerrarSesion;
@@ -44,7 +44,7 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
     required this.alIrARecepcion,
     required this.alIrATatami,
     required this.alIrASinodal,
-    required this.alIrAGeneral,
+    required this.alIrAIntegrantes,
     required this.alIrAAjustes,
     required this.alEnlazarOConectar,
     this.alCerrarSesion,
@@ -202,6 +202,15 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
                         activo: seccionActiva == 'recepcion',
                         alTocar: alIrARecepcion,
                       ),
+                    if (mostrarAdmin)
+                      _PestanaBarraPc(
+                        llave: seccionActiva == 'inicio'
+                            ? const Key('nav-inicio-integrantes')
+                            : const Key('selector-vista-integrantes'),
+                        etiqueta: 'Integrantes',
+                        activo: seccionActiva == 'integrantes',
+                        alTocar: alIrAIntegrantes,
+                      ),
                     if (mostrarTatami)
                       _PestanaBarraPc(
                         llave: seccionActiva == 'inicio'
@@ -219,15 +228,6 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
                         etiqueta: 'Sinodal',
                         activo: seccionActiva == 'sinodal',
                         alTocar: alIrASinodal,
-                      ),
-                    if (mostrarAdmin)
-                      _PestanaBarraPc(
-                        llave: seccionActiva == 'inicio'
-                            ? const Key('nav-inicio-general')
-                            : const Key('selector-vista-general'),
-                        etiqueta: 'General',
-                        activo: seccionActiva == 'general',
-                        alTocar: alIrAGeneral,
                       ),
                   ],
                 ),

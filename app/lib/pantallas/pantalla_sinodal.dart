@@ -13,6 +13,7 @@ import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
 import '../widgets/encabezado_movil_doyang.dart';
+import 'vista_instructor_android.dart';
 
 /// Lo que ve la tablet del sinodal: escanear su QR o, ya dentro, su examen.
 class PantallaSinodal extends ConsumerWidget {
@@ -51,28 +52,37 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
   MobileScannerController? _camara;
   final _enlace = TextEditingController();
   bool _leyendo = false;
+  bool _evaluarAqui = false;
 
-  static bool get _soportaCamara =>
+  bool get _soportaCamara =>
+      widget.usarCamara &&
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.usarCamara && _soportaCamara) {
-      _camara = MobileScannerController(
-        detectionSpeed: DetectionSpeed.noDuplicates,
-        formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
-      );
-    }
-  }
 
   @override
   void dispose() {
     _camara?.dispose();
     _enlace.dispose();
     super.dispose();
+  }
+
+  /// La cámara ya no se abre sola: se prende hasta tocar "Escanear QR".
+  void _abrirCamara() {
+    if (_camara != null) return;
+    setState(() {
+      _camara = MobileScannerController(
+        detectionSpeed: DetectionSpeed.noDuplicates,
+        formats: const <BarcodeFormat>[BarcodeFormat.qrCode],
+      );
+    });
+  }
+
+  void _cerrarCamara() {
+    final camara = _camara;
+    if (camara == null) return;
+    setState(() => _camara = null);
+    camara.dispose();
   }
 
   Future<void> _probar(String texto) async {
@@ -82,25 +92,26 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
         await ref.read(controladorSinodalProvider.notifier).entrarCon(texto.trim());
     if (!mounted) return;
     setState(() => _leyendo = false);
-    if (ok && _camara != null) await _camara!.stop();
+    if (ok) _cerrarCamara();
   }
 
   @override
   Widget build(BuildContext context) {
     final estado = ref.watch(controladorSinodalProvider);
     final ctrl = ref.read(controladorSinodalProvider.notifier);
+    final doyang = ref.watch(controladorDoyangProvider);
     final camara = _camara;
+    // Evaluar sin QR es solo para el dueño (o el aparato sin sesión de otro rol).
+    final puedeEvaluarAqui =
+        doyang.rolDeSesion == null || doyang.rolDeSesion == RolUsuario.dueno;
+    final hayExamenes = doyang.motor.convocatoriasExamen.isNotEmpty;
 
     final esMovilSinodal = MediaQuery.sizeOf(context).width < 600;
-    final acadMovil = esMovilSinodal
-        ? ProviderScope.containerOf(context)
-            .read(controladorDoyangProvider)
-            .motor
-            .academia
-        : null;
+    final acad = doyang.motor.academia;
 
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
+      // En tablet y PC ya está la barra de la app arriba: no se pone otra.
       appBar: esMovilSinodal
           ? AppBar(
               toolbarHeight: 72,
@@ -109,134 +120,237 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
               automaticallyImplyLeading: false,
               titleSpacing: 12,
               title: EncabezadoComunMovilDoyang(
-                nombreAcademia: acadMovil!.nombre,
-                logoBase64Opcional: acadMovil.logoBase64Opcional,
-                etiquetaSesion: 'Sesión de Sinodal',
+                nombreAcademia: acad.nombre,
+                logoBase64Opcional: acad.logoBase64Opcional,
+                etiquetaSesion: 'Sinodal',
                 sincronizadoOk: true,
                 mostrarQr: false,
                 mostrarAjustes: false,
                 regresarKey: const Key('sinodal-regresar'),
-                alRegresar: ctrl.cerrar,
+                alRegresar: _evaluarAqui
+                    ? () => setState(() => _evaluarAqui = false)
+                    : ctrl.cerrar,
               ),
             )
-          : AppBar(
-              title: const Text('Entrar como sinodal'),
-              leading: IconButton(
-                key: const Key('sinodal-regresar'),
-                tooltip: 'Regresar al inicio',
-                icon: const Icon(Icons.arrow_back_rounded),
-                onPressed: ctrl.cerrar,
-              ),
-            ),
+          : null,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(DimensionesDoyang.espacioXl),
-          children: <Widget>[
-            Text(
-              'Escanea el QR del sinodal',
-              style: TipografiaDoyang.tituloSeccion(),
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioSm),
-            Text(
-              'En la computadora de recepción: Exámenes y Cintas, '
-              'y toca "QR del sinodal". La tablet tiene que estar en el mismo Wi-Fi. '
-              'El QR solo sirve el día del examen.',
-              style: TipografiaDoyang.cuerpo(color: ColoresDoyang.tintaGrafito),
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioLg),
-            if (camara != null)
-              ClipRRect(
-                borderRadius: const BorderRadius.all(
-                  Radius.circular(DimensionesDoyang.radioContenedor),
-                ),
-                child: SizedBox(
-                  height: 320,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      MobileScanner(
-                        key: const Key('sinodal-camara'),
-                        controller: camara,
-                        onDetect: (captura) {
-                          for (final codigo in captura.barcodes) {
-                            final texto = codigo.rawValue;
-                            if (texto != null && texto.isNotEmpty) {
-                              _probar(texto);
-                              return;
-                            }
-                          }
-                        },
-                        errorBuilder: (context, error) => _AvisoCamara(
-                          texto: error.errorCode ==
-                                  MobileScannerErrorCode.permissionDenied
-                              ? 'Mi Doyang no tiene permiso de usar la cámara. '
-                                  'Actívalo en Ajustes de la tablet, o pega el enlace abajo.'
-                              : 'No se pudo abrir la cámara. Pega el enlace abajo.',
+        child: _evaluarAqui
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 12, 0),
+                    child: Row(
+                      children: <Widget>[
+                        TextButton.icon(
+                          key: const Key('sinodal-volver-opciones'),
+                          onPressed: () => setState(() => _evaluarAqui = false),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                          label: const Text('Sinodal'),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Evaluar en este aparato',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TipografiaDoyang.subtituloSeccion(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Expanded(
+                    child: VistaInstructorAndroid(soloEvaluacion: true),
+                  ),
+                ],
+              )
+            : ListView(
+                padding: const EdgeInsets.all(DimensionesDoyang.espacioXl),
+                children: <Widget>[
+                  Text('Sinodal', style: TipografiaDoyang.tituloSeccion()),
+                  const SizedBox(height: DimensionesDoyang.espacioSm),
+                  Text(
+                    'Califica el examen en este aparato o entra con el QR que da recepción.',
+                    style: TipografiaDoyang.cuerpo(color: ColoresDoyang.tintaGrafito),
+                  ),
+                  const SizedBox(height: DimensionesDoyang.espacioLg),
+                  if (puedeEvaluarAqui) ...<Widget>[
+                    _TarjetaOpcionSinodal(
+                      icono: Icons.fact_check_outlined,
+                      titulo: 'Evaluar en este aparato',
+                      texto: hayExamenes
+                          ? 'Elige el examen de hoy y el bloque, y califica con el Tablero '
+                              'o Por fila. Lo calificado se guarda en esta academia.'
+                          : 'Todavía no hay exámenes. Créalo en Recepción › Exámenes.',
+                      boton: FilledButton.icon(
+                        key: const Key('sinodal-evaluar-aqui'),
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          backgroundColor: ColoresDoyang.tintaCinturonNegro,
+                        ),
+                        onPressed: hayExamenes
+                            ? () {
+                                _cerrarCamara();
+                                setState(() => _evaluarAqui = true);
+                              }
+                            : null,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Iniciar evaluación'),
+                      ),
+                    ),
+                    const SizedBox(height: DimensionesDoyang.espacioMd),
+                  ],
+                  _TarjetaOpcionSinodal(
+                    icono: Icons.qr_code_scanner_rounded,
+                    titulo: 'Entrar con el QR del sinodal',
+                    texto: 'En recepción: Exámenes, y toca "QR del sinodal". '
+                        'El QR solo sirve el día del examen y para un solo aparato.',
+                    boton: _soportaCamara
+                        ? (camara == null
+                            ? OutlinedButton.icon(
+                                key: const Key('sinodal-escanear'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                ),
+                                onPressed: _abrirCamara,
+                                icon: const Icon(Icons.qr_code_scanner_rounded),
+                                label: const Text('Escanear QR'),
+                              )
+                            : OutlinedButton.icon(
+                                key: const Key('sinodal-cerrar-camara'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 48),
+                                ),
+                                onPressed: _cerrarCamara,
+                                icon: const Icon(Icons.close_rounded),
+                                label: const Text('Cerrar cámara'),
+                              ))
+                        : null,
+                  ),
+                  if (camara != null) ...<Widget>[
+                    const SizedBox(height: DimensionesDoyang.espacioMd),
+                    ClipRRect(
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(DimensionesDoyang.radioContenedor),
+                      ),
+                      child: SizedBox(
+                        height: 320,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[
+                            MobileScanner(
+                              key: const Key('sinodal-camara'),
+                              controller: camara,
+                              onDetect: (captura) {
+                                for (final codigo in captura.barcodes) {
+                                  final texto = codigo.rawValue;
+                                  if (texto != null && texto.isNotEmpty) {
+                                    _probar(texto);
+                                    return;
+                                  }
+                                }
+                              },
+                              errorBuilder: (context, error) => _AvisoCamara(
+                                texto: error.errorCode ==
+                                        MobileScannerErrorCode.permissionDenied
+                                    ? 'Mi Doyang no tiene permiso de usar la cámara. '
+                                        'Actívalo en Ajustes del aparato, o pega el enlace abajo.'
+                                    : 'No se pudo abrir la cámara. Pega el enlace abajo.',
+                              ),
+                            ),
+                            if (estado.cargando || _leyendo)
+                              const ColoredBox(
+                                color: ColoresDoyang.sombraElevada,
+                                child: Center(child: CircularProgressIndicator()),
+                              ),
+                          ],
                         ),
                       ),
-                      if (estado.cargando || _leyendo)
-                        const ColoredBox(
-                          color: ColoresDoyang.sombraElevada,
-                          child: Center(child: CircularProgressIndicator()),
-                        ),
-                    ],
+                    ),
+                  ],
+                  if (estado.error != null) ...<Widget>[
+                    const SizedBox(height: DimensionesDoyang.espacioMd),
+                    _Mensaje(texto: estado.error!, esError: true),
+                  ] else if (estado.aviso != null) ...<Widget>[
+                    const SizedBox(height: DimensionesDoyang.espacioMd),
+                    _Mensaje(texto: estado.aviso!),
+                  ],
+                  const SizedBox(height: DimensionesDoyang.espacioXl),
+                  Text(
+                    '¿No abre la cámara? Pega el enlace del QR',
+                    style: TipografiaDoyang.subtituloSeccion(),
                   ),
-                ),
+                  const SizedBox(height: DimensionesDoyang.espacioSm),
+                  TextField(
+                    key: const Key('sinodal-enlace'),
+                    controller: _enlace,
+                    // El autocorrector cambia letras del enlace y deja de servir.
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      hintText: 'midoyang://entrar?servidor=...',
+                    ),
+                    onSubmitted: _probar,
+                  ),
+                  const SizedBox(height: DimensionesDoyang.espacioSm),
+                  FilledButton(
+                    key: const Key('sinodal-entrar'),
+                    onPressed: estado.cargando ? null : () => _probar(_enlace.text),
+                    child: const Text('Entrar al examen'),
+                  ),
+                ],
               ),
-            if (estado.error != null) ...<Widget>[
-              const SizedBox(height: DimensionesDoyang.espacioMd),
-              _Mensaje(texto: estado.error!, esError: true),
-            ] else if (estado.aviso != null) ...<Widget>[
-              const SizedBox(height: DimensionesDoyang.espacioMd),
-              _Mensaje(texto: estado.aviso!),
-            ],
-            const SizedBox(height: DimensionesDoyang.espacioXl),
-            Text(
-              '¿No abre la cámara? Pega el enlace del QR',
-              style: TipografiaDoyang.subtituloSeccion(),
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioSm),
-            TextField(
-              key: const Key('sinodal-enlace'),
-              controller: _enlace,
-              // El autocorrector cambia letras del enlace y deja de servir.
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                hintText: 'midoyang://entrar?servidor=...',
-              ),
-              onSubmitted: _probar,
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioSm),
-            FilledButton(
-              key: const Key('sinodal-entrar'),
-              onPressed: estado.cargando ? null : () => _probar(_enlace.text),
-              child: const Text('Entrar al examen'),
-            ),
-            const SizedBox(height: DimensionesDoyang.espacioMd),
-            OutlinedButton.icon(
-              key: const Key('btn-sinodal-sin-qr'),
-              onPressed: () {
-                ref.read(controladorSinodalProvider.notifier).cerrar();
-                final ctrl = ref.read(controladorDoyangProvider.notifier);
-                final rolSesion =
-                    ref.read(controladorDoyangProvider).rolDeSesion;
-                if (rolSesion == RolUsuario.dueno ||
-                    rolSesion == RolUsuario.recepcion) {
-                  ctrl.abrirRecepcionSeccion(2);
-                } else {
-                  ctrl.cambiarRolActivo(RolUsuario.instructor);
-                }
-              },
-              icon: const Icon(Icons.fact_check_outlined, size: 18),
-              label: const Text('Iniciar examen sin QR (con esta cuenta)'),
-            ),
-          ],
-        ),
       ),
     );
   }
+}
+
+class _TarjetaOpcionSinodal extends StatelessWidget {
+  final IconData icono;
+  final String titulo;
+  final String texto;
+  final Widget? boton;
+
+  const _TarjetaOpcionSinodal({
+    required this.icono,
+    required this.titulo,
+    required this.texto,
+    this.boton,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(DimensionesDoyang.espacioLg),
+        decoration: BoxDecoration(
+          color: ColoresDoyang.superficieTatami,
+          borderRadius: const BorderRadius.all(
+            Radius.circular(DimensionesDoyang.radioContenedor),
+          ),
+          border: Border.all(color: ColoresDoyang.bordePiedra),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icono, color: ColoresDoyang.tintaCinturonNegro),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(titulo, style: TipografiaDoyang.subtituloSeccion()),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(texto, style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito)),
+            if (boton != null) ...<Widget>[
+              const SizedBox(height: DimensionesDoyang.espacioMd),
+              boton!,
+            ],
+          ],
+        ),
+      );
 }
 
 class _AvisoCamara extends StatelessWidget {

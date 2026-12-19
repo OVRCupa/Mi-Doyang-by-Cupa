@@ -24,7 +24,11 @@ import 'vista_recepcion_windows.dart';
 ///   de las 5 secciones de la hoja, deslizando con el dedo para cambiar de
 ///   fila, sin exponer información financiera de la academia (`D-10`).
 class VistaInstructorAndroid extends ConsumerStatefulWidget {
-  const VistaInstructorAndroid({super.key});
+  /// Solo la evaluación del examen, sin menú ni pase de lista: la usa Sinodal
+  /// para "Evaluar en este aparato".
+  final bool soloEvaluacion;
+
+  const VistaInstructorAndroid({super.key, this.soloEvaluacion = false});
 
   @override
   ConsumerState<VistaInstructorAndroid> createState() =>
@@ -34,15 +38,13 @@ class VistaInstructorAndroid extends ConsumerStatefulWidget {
 class _VistaInstructorAndroidState
     extends ConsumerState<VistaInstructorAndroid> {
   int _submodoIndex = 0; // 0 = Pase de lista, 1 = Evaluar examen
-  int _seccionTatami = 0; // 0=Tatami, 1=Integrantes, 2=Exámenes, 4=Torneos, 7=Grupos
+  int _seccionTatami = 0; // 0=Tatami, 4=Torneos, 7=Grupos (solo consulta del instructor)
   int _bloqueExamen = 1;
   String? _examenElegidoId;
 
   Widget _envolverConMenuTatami(Widget cuerpoTatami) {
     const destinos = <(int, String, IconData)>[
       (0, 'Tatami · Lista y Eval.', Icons.sports_martial_arts_outlined),
-      (1, 'Integrantes y Familias', Icons.groups_outlined),
-      (2, 'Exámenes y Cintas', Icons.workspace_premium_outlined),
       (4, 'Torneos CUPA', Icons.emoji_events_outlined),
       (7, 'Grupos y Horarios', Icons.schedule_outlined),
     ];
@@ -180,6 +182,13 @@ class _VistaInstructorAndroidState
     final progresoGrupo = todosActivos.isEmpty
         ? 0.0
         : (presentesHoyIds.length / todosActivos.length).clamp(0.0, 1.0);
+
+    if (widget.soloEvaluacion) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: _construirModoEvaluacionExamen(estado, ctrl),
+      );
+    }
 
     return _envolverConMenuTatami(
       SingleChildScrollView(

@@ -4,8 +4,16 @@
  */
 // @ts-ignore - dependencia instalada en backend
 import { neon } from '@neondatabase/serverless';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
+import {
+  buscarConvocatoria,
+  ponerCambiosRecientes,
+  sellarFirmasSinodal,
+  validarEventosSinodal,
+  ventanaDiaExamen,
+  vistaSinodal,
+} from './examen_sinodal.ts';
 import {
   firmarJwtDoyang,
   verificarJwtDoyang,
@@ -45,7 +53,131 @@ function otpStateless(secret: string, academiaId: string, tel: string, ventana: 
   return num.toString().padStart(6, '0');
 }
 
-export default {
+/** Consulta SQL con plantilla, como la de Neon: regresa las filas. */
+export type ConsultaSql = (
+  partes: TemplateStringsArray,
+  ...valores: unknown[]
+) => Promise<Record<string, unknown>[]>;
+
+/** Los QR viejos vencen solos; el día del examen se le dan 7 días más para subir. */
+const GRACIA_ENVIO_SINODAL_MS = 7 * 24 * 60 * 60 * 1000;
+const VIGENCIA_QR_DISPOSITIVO_MS = 15 * 60 * 1000;
+const VIGENCIA_QR_INSTRUCTOR_MS = 5 * 60 * 1000;
+const VIGENCIA_INVITACION_FAMILIA_MS = 72 * 60 * 60 * 1000;
+const DURACION_SESION_CELULAR_S = 60 * 60 * 24 * 180;
+
+/**
+ * Código de un solo uso para los QR. Antes salía `LINK-` + 10 letras (15 en
+ * total) y la app solo acepta de 16 a 200: ningún QR se podía leer.
+ */
+export function nuevoCodigoQr(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function hashCodigo(codigo: string): string {
+  return createHash('sha256').update(codigo).digest('hex');
+}
+
+/**
+ * La base de la nube no siempre corrió todas las migraciones: aquí se dejan
+ * listas las tablas y reglas que usan los QR. Todo es idempotente y corre una
+ * vez por instancia del Worker.
+ */
+let esquemaQrListo: Promise<void> | null = null;
+async function asegurarEsquemaQr(sql: ConsultaSql): Promise<void> {
+  esquemaQrListo ??= (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS accesos_sinodal (
+        hash_codigo TEXT PRIMARY KEY,
+        academia_id TEXT NOT NULL,
+        convocatoria_id TEXT NOT NULL,
+        nombre_sinodal TEXT NOT NULL,
+        creado_por TEXT NOT NULL,
+        creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        valido_desde TIMESTAMPTZ NOT NULL,
+        expira_en TIMESTAMPTZ NOT NULL,
+        dispositivo_id TEXT UNIQUE,
+        nombre_dispositivo TEXT,
+        usado_en TIMESTAMPTZ,
+        revocado_en TIMESTAMPTZ,
+        CHECK (expira_en > valido_desde)
+      )
+    `;
+    // La regla original solo dejaba códigos de instructor o de familia: los de
+    // dueño y recepción (Enlazar QR) fallaban al guardarse.
+    await sql`ALTER TABLE codigos_vinculacion DROP CONSTRAINT IF EXISTS codigos_vinculacion_check`;
+    const reglas = await sql`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conrelid = 'codigos_vinculacion'::regclass AND conname = 'codigos_vinculacion_rol_check'
+    `;
+    if (!String(reglas[0]?.def ?? '').includes('dueno')) {
+      await sql`ALTER TABLE codigos_vinculacion DROP CONSTRAINT IF EXISTS codigos_vinculacion_rol_check`;
+      try {
+        await sql`
+          ALTER TABLE codigos_vinculacion ADD CONSTRAINT codigos_vinculacion_rol_check
+          CHECK (rol IN ('dueno', 'recepcion', 'instructor', 'tutor'))
+        `;
+      } catch (err) {
+        // Otra instancia la acaba de crear al mismo tiempo: ya quedó.
+        if (!/already exists/i.test(String((err as Error)?.message))) throw err;
+      }
+    }
+  })().catch((err) => {
+    esquemaQrListo = null;
+    throw err;
+  });
+  return esquemaQrListo;
+}
+
+async function leerSnapshot(sql: ConsultaSql, academiaId: string): Promise<Record<string, unknown> | null> {
+  const rows = await sql`
+    SELECT estado_json FROM snapshots_academia WHERE academia_id = ${academiaId} LIMIT 1
+  `;
+  const estado = rows[0]?.estado_json;
+  return estado && typeof estado === 'object' ? (estado as Record<string, unknown>) : null;
+}
+
+/** Vista del sinodal con lo que la computadora todavía no aplica. */
+async function vistaSinodalAlDia(
+  sql: ConsultaSql,
+  estado: Record<string, unknown>,
+  sesion: { academiaId: string; convocatoriaId?: string; sub: string },
+): Promise<Record<string, unknown>> {
+  const aplicadosHasta = Number(estado.ultimaSecuenciaCambiosRemotos ?? 0);
+  const desde = Number.isSafeInteger(aplicadosHasta) && aplicadosHasta >= 0 ? aplicadosHasta : 0;
+  const rows = await sql`
+    SELECT tipo_operacion, entidad_id, payload_json, creado_en_iso
+    FROM cambios_para_computadora
+    WHERE academia_id = ${sesion.academiaId} AND secuencia > ${desde}
+      AND rol_origen NOT IN ('dueno', 'recepcion')
+    ORDER BY secuencia ASC
+    LIMIT 5000
+  `;
+  const cambios = rows.map((r) => ({
+    tipoOperacion: String(r.tipo_operacion),
+    entidadId: String(r.entidad_id),
+    creadoEnIso: String(r.creado_en_iso),
+    payload: (typeof r.payload_json === 'string'
+      ? JSON.parse(r.payload_json)
+      : (r.payload_json ?? {})) as Record<string, unknown>,
+  }));
+  return ponerCambiosRecientes(vistaSinodal(estado, sesion.convocatoriaId, sesion.sub), cambios);
+}
+
+/** Neon regresa las fechas como texto (`2026-12-20 07:59:59+00`); pg como Date. */
+function aIso(valor: unknown): string {
+  if (valor instanceof Date) return valor.toISOString();
+  const texto = String(valor ?? '').trim().replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+  return new Date(texto).toISOString();
+}
+
+function sqlDeNeon(env: Env): ConsultaSql {
+  return neon((env.DATABASE_URL || '').replace(/^\uFEFF/, '').trim()) as ConsultaSql;
+}
+
+/** El Worker con la base que se le dé (Neon en la nube, Postgres en las pruebas). */
+export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
+  return {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get('Origin');
     if (request.method === 'OPTIONS') {
@@ -54,7 +186,7 @@ export default {
 
     const url = new URL(request.url);
     const ruta = url.pathname;
-    const sql = neon((env.DATABASE_URL || '').replace(/^\uFEFF/, '').trim());
+    const sql = fabricaSql(env);
 
     try {
       if (request.method === 'GET' && ruta === '/health') {
@@ -273,50 +405,123 @@ export default {
       if (request.method === 'POST' && ruta === '/api/v1/dispositivos/vincular') {
         const body = (await request.json()) as Record<string, unknown>;
         const codigo = String(body.codigo ?? '').trim();
-        if (!codigo) {
+        if (!codigo || codigo.length > 200) {
           return json({ error: 'Código de vinculación inválido.' }, 400, env, origin);
         }
-        const { createHash } = await import('node:crypto');
-        const hash = createHash('sha256').update(codigo).digest('hex');
-        const rows = await sql`
-          SELECT academia_id, rol, nombre_titular, usuario_id, tutor_id, usado_en
-          FROM codigos_vinculacion
-          WHERE hash_codigo = ${hash}
-            AND usado_en IS NULL
-            AND expira_en > NOW()
-          LIMIT 1
-        `;
-        const reg = rows[0] as Record<string, unknown> | undefined;
-        if (!reg) {
-          return json({ error: 'El código QR no es válido o ya fue usado.' }, 404, env, origin);
+        await asegurarEsquemaQr(sql);
+        const nombreDispositivo =
+          typeof body.nombreDispositivo === 'string' && body.nombreDispositivo.trim()
+            ? body.nombreDispositivo.trim().slice(0, 80)
+            : 'Dispositivo Mi Doyang';
+        // La pantalla del sinodal solo espera su QR: así no gasta el de otra persona.
+        const soloSinodal = body.rolEsperado === 'sinodal';
+        // Si se corta la señal y la tablet repite con la misma clave, recibe la misma sesión.
+        const claveCanje = typeof body.claveCanje === 'string' ? body.claveCanje : '';
+        const dispId =
+          soloSinodal && claveCanje.length >= 32 && claveCanje.length <= 200
+            ? `disp-${hashCodigo(`${codigo}|${claveCanje}`).slice(0, 32)}`
+            : `disp-${randomBytes(16).toString('hex')}`;
+        const hash = hashCodigo(codigo);
+
+        if (!soloSinodal) {
+          const rows = await sql`
+            UPDATE codigos_vinculacion SET usado_en = NOW()
+            WHERE hash_codigo = ${hash} AND usado_en IS NULL AND expira_en > NOW()
+            RETURNING academia_id, rol, nombre_titular, usuario_id, tutor_id
+          `;
+          const reg = rows[0];
+          if (reg) {
+            const rol = String(reg.rol) as 'dueno' | 'recepcion' | 'instructor' | 'tutor';
+            const tutorId = reg.tutor_id ? String(reg.tutor_id) : undefined;
+            const nombre = String(reg.nombre_titular ?? 'Dispositivo');
+            const token = firmarJwtDoyang(
+              {
+                sub: rol === 'tutor' && tutorId ? `tutor:${tutorId}` : String(reg.usuario_id ?? dispId),
+                academiaId: String(reg.academia_id),
+                rol,
+                nombre,
+                tutorId,
+                dispositivoId: dispId,
+              },
+              env.JWT_SECRET,
+              DURACION_SESION_CELULAR_S,
+            );
+            return json(
+              {
+                token,
+                dispositivoId: dispId,
+                usuario: {
+                  academiaId: reg.academia_id,
+                  nombre,
+                  rol,
+                  tutorIdOpcional: tutorId ?? null,
+                },
+              },
+              200,
+              env,
+              origin,
+            );
+          }
         }
-        await sql`
-          UPDATE codigos_vinculacion SET usado_en = COALESCE(usado_en, NOW()) WHERE hash_codigo = ${hash}
+
+        // ¿Es el QR del sinodal para el día del examen?
+        const accesos = await sql`
+          UPDATE accesos_sinodal
+          SET usado_en = NOW(), dispositivo_id = ${dispId}, nombre_dispositivo = ${soloSinodal ? nombreDispositivo : 'Tablet del sinodal'}
+          WHERE hash_codigo = ${hash} AND revocado_en IS NULL
+            AND (usado_en IS NULL OR dispositivo_id = ${dispId})
+            AND valido_desde <= NOW() AND expira_en > NOW()
+          RETURNING academia_id, convocatoria_id, nombre_sinodal, expira_en
         `;
-        const dispId = `disp-${crypto.randomUUID().slice(0, 8)}`;
-        const rol = String(reg.rol) as 'dueno' | 'recepcion' | 'instructor' | 'tutor';
-        const token = firmarJwtDoyang(
-          {
-            sub: String(reg.usuario_id ?? reg.tutor_id ?? dispId),
-            academiaId: String(reg.academia_id),
-            rol,
-            nombre: String(reg.nombre_titular ?? 'Dispositivo'),
-            tutorId: reg.tutor_id ? String(reg.tutor_id) : undefined,
-          },
-          env.JWT_SECRET,
-        );
+        const acceso = accesos[0];
+        if (acceso) {
+          const academiaId = String(acceso.academia_id);
+          const convocatoriaId = String(acceso.convocatoria_id);
+          const expiraEnIso = aIso(acceso.expira_en);
+          const estado = await leerSnapshot(sql, academiaId);
+          // Si movieron el examen a otro día, el QR del día anterior ya no vale.
+          const fechaActual = buscarConvocatoria(estado, convocatoriaId)?.fechaIso;
+          if (ventanaDiaExamen(String(fechaActual ?? ''))?.expiraEnIso === expiraEnIso) {
+            const segundos = Math.max(
+              60,
+              Math.floor((Date.parse(expiraEnIso) + GRACIA_ENVIO_SINODAL_MS - Date.now()) / 1000),
+            );
+            const sub = `sinodal:${dispId}`;
+            const nombre = String(acceso.nombre_sinodal);
+            const token = firmarJwtDoyang(
+              { sub, academiaId, rol: 'sinodal', nombre, dispositivoId: dispId, convocatoriaId },
+              env.JWT_SECRET,
+              segundos,
+            );
+            return json(
+              {
+                token,
+                dispositivoId: dispId,
+                usuario: {
+                  academiaId,
+                  nombre,
+                  rol: 'sinodal',
+                  convocatoriaIdOpcional: convocatoriaId,
+                  tutorIdOpcional: null,
+                },
+                expiraEnIso,
+                snapshot: estado
+                  ? await vistaSinodalAlDia(sql, estado, { academiaId, convocatoriaId, sub })
+                  : null,
+              },
+              200,
+              env,
+              origin,
+            );
+          }
+        }
         return json(
           {
-            token,
-            dispositivoId: dispId,
-            usuario: {
-              academiaId: reg.academia_id,
-              nombre: reg.titular_nombre,
-              rol,
-              tutorIdOpcional: reg.tutor_id_opcional ?? null,
-            },
+            error: soloSinodal
+              ? 'Este QR no es de sinodal, ya se usó, no es de hoy o cambió la fecha del examen. Pide uno nuevo en recepción.'
+              : 'El código no existe, ya se usó o ya venció. Pide uno nuevo en la academia.',
           },
-          200,
+          400,
           env,
           origin,
         );
@@ -337,6 +542,29 @@ export default {
         const snapshot = (rows[0]?.estado_json ?? {}) as Record<string, unknown>;
         const vista = filtrarSnapshotPorRol(snapshot, sesion as unknown as SesionParaVista);
         return json(vista, 200, env, origin);
+      }
+
+      const matchMiVista = /^\/api\/v1\/academias\/([^/]+)\/mi-vista$/.exec(ruta);
+      if (request.method === 'GET' && matchMiVista) {
+        const academiaId = decodeURIComponent(matchMiVista[1]);
+        if (academiaId !== sesion.academiaId) {
+          return json({ error: 'Acceso denegado: aislamiento multi-tenant por academia.' }, 403, env, origin);
+        }
+        const estado = await leerSnapshot(sql, academiaId);
+        return json(
+          {
+            academiaId,
+            rol: sesion.rol,
+            snapshot: !estado
+              ? null
+              : sesion.rol === 'sinodal'
+                ? await vistaSinodalAlDia(sql, estado, sesion)
+                : filtrarSnapshotPorRol(estado, sesion as unknown as SesionParaVista),
+          },
+          200,
+          env,
+          origin,
+        );
       }
 
       const matchEstado = /^\/api\/v1\/academias\/([^/]+)\/estado$/.exec(ruta);
@@ -398,20 +626,126 @@ export default {
 
       if (request.method === 'POST' && ruta === '/api/v1/dispositivos/codigo') {
         if (sesion.rol !== 'dueno' && sesion.rol !== 'recepcion') {
-          return json({ error: 'Acceso denegado.' }, 403, env, origin);
+          return json({ error: 'Acceso denegado: solo dueño y recepción generan QR.' }, 403, env, origin);
         }
+        await asegurarEsquemaQr(sql);
         const body = (await request.json()) as Record<string, unknown>;
-        const codigo = `LINK-${crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
-        const expira = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-        const { createHash } = await import('node:crypto');
-        const hash = createHash('sha256').update(codigo).digest('hex');
-        const rol = String(body.rolDestino ?? body.rol ?? 'recepcion');
-        const titular = String(body.titularNombre ?? body.nombreSinodal ?? 'Dispositivo');
+        const instructorUsuarioId = typeof body.instructorUsuarioId === 'string' ? body.instructorUsuarioId : '';
+        const tutorId = typeof body.tutorId === 'string' ? body.tutorId : '';
+        const sinodalConvocatoriaId =
+          typeof body.sinodalConvocatoriaId === 'string' ? body.sinodalConvocatoriaId.trim() : '';
+
+        // QR del sinodal: solo sirve el día del examen y solo para esa convocatoria.
+        if (sinodalConvocatoriaId) {
+          if (instructorUsuarioId || tutorId) {
+            return json({ error: 'El QR del sinodal es aparte: no lo mezcles con instructor o familia.' }, 400, env, origin);
+          }
+          const nombreSinodal =
+            typeof body.nombreSinodal === 'string' && body.nombreSinodal.trim()
+              ? body.nombreSinodal.trim().slice(0, 120)
+              : 'Sinodal';
+          const estado = await leerSnapshot(sql, sesion.academiaId);
+          const convocatoria = buscarConvocatoria(estado, sinodalConvocatoriaId);
+          if (!convocatoria || convocatoria.cerrada === true) {
+            return json(
+              { error: 'Ese examen todavía no está en la nube o ya está cerrado. Sincroniza y vuelve a intentar.' },
+              400,
+              env,
+              origin,
+            );
+          }
+          const ventana = ventanaDiaExamen(String(convocatoria.fechaIso ?? ''));
+          if (!ventana || Date.parse(ventana.expiraEnIso) <= Date.now()) {
+            return json(
+              { error: 'El día de ese examen ya pasó. Cambia la fecha del examen para generar el QR.' },
+              400,
+              env,
+              origin,
+            );
+          }
+          const codigo = nuevoCodigoQr();
+          await sql`
+            UPDATE accesos_sinodal SET revocado_en = NOW()
+            WHERE academia_id = ${sesion.academiaId} AND convocatoria_id = ${sinodalConvocatoriaId}
+              AND usado_en IS NULL AND revocado_en IS NULL
+          `;
+          await sql`
+            INSERT INTO accesos_sinodal
+              (hash_codigo, academia_id, convocatoria_id, nombre_sinodal, creado_por, valido_desde, expira_en)
+            VALUES (${hashCodigo(codigo)}, ${sesion.academiaId}, ${sinodalConvocatoriaId}, ${nombreSinodal},
+                    ${sesion.sub}, ${ventana.validoDesdeIso}, ${ventana.expiraEnIso})
+          `;
+          return json(
+            {
+              codigo,
+              rol: 'sinodal',
+              validoDesdeIso: ventana.validoDesdeIso,
+              expiraEnIso: ventana.expiraEnIso,
+              titular: { nombre: nombreSinodal, convocatoriaId: sinodalConvocatoriaId },
+              direcciones: [],
+            },
+            200,
+            env,
+            origin,
+          );
+        }
+
+        let titular: { rol: string; usuarioId: string | null; tutorId: string | null; nombre: string } | null = null;
+        let vigenciaMs = VIGENCIA_QR_DISPOSITIVO_MS;
+        if (instructorUsuarioId && !tutorId) {
+          const filas = await sql`
+            SELECT id, nombre FROM usuarios_academia
+            WHERE id = ${instructorUsuarioId} AND academia_id = ${sesion.academiaId}
+              AND rol = 'instructor' AND activo = true
+            LIMIT 1
+          `;
+          if (filas[0]) {
+            titular = { rol: 'instructor', usuarioId: String(filas[0].id), tutorId: null, nombre: String(filas[0].nombre) };
+            vigenciaMs = VIGENCIA_QR_INSTRUCTOR_MS;
+          }
+        } else if (tutorId && !instructorUsuarioId) {
+          const estado = await leerSnapshot(sql, sesion.academiaId);
+          const tutores = Array.isArray(estado?.tutores) ? (estado.tutores as Record<string, unknown>[]) : [];
+          const tutor = tutores.find((t) => t && t.id === tutorId);
+          if (tutor) {
+            titular = {
+              rol: 'tutor',
+              usuarioId: null,
+              tutorId,
+              nombre: typeof tutor.nombreCompleto === 'string' ? tutor.nombreCompleto : 'Familia',
+            };
+            vigenciaMs = VIGENCIA_INVITACION_FAMILIA_MS;
+          }
+        } else if (!instructorUsuarioId && !tutorId) {
+          // Enlazar otro aparato con la misma cuenta: el dueño puede dar dueño;
+          // recepción solo da recepción.
+          const pedido = String(body.rolDestino ?? body.rol ?? 'recepcion');
+          const rol = sesion.rol === 'dueno' && pedido === 'dueno' ? 'dueno' : 'recepcion';
+          titular = { rol, usuarioId: sesion.sub, tutorId: null, nombre: sesion.nombre || 'Dispositivo' };
+        }
+        if (!titular) {
+          return json({ error: 'Indica un instructor activo o una familia registrada de esta academia.' }, 400, env, origin);
+        }
+        const codigo = nuevoCodigoQr();
+        const expiraEnIso = new Date(Date.now() + vigenciaMs).toISOString();
         await sql`
-          INSERT INTO codigos_vinculacion (hash_codigo, academia_id, rol, usuario_id, nombre_titular, creado_por, expira_en)
-          VALUES (${hash}, ${sesion.academiaId}, ${rol}, ${sesion.sub}, ${titular}, ${sesion.sub}, ${expira})
+          INSERT INTO codigos_vinculacion
+            (hash_codigo, academia_id, rol, usuario_id, tutor_id, nombre_titular, creado_por, expira_en)
+          VALUES (${hashCodigo(codigo)}, ${sesion.academiaId}, ${titular.rol}, ${titular.usuarioId},
+                  ${titular.tutorId}, ${titular.nombre}, ${sesion.sub}, ${expiraEnIso})
         `;
-        return json({ ok: true, codigo, expiraEnIso: expira }, 200, env, origin);
+        return json(
+          {
+            ok: true,
+            codigo,
+            expiraEnIso,
+            rol: titular.rol,
+            titular: { nombre: titular.nombre, usuarioId: titular.usuarioId, tutorId: titular.tutorId },
+          },
+          200,
+          env,
+          origin,
+        );
       }
 
       if (request.method === 'POST' && ruta === '/api/v1/sync/outbox') {
@@ -419,9 +753,31 @@ export default {
         if (body.snapshot !== undefined && sesion.rol !== 'dueno' && sesion.rol !== 'recepcion') {
           return json({ error: 'Solo dueño o recepción pueden subir estado completo.' }, 403, env, origin);
         }
-        const eventos = Array.isArray(body.eventos) ? (body.eventos as Record<string, unknown>[]) : [];
+        let eventos = Array.isArray(body.eventos) ? (body.eventos as Record<string, unknown>[]) : [];
         const aceptados: string[] = [];
         const rechazados: Array<{ id: string; codigo: string; motivo: string }> = [];
+        if (sesion.rol === 'sinodal') {
+          // El sinodal solo califica y firma su examen; quién firma lo dice su sesión.
+          const estado = await leerSnapshot(sql, sesion.academiaId);
+          const validos: Array<{ tipoOperacion: string; entidadId: string; payload: Record<string, unknown>; [k: string]: unknown }> = [];
+          for (const ev of eventos) {
+            if (!ev || typeof ev !== 'object') continue;
+            const normal = {
+              ...ev,
+              tipoOperacion: String(ev.tipoOperacion ?? ''),
+              entidadId: String(ev.entidadId ?? ''),
+              payload: (ev.payload && typeof ev.payload === 'object' ? ev.payload : {}) as Record<string, unknown>,
+            };
+            try {
+              validarEventosSinodal([normal], sesion.convocatoriaId, estado);
+              validos.push(normal);
+            } catch (err) {
+              const motivo = err instanceof Error ? err.message.replace(/^[A-Z_]+: /, '') : 'No se aceptó.';
+              rechazados.push({ id: String(ev.id ?? ''), codigo: 'PERMISO_DENEGADO', motivo });
+            }
+          }
+          eventos = sellarFirmasSinodal(validos, sesion) as Record<string, unknown>[];
+        }
         for (const ev of eventos) {
           if (!ev || typeof ev !== 'object') continue;
           const evId = String(ev.id ?? '').trim();
@@ -542,3 +898,6 @@ export default {
     }
   },
 };
+}
+
+export default crearWorker();

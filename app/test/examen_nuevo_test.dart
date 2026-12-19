@@ -58,8 +58,7 @@ void main() {
     await montar(tester, const Size(1366, 900));
 
     // 1. Se quitan los datos de ejemplo.
-    await tocar(tester, k('selector-vista-general'));
-    await tocar(tester, k('nav-recepcion-5'));
+    await tocar(tester, k('selector-vista-ajustes'));
     await tocar(tester, k('empezar-academia'));
     await tocar(tester, k('empezar-confirmar'));
     expect(find.textContaining('Escribe el nombre'), findsOneWidget);
@@ -71,12 +70,13 @@ void main() {
 
     // Ninguna sección se rompe vacía.
     for (final i in <int>[5, 1, 2, 4, 3, 0]) {
-      await tocar(tester, k('nav-recepcion-$i'));
+      c.read(controladorDoyangProvider.notifier).abrirRecepcionSeccion(i);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'sección $i vacía');
     }
 
     // 2. Alta: nada viene marcado ni inventado.
-    await tocar(tester, k('selector-vista-general'));
+    await tocar(tester, k('selector-vista-integrantes'));
     await tocar(tester, k('nav-recepcion-1'));
     expect(k('btn-pc-asistente-nuevo-alumno'), findsOneWidget);
     final okAlta = ProviderScope.containerOf(
@@ -108,7 +108,8 @@ void main() {
     expect(alumno.fechaUltimoGradoIso, hoyIso());
     expect(alumno.sexoRama, SexoRama.femenil);
 
-    // 3. Examen nuevo, hoy.
+    // 3. Examen nuevo, hoy (Exámenes está en Recepción).
+    await tocar(tester, k('selector-vista-recepcion'));
     await tocar(tester, k('nav-recepcion-2'));
     await tocar(tester, k('examen-nuevo'));
     await tester.enterText(k('nuevo-examen-titulo'), 'Examen de prueba');
@@ -248,16 +249,14 @@ void main() {
       await montar(tester, tamano, letra: letra);
       final esMovil = tamano.width < 600;
       if (!esMovil) {
-        await tocar(tester, k('selector-vista-general'));
+        await tocar(tester, k('selector-vista-integrantes'));
       }
       await tocar(
         tester,
         k(esMovil ? 'selector-vista-integrantes' : 'nav-recepcion-1'),
       );
       expect(tester.takeException(), isNull);
-      if (esMovil) {
-        await tocar(tester, k('selector-vista-recepcion'));
-      }
+      await tocar(tester, k('selector-vista-recepcion'));
       await tocar(tester, k('nav-recepcion-2'));
       expect(tester.takeException(), isNull);
       await tocar(tester, k('btn-autorizar-examen-alumno-sofia'));
@@ -268,7 +267,7 @@ void main() {
       await tocar(tester, find.text('Cancelar'));
       await tocar(
         tester,
-        k(esMovil ? 'selector-vista-ajustes' : 'nav-recepcion-5'),
+        k('selector-vista-ajustes'),
       );
       await tocar(tester, k('empezar-academia'));
       expect(tester.takeException(), isNull);

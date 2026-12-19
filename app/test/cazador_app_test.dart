@@ -7,6 +7,7 @@ import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/main.dart';
 
 import 'package:mi_doyang_core/mi_doyang_core.dart';
+import 'apoyo_secciones.dart';
 
 Widget _crearAppDestructiva({double escalaTexto = 1.0}) {
   return ProviderScope(
@@ -94,11 +95,11 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          await tester.tap(find.byKey(const Key('selector-vista-general')));
+          await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
           await tester.pumpAndSettle();
 
           for (final i in <int>[5, 1, 2, 4, 3, 0]) {
-            await tester.tap(find.byKey(Key('nav-recepcion-$i')));
+            abrirSeccionDirecta(tester, i);
             await tester.pumpAndSettle();
             expect(
               tester.takeException(),
@@ -292,7 +293,7 @@ void main() {
             container.read(controladorDoyangProvider).motor.alumnos.length;
 
         // Ir a sección 1: Integrantes desde General
-        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('nav-recepcion-1')));
         await tester.pumpAndSettle();
@@ -364,15 +365,15 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1. Ráfaga rápida por las 6 secciones de General/Recepción Windows
-        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
         await tester.pump();
         for (var ciclo = 0; ciclo < 3; ciclo++) {
           for (final i in <int>[5, 1, 2, 4, 3, 0]) {
             if (i == 5 && ciclo > 0) {
-              await tester.tap(find.byKey(const Key('selector-vista-general')));
+              await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
               await tester.pump();
             }
-            await tester.tap(find.byKey(Key('nav-recepcion-$i')));
+            abrirSeccionDirecta(tester, i);
             await tester.pump();
           }
         }
@@ -591,7 +592,9 @@ void main() {
         );
 
         // BUG-013: En Equipo (sección 3) seleccionar a la 2.ª hermana Sofía y apartar equipo para ella
-        await tester.tap(find.byKey(const Key('nav-recepcion-3')));
+        await tester.tap(find.byKey(const Key('selector-vista-recepcion')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('subpestana-3')));
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const Key('chip-comprador-equipo-alumno-sofia')),
@@ -631,11 +634,11 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('selector-vista-general')));
+        await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
         await tester.pumpAndSettle();
 
         for (final i in <int>[5, 1, 2, 4, 3, 0]) {
-          await tester.tap(find.byKey(Key('nav-recepcion-$i')));
+          abrirSeccionDirecta(tester, i);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         }

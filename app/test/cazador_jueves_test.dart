@@ -181,8 +181,7 @@ void main() {
         (t) async {
       final c = abrir();
       await montar(t, c);
-      await tocar(t, k('selector-vista-general'));
-      await tocar(t, k('nav-recepcion-5'));
+      await tocar(t, k('selector-vista-ajustes'));
       await tocar(t, k('empezar-academia'));
       await t.enterText(k('empezar-nombre'), 'Doyang Real');
       await tocar(t, k('empezar-confirmar'));
@@ -196,11 +195,11 @@ void main() {
     testWidgets('el alta no queda como hermano de una familia que ya no existe', (t) async {
       final c = abrir();
       await montar(t, c);
-      await tocar(t, k('selector-vista-general'));
-      await tocar(t, k('nav-recepcion-5'));
+      await tocar(t, k('selector-vista-ajustes'));
       await tocar(t, k('empezar-academia'));
       await t.enterText(k('empezar-nombre'), 'Doyang Real');
       await tocar(t, k('empezar-confirmar'));
+      await tocar(t, k('selector-vista-integrantes'));
       await tocar(t, k('nav-recepcion-1'));
       expect(k('btn-pc-asistente-nuevo-alumno'), findsOneWidget);
       await tocar(t, k('btn-pc-asistente-nuevo-alumno'));

@@ -21,6 +21,7 @@ import '../widgets/pantalla_pago_registrado.dart';
 import '../widgets/precio_examenes_doyang.dart';
 import '../widgets/preparar_examen.dart';
 import 'pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
+import 'secciones_doyang.dart';
 
 final Map<String, DateTime> _ultimoCobroExamen = <String, DateTime>{};
 
@@ -241,11 +242,15 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(10),
-                  child: _construirSeccionActiva(
-                    context,
+                  child: _conSubpestanas(
                     estado,
                     ctrl,
-                    constraints.maxWidth,
+                    _construirSeccionActiva(
+                      context,
+                      estado,
+                      ctrl,
+                      constraints.maxWidth,
+                    ),
                   ),
                 ),
               ),
@@ -274,17 +279,58 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: _construirSeccionActiva(
-                  context,
+                child: _conSubpestanas(
                   estado,
                   ctrl,
-                  constraints.maxWidth,
+                  _construirSeccionActiva(
+                    context,
+                    estado,
+                    ctrl,
+                    constraints.maxWidth,
+                  ),
                 ),
               ),
             ),
           ],
         );
       },
+    );
+  }
+
+  /// Equipo y Tienda va dentro de Caja, y los precios dentro de Exámenes.
+  Widget _conSubpestanas(
+    EstadoAppDoyang estado,
+    ControladorDoyang ctrl,
+    Widget contenido,
+  ) {
+    final activa = estado.seccionRecepcionIndex;
+    final pestanas = subpestanasDe(activa);
+    if (pestanas.isEmpty) return contenido;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                for (final (numero, nombre) in pestanas)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      key: Key('subpestana-$numero'),
+                      label: Text(nombre),
+                      selected: activa == numero,
+                      onSelected: (_) => ctrl.cambiarSeccionRecepcion(numero),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(child: contenido),
+      ],
     );
   }
 
@@ -2354,7 +2400,7 @@ class _BarraNavegacionHorizontalMovilState
   }
 
   void _centrarActiva() {
-    final ctx = _llavesPildoras[widget.indiceActivo]?.currentContext;
+    final ctx = _llavesPildoras[pestanaPrincipalDe(widget.indiceActivo)]?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
@@ -2367,15 +2413,11 @@ class _BarraNavegacionHorizontalMovilState
 
   @override
   Widget build(BuildContext context) {
-    final indicesVisibles = <int>[
-      0,
-      2,
-      3,
-      4,
-      6,
-      if (widget.esDueno) 7,
-      8,
-    ];
+    final activa = pestanaPrincipalDe(widget.indiceActivo);
+    final indicesVisibles = seccionesDelGrupo(
+      grupoDeSeccion(widget.indiceActivo),
+      esDueno: widget.esDueno,
+    );
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
@@ -2397,7 +2439,7 @@ class _BarraNavegacionHorizontalMovilState
                     padding: const EdgeInsets.only(right: 8),
                     child: Semantics(
                       button: true,
-                      selected: i == widget.indiceActivo,
+                      selected: i == activa,
                       child: InkWell(
                         key: Key('nav-recepcion-$i'),
                         onTap: () => widget.alSeleccionar(i),
@@ -2413,13 +2455,13 @@ class _BarraNavegacionHorizontalMovilState
                             vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: i == widget.indiceActivo
+                            color: i == activa
                                 ? ColoresDoyang.tintaCinturonNegro
                                 : Colors.white,
                             borderRadius:
                                 const BorderRadius.all(Radius.circular(24)),
                             border: Border.all(
-                              color: i == widget.indiceActivo
+                              color: i == activa
                                   ? ColoresDoyang.tintaCinturonNegro
                                   : ColoresDoyang.bordePiedra,
                             ),
@@ -2428,7 +2470,7 @@ class _BarraNavegacionHorizontalMovilState
                             child: Text(
                               _BarraNavegacionLateral._destinos[i].$2,
                               style: TipografiaDoyang.metadato(
-                                color: i == widget.indiceActivo
+                                color: i == activa
                                     ? Colors.white
                                     : ColoresDoyang.tintaCinturonNegro,
                                 peso: FontWeight.w700,
@@ -2528,7 +2570,7 @@ class _BarraNavegacionLateral extends StatelessWidget {
     ),
     (
       'Exámenes y Cintas',
-      'Grados',
+      'Exámenes',
       Icons.workspace_premium_outlined,
       Icons.workspace_premium_rounded,
     ),
@@ -2564,14 +2606,14 @@ class _BarraNavegacionLateral extends StatelessWidget {
     ),
     (
       'Precio de Exámenes',
-      'Exámenes',
+      'Precios',
       Icons.price_change_outlined,
       Icons.price_change_rounded,
     ),
   ];
 
   Widget _construirItem(BuildContext context, int i) {
-    final activo = i == indiceActivo;
+    final activo = i == pestanaPrincipalDe(indiceActivo);
     final destino = _destinos[i];
     final primario = Theme.of(context).colorScheme.primary;
 
@@ -2659,22 +2701,13 @@ class _BarraNavegacionLateral extends StatelessWidget {
         children: <Widget>[
           Expanded(
             child: ListView(
-              children: (indiceActivo == 0 || indiceActivo == 3 || indiceActivo == 8)
-                  ? <Widget>[
-                      _construirItem(context, 0),
-                      _construirItem(context, 3),
-                      _construirItem(context, 8),
-                    ]
-                  : <Widget>[
-                      for (var i = 0; i < 5; i++) _construirItem(context, i),
-                      _construirItem(context, 6),
-                      if (esDueno) _construirItem(context, 7),
-                      Divider(
-                        height: 20,
-                        color: ColoresDoyang.papelDobok.withValues(alpha: 0.16),
-                      ),
-                      _construirItem(context, 5),
-                    ],
+              children: <Widget>[
+                for (final i in seccionesDelGrupo(
+                  grupoDeSeccion(indiceActivo),
+                  esDueno: esDueno,
+                ))
+                  _construirItem(context, i),
+              ],
             ),
           ),
           // BUG-019 y BUG-008: Botón de sincronización accesible (>= 48 dp) con candado

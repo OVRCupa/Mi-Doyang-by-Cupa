@@ -1237,7 +1237,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
             alIrARecepcion: alIrACaja,
             alIrATatami: alIrATatami,
             alIrASinodal: alIrASinodal,
-            alIrAGeneral: alIrAIntegrantes,
+            alIrAIntegrantes: alIrAIntegrantes,
             alIrAAjustes: alIrAAjustes,
             alEnlazarOConectar: () {
               if (conectada) {
@@ -1270,6 +1270,11 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 alTocar: alIrACaja,
               ),
               _ItemNavbarMinimal(
+                llave: const Key('nav-inicio-integrantes'),
+                etiqueta: 'Integrantes',
+                alTocar: alIrAIntegrantes,
+              ),
+              _ItemNavbarMinimal(
                 llave: const Key('inicio-entrar-instructor'),
                 etiqueta: 'Tatami',
                 alTocar: alIrATatami,
@@ -1278,11 +1283,6 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
                 llave: const Key('inicio-entrar-sinodal'),
                 etiqueta: 'Sinodal',
                 alTocar: alIrASinodal,
-              ),
-              _ItemNavbarMinimal(
-                llave: const Key('nav-inicio-general'),
-                etiqueta: 'General',
-                alTocar: alIrAIntegrantes,
               ),
             ],
           );

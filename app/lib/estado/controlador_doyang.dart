@@ -1130,6 +1130,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         ref.read(conexionServidorProvider.notifier).regresarA(anterior);
         return mal;
       }
+      // El aparato queda con el rol que dio el QR (antes todo quedaba como
+      // dueño) y lo recuerda al volver a abrir la app.
+      final rolQr = switch (res.rol) {
+        'dueno' => RolUsuario.dueno,
+        'instructor' => RolUsuario.instructor,
+        'recepcion' => RolUsuario.recepcion,
+        _ => null,
+      };
+      if (rolQr != null) {
+        ref
+            .read(conexionServidorProvider.notifier)
+            .guardarTokenSesion(res.token, rolDeSesion: rolQr);
+        entrarConRolDeSesion(rolQr);
+      }
       _automaticaEnPausa = null;
       unawaited(sincronizarConServidorDoyang());
       return null;

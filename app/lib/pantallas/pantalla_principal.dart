@@ -12,6 +12,7 @@ import '../widgets/dialogos_servidor.dart';
 import '../widgets/encabezado_movil_doyang.dart';
 import 'pantalla_inicio_doyang.dart';
 import 'pantalla_sinodal.dart';
+import 'secciones_doyang.dart';
 import 'vista_instructor_android.dart';
 import 'vista_padre_android.dart';
 import 'vista_recepcion_windows.dart';
@@ -98,11 +99,14 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
               return SafeArea(
                 top: false,
                 child: BarraInferiorMovilDoyang(
-                  indiceActivo: estado.rolActivo == RolUsuario.instructor
-                      ? 3
-                      : estado.seccionRecepcionIndex == 1
-                          ? 2
-                          : 1,
+                  indiceActivo: sinodalAbierto
+                      ? 4
+                      : estado.rolActivo == RolUsuario.instructor
+                          ? 3
+                          : grupoDeSeccion(estado.seccionRecepcionIndex) ==
+                                  GrupoSecciones.integrantes
+                              ? 2
+                              : 1,
                   mostrarAdmin: mostrarChipsAdministrativos,
                   mostrarTatami: modoDemostracion,
                   mostrarSinodal:
@@ -125,7 +129,8 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                     if (sinodalAbierto) {
                       ref.read(controladorSinodalProvider.notifier).cerrar();
                     }
-                    ctrl.abrirRecepcionSeccion(1);
+                    ctrl.cambiarRolActivo(RolUsuario.dueno);
+                    ctrl.abrirRecepcionSeccion(seccionIntegrantes);
                   },
                   alIrATatami: () {
                     if (sinodalAbierto) {
@@ -144,7 +149,9 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Navbar superior ampliada homogénea con Boceto A
+                // Navbar superior ampliada homogénea con Boceto A. En el celular,
+                // Sinodal trae su propio encabezado: no se ponen dos.
+                if (!(sinodalAbierto && MediaQuery.sizeOf(context).width < 600))
                 Container(
                   decoration: BoxDecoration(
                     gradient: ColoresDoyang.gradienteEncabezado(
@@ -163,11 +170,13 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             ? 'sinodal'
                             : estado.rolActivo == RolUsuario.instructor
                                 ? 'tatami'
-                                : (estado.seccionRecepcionIndex == 0 ||
-                                        estado.seccionRecepcionIndex == 3 ||
-                                        estado.seccionRecepcionIndex == 8)
-                                    ? 'recepcion'
-                                    : 'general';
+                                : switch (grupoDeSeccion(
+                                    estado.seccionRecepcionIndex,
+                                  )) {
+                                    GrupoSecciones.recepcion => 'recepcion',
+                                    GrupoSecciones.integrantes => 'integrantes',
+                                    _ => 'ajustes',
+                                  };
                         return BarraSuperiorPcDoyang(
                           colorPrimarioHex:
                               estado.motor.academia.colorPrimarioHex,
@@ -210,18 +219,14 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                           alIrASinodal: () => ref
                               .read(controladorSinodalProvider.notifier)
                               .abrir(),
-                          alIrAGeneral: () {
+                          alIrAIntegrantes: () {
                             if (sinodalAbierto) {
                               ref
                                   .read(controladorSinodalProvider.notifier)
                                   .cerrar();
                             }
                             ctrl.cambiarRolActivo(RolUsuario.dueno);
-                            ctrl.abrirRecepcionSeccion(
-                              estado.seccionRecepcionIndex == 0
-                                  ? 5
-                                  : estado.seccionRecepcionIndex,
-                            );
+                            ctrl.abrirRecepcionSeccion(seccionIntegrantes);
                           },
                           alIrAAjustes: () {
                             if (sinodalAbierto) {
@@ -308,8 +313,8 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                             icono: Icons.point_of_sale_outlined,
                             activo: !sinodalAbierto &&
                                 esOperadorAdministrativo &&
-                                (estado.seccionRecepcionIndex == 0 ||
-                                    estado.seccionRecepcionIndex == 3),
+                                grupoDeSeccion(estado.seccionRecepcionIndex) ==
+                                    GrupoSecciones.recepcion,
                             colorActivo: primario,
                             alTocar: () {
                               if (sinodalAbierto) {
@@ -319,6 +324,24 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ctrl.cambiarSeccionRecepcion(0);
                             },
                           ),
+                          if (mostrarChipsAdministrativos)
+                            _ChipSelectorVista(
+                              llave: const Key('selector-vista-integrantes'),
+                              etiqueta: 'Integrantes',
+                              icono: Icons.groups_outlined,
+                              activo: !sinodalAbierto &&
+                                  esOperadorAdministrativo &&
+                                  grupoDeSeccion(estado.seccionRecepcionIndex) ==
+                                      GrupoSecciones.integrantes,
+                              colorActivo: primario,
+                              alTocar: () {
+                                if (sinodalAbierto) {
+                                  ref.read(controladorSinodalProvider.notifier).cerrar();
+                                }
+                                ctrl.cambiarRolActivo(RolUsuario.dueno);
+                                ctrl.abrirRecepcionSeccion(seccionIntegrantes);
+                              },
+                            ),
                           if (modoDemostracion)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-instructor'),
@@ -345,28 +368,6 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               alTocar: () => ref
                                   .read(controladorSinodalProvider.notifier)
                                   .abrir(),
-                            ),
-                          if (mostrarChipsAdministrativos)
-                            _ChipSelectorVista(
-                              llave: const Key('selector-vista-general'),
-                              etiqueta: 'General',
-                              icono: Icons.tune_outlined,
-                              activo: !sinodalAbierto &&
-                                  esOperadorAdministrativo &&
-                                  estado.seccionRecepcionIndex != 0 &&
-                                  estado.seccionRecepcionIndex != 3,
-                              colorActivo: primario,
-                              alTocar: () {
-                                if (sinodalAbierto) {
-                                  ref.read(controladorSinodalProvider.notifier).cerrar();
-                                }
-                                ctrl.cambiarRolActivo(RolUsuario.dueno);
-                                ctrl.abrirRecepcionSeccion(
-                                  estado.seccionRecepcionIndex == 0
-                                      ? 5
-                                      : estado.seccionRecepcionIndex,
-                                );
-                              },
                             ),
                         ],
                       );

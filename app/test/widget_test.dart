@@ -9,6 +9,7 @@ import 'package:mi_doyang_app/theme/belt_widget.dart';
 import 'package:mi_doyang_app/theme/logo_mi_doyang.dart';
 import 'package:mi_doyang_app/theme/ticket_termico_widget.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
+import 'apoyo_secciones.dart';
 
 Widget _crearAppPrueba({
   double escalaTexto = 1.0,
@@ -182,10 +183,10 @@ void main() {
       expect(find.byType(TicketTermicoWidget), findsOneWidget);
 
       // Recorrer las 6 secciones desde General y terminar en Caja (0)
-      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
       await tester.pumpAndSettle();
       for (final i in <int>[5, 1, 2, 4, 3, 0]) {
-        await tester.tap(find.byKey(Key('nav-recepcion-$i')));
+        abrirSeccionDirecta(tester, i);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       }
@@ -309,8 +310,8 @@ void main() {
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
-      // Ir a sección 2: Exámenes / Cintas desde General
-      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      // Ir a sección 2: Exámenes / Cintas, en Recepción
+      await tester.tap(find.byKey(const Key('selector-vista-recepcion')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-recepcion-2')));
       await tester.pumpAndSettle();
@@ -474,7 +475,7 @@ void main() {
       final alumnosIniciales =
           container.read(controladorDoyangProvider).motor.alumnosActivos.length;
 
-      await tester.tap(find.byKey(const Key('selector-vista-general')));
+      await tester.tap(find.byKey(const Key('selector-vista-integrantes')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-recepcion-1')));
       await tester.pumpAndSettle();

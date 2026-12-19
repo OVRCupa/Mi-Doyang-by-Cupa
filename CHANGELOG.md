@@ -1,5 +1,13 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.10.0] · Menús por área, Sinodal y QR (19 dic)
+- **Recepción solo con Caja, Nómina y Exámenes:** Equipo y Tienda es una pestaña dentro de Caja y Precios una pestaña dentro de Exámenes. Igual en celular, tablet y PC.
+- **Integrantes:** reemplaza a "General" y junta Integrantes y Familias con Grupos y Horarios. Ajustes queda en el engrane.
+- **Tatami:** pase de lista, evaluar examen, Torneos CUPA y Grupos (solo consulta). Ya no repite Integrantes ni Exámenes.
+- **Sinodal:** un solo encabezado que dice "Sinodal" y la barra de abajo lo marca. La cámara se prende hasta tocar "Escanear QR". Nueva opción "Evaluar en este aparato" para calificar el examen sin QR, solo para el dueño.
+- **QR arreglados:** el servidor de la nube daba códigos de 15 letras y la app pide al menos 16, así que ningún QR entraba. Ahora da códigos largos; el QR del sinodal sirve solo el día del examen, para un aparato y para ese examen; "Enlazar QR" ya guarda códigos de dueño y recepción; el aparato enlazado queda con el rol del QR. Se agregó la consulta de la vista por rol que usa la app y el sinodal solo puede calificar y firmar.
+- Pruebas: app 173, backend 54.
+
 ## [1.9.0] · Modificaciones v8 (19 dic)
 - **Logo de Mi Doyang en imagen (puntos 5 y 14):** la barra superior de la PC y el encabezado del celular usan el logo sin fondo. En PC queda a la derecha del nombre de la academia, separado por una línea; ya no sale repetido junto a "Sincronizado". En el celular la sesión muestra solo el rol. También se usa en la pantalla del sinodal y al pie del Inicio.
 - **Grupos del examen en tablero (punto 18):** cada grupo es una columna con sus alumnos (número, nombre y cinta). En PC se arrastra la tarjeta a otro grupo; en el celular se toca y se elige "Mover a". Arriba quedan solo tres botones: Ajustes, Nuevo grupo y Agregar alumnos. Fecha, sinodal, mínima, rubros, "Usar grupos como bloques", agregar bloque y fijar números viven en Ajustes. Los grupos vacíos con nombre repetido ya no aparecen y al crear un examen no se duplican.
