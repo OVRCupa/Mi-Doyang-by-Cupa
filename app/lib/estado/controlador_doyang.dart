@@ -1165,12 +1165,20 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
     }
     final cliente = ref.read(clienteRedDoyangProvider);
-    final token = await cliente.iniciarSesionComputadora(config);
-    return cliente.pedirQrDispositivo(
-      config,
-      token,
-      rolDestino: rolDestino,
-    );
+    try {
+      final token = await cliente.iniciarSesionComputadora(config);
+      return await cliente.pedirQrDispositivo(
+        config,
+        token,
+        rolDestino: rolDestino,
+      );
+    } on ErrorRedDoyang catch (e) {
+      // Sesión vencida: se olvida para que la app pida entrar otra vez.
+      if (e.estado == 401 && config.password.isEmpty) {
+        ref.read(conexionServidorProvider.notifier).limpiarSesion();
+      }
+      rethrow;
+    }
   }
 
   /// BUG-008: Candado anti-reentrada `sincronizando` y separación real entre éxito y rechazo HTTP.

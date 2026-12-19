@@ -327,6 +327,7 @@ export function crearServidorHttpDoyang(opciones: OpcionesAppDoyang): Server {
             tutorId: usuario.tutorIdOpcional,
           },
           jwtSecret,
+          60 * 60 * 24 * 30, // 30 días (decisión del 19 dic 2026)
         );
 
         responderJson(

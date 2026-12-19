@@ -65,6 +65,8 @@ const VIGENCIA_QR_DISPOSITIVO_MS = 15 * 60 * 1000;
 const VIGENCIA_QR_INSTRUCTOR_MS = 5 * 60 * 1000;
 const VIGENCIA_INVITACION_FAMILIA_MS = 72 * 60 * 60 * 1000;
 const DURACION_SESION_CELULAR_S = 60 * 60 * 24 * 180;
+/** Sesión con correo y contraseña: 30 días (decisión del 19 dic 2026). */
+const DURACION_SESION_CORREO_S = 60 * 60 * 24 * 30;
 
 /**
  * Código de un solo uso para los QR. Antes salía `LINK-` + 10 letras (15 en
@@ -217,6 +219,7 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             tutorId: u.tutor_id_opcional ? String(u.tutor_id_opcional) : undefined,
           },
           env.JWT_SECRET,
+          DURACION_SESION_CORREO_S,
         );
         return json(
           {

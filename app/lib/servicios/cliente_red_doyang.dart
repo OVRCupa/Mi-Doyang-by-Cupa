@@ -6,6 +6,9 @@ import 'servicio_tickets_y_sync.dart';
 
 /// Falla al hablar con el servidor de la academia, con un mensaje que se
 /// puede mostrar tal cual.
+const mensajeSesionVencida =
+    'Tu sesión venció. Vuelve a iniciar sesión con tu correo y contraseña.';
+
 class ErrorRedDoyang implements Exception {
   final String mensaje;
 
@@ -109,6 +112,10 @@ class ClienteRedDoyang {
     final mensaje = (r.json['error'] as Object?)
         ?.toString()
         .replaceFirst(RegExp(r'^[A-Z_]+: '), '');
+    if (r.estado == 401 && (mensaje == null || mensaje == 'No autorizado.')) {
+      // La sesión guardada ya venció: antes solo se veía "No autorizado".
+      throw ErrorRedDoyang(mensajeSesionVencida, estado: r.estado);
+    }
     throw ErrorRedDoyang(
       mensaje != null && mensaje.isNotEmpty
           ? mensaje
