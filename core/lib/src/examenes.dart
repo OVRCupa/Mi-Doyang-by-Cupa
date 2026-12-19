@@ -307,6 +307,10 @@ class ConvocatoriaExamen {
   /// Rubros que se califican en este examen (por defecto los 5).
   final List<SeccionExamen> rubrosActivos;
 
+  /// Cada grupo de examen es también su bloque (grupo 1 → bloque 1…): al mover
+  /// a un alumno de grupo también cambia de bloque.
+  final bool gruposComoBloques;
+
   ConvocatoriaExamen({
     required this.id,
     required this.academiaId,
@@ -319,6 +323,7 @@ class ConvocatoriaExamen {
     this.numerosFijos = false,
     List<GrupoExamen>? gruposExamen,
     List<SeccionExamen>? rubrosActivos,
+    this.gruposComoBloques = false,
   })  : bloques =
             List<BloqueExamen>.unmodifiable(bloques ?? const <BloqueExamen>[]),
         gruposExamen = List<GrupoExamen>.unmodifiable(
@@ -356,6 +361,7 @@ class ConvocatoriaExamen {
     bool? numerosFijos,
     List<GrupoExamen>? gruposExamen,
     List<SeccionExamen>? rubrosActivos,
+    bool? gruposComoBloques,
   }) {
     return ConvocatoriaExamen(
       id: id ?? this.id,
@@ -369,6 +375,7 @@ class ConvocatoriaExamen {
       numerosFijos: numerosFijos ?? this.numerosFijos,
       gruposExamen: gruposExamen ?? this.gruposExamen,
       rubrosActivos: rubrosActivos ?? this.rubrosActivos,
+      gruposComoBloques: gruposComoBloques ?? this.gruposComoBloques,
     );
   }
 
@@ -386,6 +393,7 @@ class ConvocatoriaExamen {
           'gruposExamen': gruposExamen.map((g) => g.toJson()).toList(),
         if (rubrosActivos.length != SeccionExamen.values.length)
           'rubrosActivos': rubrosActivos.map((r) => r.clave).toList(),
+        if (gruposComoBloques) 'gruposComoBloques': true,
       };
 
   factory ConvocatoriaExamen.fromJson(Map<String, dynamic> json) {
@@ -418,6 +426,7 @@ class ConvocatoriaExamen {
               .toSet()
               .toList()
           : null,
+      gruposComoBloques: (json['gruposComoBloques'] as bool?) ?? false,
     );
   }
 }

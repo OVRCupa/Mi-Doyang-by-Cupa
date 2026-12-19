@@ -42,7 +42,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.byType(LogoMiDoyang), findsOneWidget);
+      // Punto 5: el logo de Mi Doyang ahora es la imagen sin fondo.
+      expect(find.byType(LogoMiDoyangImagen), findsWidgets);
+      expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsWidgets);
       expect(find.bySemanticsLabel('Mi Doyang By Cupa'), findsOneWidget);
       expect(
         find.byKey(const Key('titulo-dashboard-academia')),

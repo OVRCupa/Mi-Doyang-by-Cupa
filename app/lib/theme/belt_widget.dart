@@ -3,6 +3,48 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import 'tema_doyang.dart';
 
+/// Muestra chica del color de la cinta (con su franja si es avanzada), sin
+/// texto. Para tarjetas angostas como las del tablero de grupos del examen.
+class MuestraCinta extends StatelessWidget {
+  final GradoCinta grado;
+  final double ancho;
+  final double alto;
+
+  const MuestraCinta({
+    super.key,
+    required this.grado,
+    this.ancho = 24,
+    this.alto = 9,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Cinta ${grado.nombre.replaceFirst('Cinta ', '')}',
+      child: Container(
+        width: ancho,
+        height: alto,
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          border: Border.all(color: ColoresDoyang.bordeCintaBlanca, width: 0.9),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: CustomPaint(
+          painter: _PintorFajaCinta(
+            colorBase: ColoresDoyang.desdeHex(grado.colorBaseHex),
+            colorSecundario: grado.tienePunta
+                ? ColoresDoyang.desdeHex(grado.colorPuntaHex!)
+                : null,
+            esAvanzada: grado.esAvanzada,
+            esPoom: grado.esPoom,
+            esDan: grado.codigo.contains('Dan'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Faja horizontal oficial de cinta de Taekwondo (Kup, 1er Poom y Dan).
 ///
 /// Reglas visuales:

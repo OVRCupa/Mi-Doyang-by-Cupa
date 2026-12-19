@@ -2777,8 +2777,10 @@ class MotorDoyang {
     double calificacionMinima = 7.0,
   }) {
     final datos = _validarDatosExamen(titulo, fechaIso, sinodal);
+    // Dos grupos de clase con el mismo nombre daban un "Grupo 1" repetido y vacío.
+    final nombresVistos = <String>{};
     final gruposIniciales = gruposAcademia
-        .where((g) => g.activo)
+        .where((g) => g.activo && nombresVistos.add(g.nombre.trim().toLowerCase()))
         .map(
           (g) => GrupoExamen(
             id: _siguienteId('gex'),
@@ -2834,6 +2836,25 @@ class MotorDoyang {
         );
       }
     }
+    _encolarOutbox(
+      tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
+      entidadId: actualizada.id,
+      payload: actualizada.toJson(),
+    );
+    return actualizada;
+  }
+
+  /// Enciende o apaga "Usar grupos como bloques". Solo guarda la preferencia:
+  /// quien acomoda los bloques es la pantalla de recepción.
+  ConvocatoriaExamen cambiarGruposComoBloques({
+    required String convocatoriaId,
+    required bool activo,
+  }) {
+    _exigirExamenAbierto(convocatoriaId);
+    final idx = _indiceConvocatoria(convocatoriaId);
+    final actualizada =
+        convocatoriasExamen[idx].copyWith(gruposComoBloques: activo);
+    convocatoriasExamen[idx] = actualizada;
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,

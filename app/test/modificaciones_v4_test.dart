@@ -300,7 +300,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Leones Woo Taekwondo'), findsOneWidget);
-      expect(find.text('Sesión de Dueño'), findsOneWidget);
+      // Punto 14: solo el rol y el logo de Mi Doyang en imagen.
+      expect(find.text('Dueño'), findsOneWidget);
+      expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsOneWidget);
       expect(find.byIcon(Icons.qr_code_2_rounded), findsOneWidget);
       expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     },

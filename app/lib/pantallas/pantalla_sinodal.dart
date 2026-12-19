@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../estado/controlador_sinodal.dart';
+import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
@@ -467,14 +468,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
               ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Center(
-                child: Text(
-                  'MI DOYANG by Cupa',
-                  style: TipografiaDoyang.metadato(
-                    color: Colors.white.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
+              // 3 · La marca Mi Doyang en chico a la derecha, siempre como imagen.
+              child: const Center(child: LogoMiDoyangImagen(alto: 24)),
             ),
           ],
           if (MediaQuery.sizeOf(context).width >= 420)

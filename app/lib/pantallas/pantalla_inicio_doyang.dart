@@ -654,10 +654,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                     color: ColoresDoyang.tintaCinturonNegro,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const LogoMiDoyang(
-                                    altoPersonalizado: 36,
-                                    sobreOscuro: true,
-                                  ),
+                                  child: const LogoMiDoyangImagen(alto: 36),
                                 ),
                               ),
                             );

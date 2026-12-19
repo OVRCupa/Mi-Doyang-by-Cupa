@@ -64,6 +64,32 @@ class LogoMiDoyang extends StatelessWidget {
   }
 }
 
+/// 5 y 14 · Logo de **Mi Doyang by Cupa** como imagen (PNG sin fondo, letras
+/// blancas), para la barra azul de PC y el encabezado del celular. Se pinta
+/// a la altura pedida y su ancho sale de la proporción real del archivo.
+class LogoMiDoyangImagen extends StatelessWidget {
+  final double alto;
+
+  const LogoMiDoyangImagen({super.key, this.alto = 40});
+
+  /// Proporción del archivo `logo_mi_doyang_sin_fondo.png` (782 × 265).
+  static const double proporcion = 782 / 265;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: alto,
+        width: alto * proporcion,
+        child: Image.asset(
+          'assets/imagenes/logo_mi_doyang_sin_fondo.png',
+          key: const Key('logo-mi-doyang-imagen'),
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          semanticLabel: 'Mi Doyang By Cupa',
+          errorBuilder: (_, _, _) => LogoMiDoyang(altoPersonalizado: alto),
+        ),
+      );
+}
+
 /// Muestra el logo personalizado de la academia si fue cargado, o el logo
 /// oficial [LogoMiDoyang] por defecto.
 class LogoAcademia extends StatelessWidget {

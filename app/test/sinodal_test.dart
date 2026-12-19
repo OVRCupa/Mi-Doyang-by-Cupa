@@ -713,11 +713,20 @@ void main() {
           ),
         );
         Future<void> tocar(String llave) async {
-          await tester.tap(find.byKey(Key(llave)));
+          final f = find.byKey(Key(llave));
+          await tester.ensureVisible(f);
+          await tester.pumpAndSettle();
+          await tester.tap(f);
           await tester.pumpAndSettle();
         }
 
-        await tocar('examen-datos');
+        // Solo tres botones arriba: Ajustes, Nuevo grupo y Agregar alumnos.
+        expect(find.byKey(const Key('examen-ajustes')), findsOneWidget);
+        expect(find.byKey(const Key('examen-grupos-btn')), findsOneWidget);
+        expect(find.byKey(const Key('examen-agregar-alumnos')), findsOneWidget);
+        expect(find.byKey(const Key('examen-datos')), findsNothing);
+
+        await tocar('examen-ajustes');
         await tester.enterText(find.byKey(const Key('examen-datos-fecha')), '2027-02-31');
         await tocar('examen-datos-guardar');
         expect(find.textContaining('Escribe la fecha así'), findsOneWidget);
@@ -727,12 +736,14 @@ void main() {
           container.read(controladorDoyangProvider).motor.convocatoriasExamen.first.fechaIso,
           '2027-03-20',
         );
+        await tocar('examen-ajustes');
         await tocar('examen-agregar-bloque');
         await tester.enterText(find.byKey(const Key('bloque-fin')), '08:00');
         await tocar('bloque-guardar');
         expect(find.textContaining('terminar después de empezar'), findsOneWidget);
         await tester.enterText(find.byKey(const Key('bloque-fin')), '10:30');
         await tocar('bloque-guardar');
+        await tocar('examen-ajustes-cancelar');
         await tocar('examen-todos-al-1');
         MotorDoyang motor() => container.read(controladorDoyangProvider).motor;
         expect(
@@ -741,9 +752,95 @@ void main() {
         );
         await tocar('examen-asistencia-alumno-mateo');
         expect(find.text('Faltó'), findsOneWidget);
+        await tocar('examen-ajustes');
         await tocar('examen-fijar-numeros');
         await tocar('examen-confirmar-fijar');
+        await tocar('examen-datos-guardar');
         expect(motor().convocatoriasExamen.first.numerosFijos, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final ancho in <double>[360, 1200]) {
+      testWidgets('18 · los grupos del examen se ven en tablero y se mueve con "Mover a" a $ancho',
+          (tester) async {
+        await tester.binding.setSurfaceSize(Size(ancho, 2400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final c = container.read(controladorDoyangProvider.notifier);
+        MotorDoyang motor() => container.read(controladorDoyangProvider).motor;
+        final conv = motor().convocatoriasExamen.first;
+        c.organizarBloquesExamen(convocatoriaId: conv.id, bloques: const <BloqueExamen>[]);
+        for (final a in <String>['alumno-mateo', 'alumno-sofia']) {
+          c.inscribirAExamen(
+            convocatoriaId: conv.id,
+            alumnoId: a,
+            consentimientoTutorAceptado: true,
+            excepcionAutorizada: true,
+            motivoExcepcionOpcional: 'Prueba',
+          );
+        }
+        expect(c.guardarGrupoExamen(convocatoriaId: conv.id, nombre: 'Infantil'), isTrue);
+        expect(c.guardarGrupoExamen(convocatoriaId: conv.id, nombre: 'Adultos'), isTrue);
+        final grupos = motor().convocatoriasExamen.first.gruposExamen;
+        final inscritos =
+            motor().inscripcionesExamen.where((i) => i.convocatoriaId == conv.id).toList();
+        c.moverInscripcionesAGrupoExamen(
+          convocatoriaId: conv.id,
+          inscripcionIds: inscritos.map((i) => i.id).toList(),
+          grupoExamenId: grupos.first.id,
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: construirTemaDoyang(colorPrimarioHex: '#1644AD'),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final e = ref.watch(controladorDoyangProvider);
+                      return OrganizarExamen(
+                        estado: e,
+                        ctrl: c,
+                        convocatoria: e.motor.convocatoriasExamen.first,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('tablero-grupos-examen')), findsOneWidget);
+        expect(find.byKey(Key('columna-grupo-${grupos.first.id}')), findsOneWidget);
+        expect(find.byKey(Key('columna-grupo-${grupos.last.id}')), findsOneWidget);
+        expect(find.byKey(const Key('columna-grupo-sin-grupo')), findsNothing);
+        expect(find.textContaining('2 alumnos'), findsWidgets);
+
+        final tarjeta = find.byKey(Key('tarjeta-grupo-${inscritos.first.id}'));
+        await tester.ensureVisible(tarjeta);
+        await tester.pumpAndSettle();
+        await tester.tap(tarjeta);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('mover-a-${grupos.last.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mover-a-confirmar')));
+        await tester.pumpAndSettle();
+
+        final movida = motor()
+            .inscripcionesExamen
+            .firstWhere((i) => i.id == inscritos.first.id);
+        expect(movida.grupoExamenIdOpcional, grupos.last.id);
+        expect(
+          find.descendant(
+            of: find.byKey(Key('columna-grupo-${grupos.last.id}')),
+            matching: find.byKey(Key('tarjeta-grupo-${inscritos.first.id}')),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       });
     }

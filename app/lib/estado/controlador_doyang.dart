@@ -2674,7 +2674,33 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         grupoExamenId: grupoExamenId,
         rolActor: _rolOperativoAdmin,
       );
-      _persistir(exito: 'Alumno(s) movido(s) de grupo de examen.');
+      _persistir(
+        exito: inscripcionIds.length == 1
+            ? 'Alumno movido de grupo de examen.'
+            : '${inscripcionIds.length} alumnos movidos de grupo de examen.',
+      );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  /// 18 · Interruptor "Usar grupos como bloques" de Ajustes del examen.
+  bool cambiarGruposComoBloques({
+    required String convocatoriaId,
+    required bool activo,
+  }) {
+    try {
+      state.motor.cambiarGruposComoBloques(
+        convocatoriaId: convocatoriaId,
+        activo: activo,
+      );
+      _persistir(
+        exito: activo
+            ? 'Cada grupo del examen es ahora su bloque.'
+            : 'Los grupos ya no mueven a los alumnos de bloque.',
+      );
       return true;
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));

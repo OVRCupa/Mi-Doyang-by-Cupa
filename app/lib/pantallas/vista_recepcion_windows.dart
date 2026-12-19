@@ -63,6 +63,9 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   /// Examen que se eligió ver. Sin elegir, se ve el que toca.
   String? _examenElegidoId;
 
+  /// 18 · "+ Agregar alumnos" del tablero lleva a la lista de inscripción.
+  final _llaveInscripcionExamen = GlobalKey();
+
   // Controles de inscripción rápida a torneo en Recepción
   String? _alumnoTorneoSeleccionadoId;
   ModalidadTorneo _modalidadTorneoRecepcion = ModalidadTorneo.ambas;
@@ -1174,10 +1177,23 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               estado: estado,
               ctrl: ctrl,
               convocatoria: convocatoria,
+              alAgregarAlumnos: () {
+                ctrl.actualizarFiltroExamenes('todos');
+                final destino = _llaveInscripcionExamen.currentContext;
+                if (destino != null) {
+                  Scrollable.ensureVisible(
+                    destino,
+                    duration: MediaQuery.of(context).disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 300),
+                  );
+                }
+              },
             ),
           ),
           const SizedBox(height: 14),
           _TarjetaSeccion(
+            key: _llaveInscripcionExamen,
             titulo: '${convocatoria.titulo} · ${fechaLegible(convocatoria.fechaIso)}',
             subtitulo: 'Sinodal: ${convocatoria.sinodal}',
             accionEncabezado: Wrap(
@@ -2754,6 +2770,7 @@ class _TarjetaSeccion extends StatelessWidget {
   final Widget hijo;
 
   const _TarjetaSeccion({
+    super.key,
     required this.titulo,
     this.subtitulo,
     this.accionEncabezado,

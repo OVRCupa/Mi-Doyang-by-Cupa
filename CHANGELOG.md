@@ -1,5 +1,11 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.9.0] · Modificaciones v8 (19 dic)
+- **Logo de Mi Doyang en imagen (puntos 5 y 14):** la barra superior de la PC y el encabezado del celular usan el logo sin fondo. En PC queda a la derecha del nombre de la academia, separado por una línea; ya no sale repetido junto a "Sincronizado". En el celular la sesión muestra solo el rol. También se usa en la pantalla del sinodal y al pie del Inicio.
+- **Grupos del examen en tablero (punto 18):** cada grupo es una columna con sus alumnos (número, nombre y cinta). En PC se arrastra la tarjeta a otro grupo; en el celular se toca y se elige "Mover a". Arriba quedan solo tres botones: Ajustes, Nuevo grupo y Agregar alumnos. Fecha, sinodal, mínima, rubros, "Usar grupos como bloques", agregar bloque y fijar números viven en Ajustes. Los grupos vacíos con nombre repetido ya no aparecen y al crear un examen no se duplican.
+- **Nueva ventana de calificar (punto 19, W2):** un rubro a la vez con números grandes, ½ para medio punto y avance solo al siguiente rubro. Muestra el promedio parcial. Nada se guarda hasta "Guardar y volver"; al cerrar con cambios pregunta si se guardan. Se abre desde el Tablero y desde Por fila, y al guardar regresa a la vista que se estaba usando.
+- Pruebas: core 138, app 166.
+
 ## [Sin publicar]
 - **Prueba con 50 alumnos ficticios en tamaño Galaxy Tab S9:** el 10 y el +½ ya caben en la tarjeta; "QR del sinodal" está arriba, junto a "Nuevo examen"; aprobar desde recepción a quien tiene bloque pide confirmar. Al pedir las notas de 0 a 4 se cambian por las de 5 a 10, sin recortarse. Los avisos de la tablet ya no recorren la pantalla.
 - **Hermanos menores:** cada alta pide su propia declaración de patria potestad.

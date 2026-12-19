@@ -186,6 +186,31 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     if (_paginas.hasClients) _paginas.jumpToPage(0);
   }
 
+  /// 19 · Abre la ventana de calificar de un alumno. Al cerrarla se queda en la
+  /// vista que se estaba usando (Tablero o Por fila), en el mismo lugar.
+  Future<void> _abrirVentana(InscripcionExamen insc) {
+    final celular = MediaQuery.sizeOf(context).width < 600;
+    return showDialog<bool>(
+      context: context,
+      useSafeArea: !celular,
+      builder: (_) => _VentanaCalificarAlumno(
+        insc: insc,
+        datos: widget.datosDe(insc),
+        firmado: widget.convocatoria.bloque(widget.bloque)?.firmado ?? false,
+        bloqueDatos: widget.convocatoria.bloque(widget.bloque),
+        numeroBloque: widget.bloque,
+        rubrosActivos: widget.convocatoria.rubrosActivos,
+        academiaNombre: widget.academiaNombre,
+        academiaLogoBase64: widget.academiaLogoBase64,
+        convocatoriaTitulo: widget.convocatoria.titulo,
+        pantallaCompleta: celular,
+        alCalificar: widget.alCalificar,
+        alGuardarComentario: widget.alGuardarComentario,
+        alMarcarDestacado: widget.alMarcarDestacado,
+      ),
+    );
+  }
+
   Future<void> _editarComentarioGeneral(String actual) async {
     final guardado = await showDialog<String>(
       context: context,
@@ -295,25 +320,8 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
               rubrosActivos: widget.convocatoria.rubrosActivos,
               alReordenar: widget.alReordenar,
               alMarcarDestacado: widget.alMarcarDestacado,
-              alTocarAlumno: (indice) {
-                showDialog<void>(
-                  context: context,
-                  builder: (_) => _DialogoCalificarAlumnoTablero(
-                    alumnos: delBloqueOrdenados,
-                    indiceInicial: indice,
-                    datosDe: widget.datosDe,
-                    firmado: firmado,
-                    bloqueDatos: bloque,
-                    rubrosActivos: widget.convocatoria.rubrosActivos,
-                    academiaNombre: widget.academiaNombre,
-                    academiaLogoBase64: widget.academiaLogoBase64,
-                    convocatoriaTitulo: widget.convocatoria.titulo,
-                    alCalificar: widget.alCalificar,
-                    alGuardarComentario: widget.alGuardarComentario,
-                    alMarcarDestacado: widget.alMarcarDestacado,
-                  ),
-                );
-              },
+              alTocarAlumno: (indice) =>
+                  _abrirVentana(delBloqueOrdenados[indice]),
             ),
           ),
           if (widget.alGuardarComentarioGeneral != null) ...<Widget>[
@@ -470,6 +478,8 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                                           alComentar: widget.alComentar == null
                                               ? null
                                               : () => widget.alComentar!(alumnosFila[i], _seccion),
+                                          alAbrir: () =>
+                                              _abrirVentana(alumnosFila[i]),
                                         ),
                                       ),
                                     )
@@ -700,6 +710,9 @@ class _TarjetaCalificacion extends StatefulWidget {
   final ValueChanged<double> alCalificar;
   final VoidCallback? alComentar;
 
+  /// 19 · Abre la ventana de calificar de este alumno.
+  final VoidCallback? alAbrir;
+
   const _TarjetaCalificacion({
     super.key,
     required this.insc,
@@ -708,6 +721,7 @@ class _TarjetaCalificacion extends StatefulWidget {
     required this.bloqueado,
     required this.alCalificar,
     this.alComentar,
+    this.alAbrir,
   });
 
   @override
@@ -807,14 +821,35 @@ class _TarjetaCalificacionState extends State<_TarjetaCalificacion> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    ExcludeSemantics(
-                      child: Text(
-                        nombre,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                    if (widget.alAbrir != null)
+                      InkWell(
+                        key: Key('abrir-ventana-${insc.id}'),
+                        onTap: widget.alAbrir,
+                        borderRadius: BorderRadius.circular(6),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              nombre,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TipografiaDoyang.celda(
+                                peso: FontWeight.w700,
+                              ).copyWith(decoration: TextDecoration.underline),
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      ExcludeSemantics(
+                        child: Text(
+                          nombre,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                        ),
                       ),
-                    ),
                     const SizedBox(height: DimensionesDoyang.espacioXs),
                     ExcludeSemantics(
                       child: Align(
@@ -1037,21 +1072,6 @@ class _TableroBloqueExamen extends StatelessWidget {
     final movido = ids.removeAt(origen);
     ids.insert(destino, movido);
     alReordenar!(ids);
-  }
-
-  static String _etiquetaCortoSeccion(SeccionExamen s) {
-    switch (s) {
-      case SeccionExamen.soguiKisul:
-        return 'Básicos';
-      case SeccionExamen.balKisul:
-        return 'Pateo';
-      case SeccionExamen.poomsae:
-        return 'Poomsae';
-      case SeccionExamen.sonKisul:
-        return 'Defensa';
-      case SeccionExamen.kyokPa:
-        return 'Kyok pa';
-    }
   }
 
   @override
@@ -1289,16 +1309,26 @@ class _TableroBloqueExamen extends StatelessWidget {
   }
 }
 
-class _DialogoCalificarAlumnoTablero extends StatefulWidget {
-  final List<InscripcionExamen> alumnos;
-  final int indiceInicial;
-  final DatosAlumnoExamen Function(InscripcionExamen) datosDe;
+/// 19 · Ventana de calificar (opción W2): un rubro a la vez con números
+/// grandes. Al tocar un número se apunta esa calificación y pasa sola al
+/// siguiente rubro que falta. Nada se manda hasta "Guardar y volver"; al
+/// guardar se cierra y regresa a la vista que se estaba usando (Tablero o
+/// Por fila).
+///
+/// PC y tablet: dos columnas (rubros a la izquierda, teclado de 6 por fila a la
+/// derecha). Celular (`< 600 px`): pantalla completa con los rubros en píldoras
+/// y teclado de 4 columnas.
+class _VentanaCalificarAlumno extends StatefulWidget {
+  final InscripcionExamen insc;
+  final DatosAlumnoExamen datos;
   final bool firmado;
   final BloqueExamen? bloqueDatos;
+  final int numeroBloque;
   final List<SeccionExamen> rubrosActivos;
   final String? academiaNombre;
   final String? academiaLogoBase64;
   final String? convocatoriaTitulo;
+  final bool pantallaCompleta;
   final void Function(InscripcionExamen insc, SeccionExamen seccion, double calificacion)
       alCalificar;
   final void Function(
@@ -1308,46 +1338,59 @@ class _DialogoCalificarAlumnoTablero extends StatefulWidget {
   )? alGuardarComentario;
   final void Function(String inscripcionId)? alMarcarDestacado;
 
-  const _DialogoCalificarAlumnoTablero({
-    required this.alumnos,
-    required this.indiceInicial,
-    required this.datosDe,
+  const _VentanaCalificarAlumno({
+    required this.insc,
+    required this.datos,
     required this.firmado,
-    this.bloqueDatos,
-    this.rubrosActivos = SeccionExamen.values,
-    this.academiaNombre,
-    this.academiaLogoBase64,
-    this.convocatoriaTitulo,
+    required this.bloqueDatos,
+    required this.numeroBloque,
+    required this.rubrosActivos,
+    required this.academiaNombre,
+    required this.academiaLogoBase64,
+    required this.convocatoriaTitulo,
+    required this.pantallaCompleta,
     required this.alCalificar,
     this.alGuardarComentario,
     this.alMarcarDestacado,
   });
 
   @override
-  State<_DialogoCalificarAlumnoTablero> createState() =>
-      _DialogoCalificarAlumnoTableroState();
+  State<_VentanaCalificarAlumno> createState() => _VentanaCalificarAlumnoState();
 }
 
-class _DialogoCalificarAlumnoTableroState
-    extends State<_DialogoCalificarAlumnoTablero> {
-  late int _indiceAlumno;
-  SeccionExamen _seccion = SeccionExamen.soguiKisul;
-  late final TextEditingController _comentarioCtrl;
-  final Map<String, Map<SeccionExamen, double>> _cacheLocal =
-      <String, Map<SeccionExamen, double>>{};
+class _VentanaCalificarAlumnoState extends State<_VentanaCalificarAlumno> {
+  late final Map<SeccionExamen, double> _notasOriginales;
+  late final Map<SeccionExamen, String> _comentariosOriginales;
+  late final Map<SeccionExamen, double> _notas;
+  late final Map<SeccionExamen, String> _comentarios;
+  late SeccionExamen _actual;
+  late bool _destacado;
+  final _comentarioCtrl = TextEditingController();
+  bool _medio = false;
+  bool _preguntando = false;
 
-  late String? _destacadoId;
+  List<SeccionExamen> get _rubros => widget.rubrosActivos;
 
   @override
   void initState() {
     super.initState();
-    _indiceAlumno = widget.indiceInicial;
-    _destacadoId = widget.bloqueDatos?.destacadoInscripcionIdOpcional;
-    if (!widget.rubrosActivos.contains(_seccion)) {
-      _seccion = widget.rubrosActivos.first;
-    }
-    _comentarioCtrl = TextEditingController();
-    _cargarComentarioDeAlumno();
+    final ev = widget.insc.evaluacionOpcional;
+    _notasOriginales = <SeccionExamen, double>{
+      for (final s in _rubros)
+        s: ?ev?.calificaciones[s],
+    };
+    _comentariosOriginales = <SeccionExamen, String>{
+      for (final s in _rubros) s: ev?.notasPorSeccion[s] ?? '',
+    };
+    _notas = Map<SeccionExamen, double>.of(_notasOriginales);
+    _comentarios = Map<SeccionExamen, String>.of(_comentariosOriginales);
+    _actual = _rubros.firstWhere(
+      (s) => !_notas.containsKey(s),
+      orElse: () => _rubros.first,
+    );
+    _comentarioCtrl.text = _comentarios[_actual] ?? '';
+    _destacado =
+        widget.bloqueDatos?.destacadoInscripcionIdOpcional == widget.insc.id;
   }
 
   @override
@@ -1356,293 +1399,718 @@ class _DialogoCalificarAlumnoTableroState
     super.dispose();
   }
 
-  InscripcionExamen get _alumnoActual => widget.alumnos[_indiceAlumno];
-
-  void _cargarComentarioDeAlumno() {
-    final eval = _alumnoActual.evaluacionOpcional;
-    final notaSeccion = eval?.notasPorSeccion[_seccion] ?? '';
-    _comentarioCtrl.text =
-        notaSeccion.isNotEmpty ? notaSeccion : (eval?.observaciones ?? '');
-  }
-
-  double? _calificacionActual(SeccionExamen s) {
-    final local = _cacheLocal[_alumnoActual.id]?[s];
-    if (local != null) return local;
-    return _alumnoActual.evaluacionOpcional?.calificaciones[s];
-  }
-
-  void _seleccionarCalificacion(double valor) {
-    if (widget.firmado) return;
-    final insc = _alumnoActual;
-    widget.alCalificar(insc, _seccion, valor);
-    setState(() {
-      _cacheLocal.putIfAbsent(insc.id, () => <SeccionExamen, double>{})[_seccion] =
-          valor;
-      final actualIdx = widget.rubrosActivos.indexOf(_seccion);
-      if (actualIdx + 1 < widget.rubrosActivos.length) {
-        _seccion = widget.rubrosActivos[actualIdx + 1];
-        _cargarComentarioDeAlumno();
+  bool get _hayCambios {
+    _comentarios[_actual] = _comentarioCtrl.text;
+    for (final s in _rubros) {
+      if (_notas[s] != _notasOriginales[s]) return true;
+      if ((_comentarios[s] ?? '').trim() != (_comentariosOriginales[s] ?? '').trim()) {
+        return true;
       }
-    });
+    }
+    return false;
   }
 
-  void _cambiarAlumno(int nuevoIndice) {
+  void _irA(SeccionExamen s) {
     setState(() {
-      _indiceAlumno = nuevoIndice;
-      _seccion = widget.rubrosActivos.first;
-      _cargarComentarioDeAlumno();
+      _comentarios[_actual] = _comentarioCtrl.text;
+      _actual = s;
+      _medio = false;
+      _comentarioCtrl.text = _comentarios[s] ?? '';
     });
   }
 
-  double? _calificacionFirmadaAntes(String inscId, SeccionExamen seccion) {
-    if (widget.bloqueDatos?.reabierto != true) return null;
-    final rawEvals = widget.bloqueDatos?.respaldoAntesReabrirOpcional?['evaluaciones'];
-    if (rawEvals is! Map || rawEvals[inscId] is! Map) return null;
-    final prev = EvaluacionExamen.fromJson(
-      Map<String, dynamic>.from(rawEvals[inscId] as Map),
-    );
-    return prev.calificaciones[seccion];
+  void _tocarNumero(int n) {
+    if (widget.firmado) return;
+    final valor = n + (_medio && n < 10 ? 0.5 : 0.0);
+    _notas[_actual] = valor;
+    _comentarios[_actual] = _comentarioCtrl.text;
+    final i = _rubros.indexOf(_actual);
+    // El siguiente que falte, empezando después del actual.
+    SeccionExamen? siguiente;
+    for (var k = 1; k < _rubros.length; k++) {
+      final s = _rubros[(i + k) % _rubros.length];
+      if (!_notas.containsKey(s)) {
+        siguiente = s;
+        break;
+      }
+    }
+    setState(() => _medio = false);
+    if (siguiente != null) _irA(siguiente);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final insc = _alumnoActual;
-    final datos = widget.datosDe(insc);
-    final actual = _calificacionActual(_seccion);
-    final esDestacado = _destacadoId == insc.id;
-    final firmadaAntes = _calificacionFirmadaAntes(insc.id, _seccion);
-    final logoB64 = widget.academiaLogoBase64;
+  void _anterior() {
+    final i = _rubros.indexOf(_actual);
+    if (i > 0) _irA(_rubros[i - 1]);
+  }
 
-    return AlertDialog(
-      title: Row(
-        children: <Widget>[
-          if (logoB64 != null && logoB64.isNotEmpty) ...<Widget>[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.memory(
-                base64Decode(logoB64),
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if ((widget.academiaNombre ?? '').isNotEmpty ||
-                    (widget.convocatoriaTitulo ?? '').isNotEmpty)
-                  Text(
-                    [
-                      if ((widget.academiaNombre ?? '').isNotEmpty)
-                        widget.academiaNombre!,
-                      if ((widget.convocatoriaTitulo ?? '').isNotEmpty)
-                        widget.convocatoriaTitulo!,
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TipografiaDoyang.metadato(),
-                  ),
-                Text(
-                  '#${insc.numeroOpcional ?? _indiceAlumno + 1} · ${datos.nombre}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                BeltWidget(grado: datos.grado, minimalista: true),
-              ],
-            ),
+  void _guardar() {
+    _comentarios[_actual] = _comentarioCtrl.text;
+    if (!widget.firmado) {
+      for (final s in _rubros) {
+        final v = _notas[s];
+        if (v != null && v != _notasOriginales[s]) {
+          widget.alCalificar(widget.insc, s, v);
+        }
+        final c = (_comentarios[s] ?? '').trim();
+        if (widget.alGuardarComentario != null &&
+            c != (_comentariosOriginales[s] ?? '').trim()) {
+          widget.alGuardarComentario!(widget.insc, s, c);
+        }
+      }
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  Future<void> _cerrar() async {
+    if (widget.firmado || !_hayCambios) {
+      Navigator.of(context).pop(false);
+      return;
+    }
+    if (_preguntando) return;
+    _preguntando = true;
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Guardar los cambios de este alumno?'),
+        content: Text(
+          'Calificaste o comentaste a ${widget.datos.nombre} y todavía no se guarda.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const Key('calificar-descartar'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No guardar'),
           ),
-          IconButton(
-            tooltip: 'Cerrar',
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close_rounded),
+          FilledButton(
+            key: const Key('calificar-guardar-al-cerrar'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Guardar'),
           ),
         ],
       ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
+    );
+    _preguntando = false;
+    if (!mounted || guardar == null) return;
+    if (guardar) {
+      _guardar();
+    } else {
+      Navigator.of(context).pop(false);
+    }
+  }
+
+  double? get _promedioParcial {
+    final vals = <double>[
+      for (final s in _rubros)
+        ?_notas[s],
+    ];
+    if (vals.isEmpty) return null;
+    return vals.reduce((a, b) => a + b) / vals.length;
+  }
+
+  double? _firmadaAntes(SeccionExamen s) {
+    if (widget.bloqueDatos?.reabierto != true) return null;
+    final raw = widget.bloqueDatos?.respaldoAntesReabrirOpcional?['evaluaciones'];
+    if (raw is! Map || raw[widget.insc.id] is! Map) return null;
+    final prev = EvaluacionExamen.fromJson(
+      Map<String, dynamic>.from(raw[widget.insc.id] as Map),
+    );
+    return prev.calificaciones[s];
+  }
+
+  static String _texto(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+  // ── Piezas ────────────────────────────────────────────────────────────────
+
+  Widget _encabezado({required bool celular}) {
+    final insc = widget.insc;
+    final datos = widget.datos;
+    Uint8List? logo;
+    final b64 = widget.academiaLogoBase64?.trim();
+    if (b64 != null && b64.isNotEmpty) {
+      try {
+        logo = base64Decode(b64.contains(',') ? b64.split(',').last : b64);
+      } on FormatException {
+        logo = null;
+      }
+    }
+    final nombreAcademia = (widget.academiaNombre ?? '').trim();
+    final iniciales = nombreAcademia
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .map((p) => p[0].toUpperCase())
+        .join();
+    final lado = celular ? 40.0 : 48.0;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Container(
+          width: lado,
+          height: lado,
+          decoration: BoxDecoration(
+            color: ColoresDoyang.fondoAzulSuave,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          clipBehavior: Clip.antiAlias,
+          alignment: Alignment.center,
+          child: logo != null
+              ? Image.memory(logo, width: lado, height: lado, fit: BoxFit.cover)
+              : Text(
+                  iniciales.isEmpty ? 'MD' : iniciales,
+                  style: TipografiaDoyang.etiqueta(
+                    color: ColoresDoyang.tintaCinturonNegro,
+                  ),
+                ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              if (widget.alMarcarDestacado != null && !widget.firmado) ...<Widget>[
-                InkWell(
-                  key: const Key('modal-destacado-bloque'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () {
-                    widget.alMarcarDestacado!(insc.id);
-                    setState(() {
-                      _destacadoId = _destacadoId == insc.id ? null : insc.id;
-                    });
+              Text(
+                <String>[
+                  if (nombreAcademia.isNotEmpty) nombreAcademia,
+                  '#${insc.numeroOpcional ?? ''}',
+                  if ((widget.convocatoriaTitulo ?? '').isNotEmpty)
+                    widget.convocatoriaTitulo!,
+                  'Bloque ${widget.numeroBloque}',
+                ].join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TipografiaDoyang.metadato(),
+              ),
+              Text(
+                datos.nombre,
+                key: const Key('calificar-nombre-alumno'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Oswald',
+                  fontSize: celular ? 20 : 26,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                  color: ColoresDoyang.tintaCinturonNegro,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: <Widget>[
+                  MuestraCinta(grado: datos.grado),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '${datos.grado.codigo} · ${datos.grado.nombre.replaceFirst('Cinta ', '')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (widget.alMarcarDestacado != null)
+          IconButton(
+            key: const Key('modal-destacado-bloque'),
+            tooltip: _destacado
+                ? 'Quitar como destacado del bloque'
+                : '★ Destacado del bloque',
+            isSelected: _destacado,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: widget.firmado
+                ? null
+                : () {
+                    widget.alMarcarDestacado!(widget.insc.id);
+                    setState(() => _destacado = !_destacado);
                   },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: esDestacado
-                          ? ColoresDoyang.fondoAmbarSuave
-                          : ColoresDoyang.papelDobok,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: esDestacado
-                            ? ColoresDoyang.ambarTatami
-                            : ColoresDoyang.bordePiedra,
+            icon: Icon(
+              _destacado ? Icons.star_rounded : Icons.star_border_rounded,
+              size: 28,
+              color: _destacado
+                  ? ColoresDoyang.ambarTatami
+                  : ColoresDoyang.tintaGrafito,
+            ),
+          ),
+        IconButton(
+          key: const Key('calificar-cerrar'),
+          tooltip: 'Cerrar',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: _cerrar,
+          icon: const Icon(Icons.close_rounded),
+        ),
+      ],
+    );
+  }
+
+  Widget _filaRubro(SeccionExamen s) {
+    final nota = _notas[s];
+    final actual = s == _actual;
+    final fondo = actual
+        ? ColoresDoyang.tintaCinturonNegro
+        : nota != null
+            ? ColoresDoyang.fondoJadeSuave
+            : Colors.white;
+    final tinta = actual
+        ? Colors.white
+        : nota != null
+            ? ColoresDoyang.jadeAprobado
+            : ColoresDoyang.tintaCinturonNegro;
+    return Material(
+      color: fondo,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: actual || nota != null
+              ? Colors.transparent
+              : ColoresDoyang.bordePiedra,
+        ),
+      ),
+      child: InkWell(
+        key: Key('modal-seccion-${s.clave}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _irA(s),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        s.descripcion,
+                        style: TipografiaDoyang.celda(color: tinta, peso: FontWeight.w700),
                       ),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          esDestacado
-                              ? Icons.star_rounded
-                              : Icons.star_border_rounded,
-                          color: esDestacado
-                              ? ColoresDoyang.ambarTatami
-                              : ColoresDoyang.tintaGrafito,
+                      Text(
+                        s.nombre,
+                        style: TipografiaDoyang.metadato(
+                          color: tinta.withValues(alpha: 0.85),
                         ),
-                        const SizedBox(width: 8),
-                        const Expanded(child: Text('★ Destacado del bloque')),
-                        Text(
-                          esDestacado ? 'Marcado' : 'Marcar',
-                          style: TipografiaDoyang.metadato(
-                            peso: FontWeight.w700,
-                            color: esDestacado
-                                ? ColoresDoyang.ambarTatami
-                                : ColoresDoyang.tintaGrafito,
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  nota == null ? (actual ? '●' : '') : _texto(nota),
+                  style: TextStyle(
+                    fontFamily: 'Oswald',
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: tinta,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pildoraRubro(SeccionExamen s) {
+    final nota = _notas[s];
+    final actual = s == _actual;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Material(
+        color: actual
+            ? ColoresDoyang.tintaCinturonNegro
+            : nota != null
+                ? ColoresDoyang.fondoJadeSuave
+                : Colors.white,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: actual || nota != null
+                ? Colors.transparent
+                : ColoresDoyang.bordePiedra,
+          ),
+        ),
+        child: InkWell(
+          key: Key('modal-seccion-${s.clave}'),
+          customBorder: const StadiumBorder(),
+          onTap: () => _irA(s),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Text(
+                nota == null ? s.descripcion : '${s.descripcion} ${_texto(nota)}',
+                style: TipografiaDoyang.celda(
+                  color: actual
+                      ? Colors.white
+                      : nota != null
+                          ? ColoresDoyang.jadeAprobado
+                          : ColoresDoyang.tintaCinturonNegro,
+                  peso: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _promedio() {
+    final p = _promedioParcial;
+    final hechos = _rubros.where(_notas.containsKey).length;
+    return Container(
+      key: const Key('calificar-promedio-parcial'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: ColoresDoyang.papelDobok,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              '$hechos de ${_rubros.length} rubros · Promedio parcial',
+              style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+            ),
+          ),
+          Text(
+            p == null ? '—' : p.toStringAsFixed(1),
+            style: const TextStyle(
+              fontFamily: 'Oswald',
+              fontSize: 26,
+              fontWeight: FontWeight.w700,
+              color: ColoresDoyang.jadeAprobado,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _teclado({required int columnas, required double alto}) {
+    final nota = _notas[_actual];
+    final botones = <Widget>[
+      for (var n = 0; n <= 10; n++)
+        _BotonTecladoNota(
+          llave: Key('modal-nota-$n'),
+          texto: '$n',
+          etiqueta: 'Poner $n en ${_actual.descripcion}',
+          elegido: nota != null && nota.floor() == n,
+          alto: alto,
+          alTocar: widget.firmado ? null : () => _tocarNumero(n),
+        ),
+      _BotonTecladoNota(
+        llave: const Key('modal-nota-medio'),
+        texto: '½',
+        etiqueta: _medio
+            ? 'Quitar el medio punto del siguiente número'
+            : 'Sumar medio punto al siguiente número',
+        elegido: _medio,
+        medio: true,
+        alto: alto,
+        alTocar: widget.firmado ? null : () => setState(() => _medio = !_medio),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, c) {
+        const separacion = 10.0;
+        final ancho = (c.maxWidth - separacion * (columnas - 1)) / columnas;
+        return Wrap(
+          spacing: separacion,
+          runSpacing: separacion,
+          children: <Widget>[
+            for (final b in botones) SizedBox(width: ancho, child: b),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _rubroActualTitulo({required bool celular}) {
+    final i = _rubros.indexOf(_actual) + 1;
+    final firmada = _firmadaAntes(_actual);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 8,
+          children: <Widget>[
+            Text.rich(
+              TextSpan(
+                children: <InlineSpan>[
+                  TextSpan(
+                    text: _actual.descripcion,
+                    style: TextStyle(
+                      fontFamily: 'Oswald',
+                      fontSize: celular ? 24 : 26,
+                      fontWeight: FontWeight.w700,
+                      color: ColoresDoyang.tintaCinturonNegro,
+                    ),
+                  ),
+                  TextSpan(
+                    text: ' · rubro $i de ${_rubros.length}',
+                    style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+                  ),
+                ],
+              ),
+            ),
+            if (!celular)
+              Text(
+                widget.firmado
+                    ? 'Bloque firmado: las calificaciones ya no cambian.'
+                    : 'Al tocar un número pasa solo al siguiente rubro',
+                style: TipografiaDoyang.metadato(),
+              ),
+          ],
+        ),
+        if (firmada != null) ...<Widget>[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: ColoresDoyang.fondoAmbarSuave,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              'Calificación firmada antes en ${_actual.descripcion}: ${_texto(firmada)}',
+              style: TipografiaDoyang.metadato(
+                color: ColoresDoyang.ambarTatami,
+                peso: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _comentario() => TextField(
+        key: const Key('modal-comentario-examen'),
+        controller: _comentarioCtrl,
+        enabled: !widget.firmado,
+        minLines: 1,
+        maxLines: 3,
+        decoration: InputDecoration(
+          labelText: 'Comentario de ${_actual.descripcion} (opcional)',
+        ),
+      );
+
+  Widget _botonesAbajo() => Row(
+        children: <Widget>[
+          Expanded(
+            child: OutlinedButton(
+              key: const Key('calificar-rubro-anterior'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+              ),
+              onPressed: _rubros.indexOf(_actual) > 0 ? _anterior : null,
+              child: const Text('‹ Rubro anterior'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 2,
+            child: FilledButton(
+              key: const Key('calificar-guardar-y-volver'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+                backgroundColor: ColoresDoyang.tintaCinturonNegro,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: widget.firmado ? () => Navigator.of(context).pop(false) : _guardar,
+              child: Text(widget.firmado ? 'Volver' : 'Guardar y volver'),
+            ),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final celular = widget.pantallaCompleta;
+    final cuerpo = celular
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 6, 6),
+                child: _encabezado(celular: true),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                child: Row(children: <Widget>[for (final s in _rubros) _pildoraRubro(s)]),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      _rubroActualTitulo(celular: true),
+                      const SizedBox(height: 12),
+                      _teclado(columnas: 4, alto: 64),
+                      const SizedBox(height: 12),
+                      _comentario(),
+                      const SizedBox(height: 12),
+                      _promedio(),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                child: _botonesAbajo(),
+              ),
+            ],
+          )
+        : Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _encabezado(celular: false),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 250,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              for (final s in _rubros) ...<Widget>[
+                                _filaRubro(s),
+                                const SizedBox(height: 8),
+                              ],
+                              _promedio(),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 18),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _rubroActualTitulo(celular: false),
+                              const SizedBox(height: 14),
+                              _teclado(columnas: 6, alto: 72),
+                              const SizedBox(height: 14),
+                              _comentario(),
+                              const SizedBox(height: 14),
+                              _botonesAbajo(),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Al guardar, la ventana se cierra y regresas a la vista que estabas usando.',
+                                style: TipografiaDoyang.metadato(),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
               ],
-              if (firmadaAntes != null) ...<Widget>[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ColoresDoyang.fondoAmbarSuave,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Calificación firmada en ${_TableroBloqueExamen._etiquetaCortoSeccion(_seccion)}: ${firmadaAntes.toInt()}',
-                    style: TipografiaDoyang.metadato(
-                      color: ColoresDoyang.ambarTatami,
-                      peso: FontWeight.w700,
-                    ),
-                  ),
+            ),
+          );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cerrar();
+      },
+      child: celular
+          ? Dialog.fullscreen(
+              backgroundColor: Colors.white,
+              child: SafeArea(child: cuerpo),
+            )
+          : Dialog(
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: cuerpo,
+              ),
+            ),
+    );
+  }
+}
+
+/// Botón grande del teclado de calificar (72 px en PC y tablet, 64 px en celular).
+class _BotonTecladoNota extends StatelessWidget {
+  final Key llave;
+  final String texto;
+  final String etiqueta;
+  final bool elegido;
+  final bool medio;
+  final double alto;
+  final VoidCallback? alTocar;
+
+  const _BotonTecladoNota({
+    required this.llave,
+    required this.texto,
+    required this.etiqueta,
+    required this.elegido,
+    required this.alto,
+    required this.alTocar,
+    this.medio = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fondo = elegido
+        ? (medio ? ColoresDoyang.azulChung : ColoresDoyang.tintaCinturonNegro)
+        : Colors.white;
+    return Semantics(
+      button: true,
+      selected: elegido,
+      label: etiqueta,
+      excludeSemantics: true,
+      child: Material(
+        color: alTocar == null ? ColoresDoyang.superficieAlterna : fondo,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: elegido ? fondo : ColoresDoyang.bordeFuerte,
+            width: 1.5,
+          ),
+        ),
+        child: InkWell(
+          key: llave,
+          customBorder: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          onTap: alTocar,
+          child: SizedBox(
+            height: alto,
+            child: Center(
+              child: Text(
+                texto,
+                style: TextStyle(
+                  fontFamily: 'Oswald',
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  color: elegido
+                      ? Colors.white
+                      : medio
+                          ? ColoresDoyang.tintaGrafito
+                          : ColoresDoyang.tintaCinturonNegro,
                 ),
-                const SizedBox(height: 10),
-              ],
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  for (final s in widget.rubrosActivos)
-                    ChoiceChip(
-                      key: Key('modal-seccion-${s.clave}'),
-                      label: Text(
-                        _TableroBloqueExamen._etiquetaCortoSeccion(s) +
-                            (_calificacionActual(s) != null
-                                ? ' (${_calificacionActual(s)!.toInt()})'
-                                : ''),
-                      ),
-                      selected: _seccion == s,
-                      onSelected: (_) {
-                        setState(() {
-                          _seccion = s;
-                          _cargarComentarioDeAlumno();
-                        });
-                      },
-                    ),
-                ],
               ),
-              const SizedBox(height: 14),
-              Text(
-                'Calificación para ${_TableroBloqueExamen._etiquetaCortoSeccion(_seccion)}',
-                style: TipografiaDoyang.celda(
-                  color: ColoresDoyang.tintaPrincipal,
-                  peso: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  for (var n = 0; n <= 10; n++)
-                    ChoiceChip(
-                      key: Key('modal-nota-$n'),
-                      label: Text('$n'),
-                      selected: actual?.round() == n,
-                      onSelected: widget.firmado
-                          ? null
-                          : (_) => _seleccionarCalificacion(n.toDouble()),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                key: const Key('modal-comentario-examen'),
-                controller: _comentarioCtrl,
-                maxLines: 2,
-                enabled: !widget.firmado,
-                decoration: InputDecoration(
-                  labelText: 'Comentario breve (opcional)',
-                  suffixIcon: widget.alGuardarComentario == null || widget.firmado
-                      ? null
-                      : IconButton(
-                          key: const Key('modal-guardar-comentario'),
-                          tooltip: 'Guardar comentario',
-                          onPressed: () {
-                            widget.alGuardarComentario!(
-                              insc,
-                              _seccion,
-                              _comentarioCtrl.text.trim(),
-                            );
-                          },
-                          icon: const Icon(Icons.check_rounded),
-                        ),
-                ),
-                onSubmitted: widget.alGuardarComentario == null || widget.firmado
-                    ? null
-                    : (txt) => widget.alGuardarComentario!(
-                          insc,
-                          _seccion,
-                          txt.trim(),
-                        ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
-      actions: <Widget>[
-        OutlinedButton.icon(
-          key: const Key('modal-alumno-anterior'),
-          onPressed: _indiceAlumno > 0
-              ? () => _cambiarAlumno(_indiceAlumno - 1)
-              : null,
-          icon: const Icon(Icons.chevron_left_rounded),
-          label: const Text('Anterior'),
-        ),
-        OutlinedButton.icon(
-          key: const Key('modal-alumno-siguiente'),
-          onPressed: _indiceAlumno + 1 < widget.alumnos.length
-              ? () => _cambiarAlumno(_indiceAlumno + 1)
-              : null,
-          icon: const Icon(Icons.chevron_right_rounded),
-          label: const Text('Siguiente'),
-        ),
-      ],
     );
   }
 }

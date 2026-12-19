@@ -154,22 +154,89 @@ void main() {
     await tester.tap(find.byKey(Key('tarjeta-tablero-${ins[1].id}')));
     await tester.pumpAndSettle();
 
-    // Tocar nota 9 en Básicos -> debe guardar 9 y avanzar a Pateo
+    // 19 · Tocar 9 en Básicos apunta 9 y pasa solo a Pateo (sin cerrar).
     await tester.tap(find.byKey(const Key('modal-nota-9')));
     await tester.pumpAndSettle();
+    // ½ y luego 9 en Pateo: 9.5.
+    await tester.tap(find.byKey(const Key('modal-nota-medio')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('modal-nota-9')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 de 5 rubros'), findsOneWidget);
+    expect(find.text('9.3'), findsOneWidget); // promedio parcial (9 + 9.5) / 2
+    // Nada se guarda hasta "Guardar y volver".
+    expect(calificaciones[ins[1].id], isNull);
+
+    await tester.tap(find.byKey(const Key('calificar-guardar-y-volver')));
+    await tester.pumpAndSettle();
     expect(calificaciones[ins[1].id]?[SeccionExamen.soguiKisul], equals(9.0));
+    expect(calificaciones[ins[1].id]?[SeccionExamen.balKisul], equals(9.5));
+    // Regresa al tablero que se estaba usando.
+    expect(find.byKey(const Key('calificar-guardar-y-volver')), findsNothing);
+    expect(find.byKey(const Key('grid-tablero-examen')), findsOneWidget);
+  });
 
-    // Tocar nota 10 -> debe guardarse en Pateo automáticamente
-    await tester.tap(find.byKey(const Key('modal-nota-10')));
-    await tester.pumpAndSettle();
-    expect(calificaciones[ins[1].id]?[SeccionExamen.balKisul], equals(10.0));
-
-    // Pasar al siguiente alumno sin cerrar
-    await tester.tap(find.byKey(const Key('modal-alumno-siguiente')));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining(motor.obtenerAlumnoPorId(ins[0].alumnoId).nombreCompleto),
-      findsWidgets,
+  testWidgets('19 · cerrar con la X con cambios pregunta una vez si se guardan',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final motor = MotorDoyang.demo();
+    final alumno = motor.alumnosActivos.first;
+    final conv = motor.crearExamen(
+      titulo: 'Examen Diciembre',
+      fechaIso: '2099-12-20',
+      sinodal: 'Sinodal',
     );
+    motor.organizarBloquesExamen(
+      convocatoriaId: conv.id,
+      bloques: <BloqueExamen>[
+        BloqueExamen(numero: 1, horaInicio: '09:00', horaFin: '10:00'),
+      ],
+    );
+    final ins = motor.inscribirAlumnoExamen(
+      convocatoriaId: conv.id,
+      alumnoId: alumno.id,
+      consentimientoTutorAceptado: true,
+      excepcionAutorizada: true,
+      motivoExcepcionOpcional: 'Prueba',
+      rolActor: RolUsuario.dueno,
+    );
+    motor.asignarBloqueExamen(
+      convocatoriaId: conv.id,
+      bloque: 1,
+      inscripcionIdsEnOrden: <String>[ins.id],
+    );
+    final guardadas = <SeccionExamen, double>{};
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CalificarPorFila(
+            convocatoria: motor.convocatoriasExamen.last,
+            bloque: 1,
+            inscripciones: motor.inscripcionesExamen
+                .where((i) => i.convocatoriaId == conv.id)
+                .toList(),
+            datosDe: (i) => (
+              nombre: motor.obtenerAlumnoPorId(i.alumnoId).nombreCompleto,
+              grado: motor.obtenerGradoPorId(i.gradoActualId),
+            ),
+            alCalificar: (i, s, v) => guardadas[s] = v,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Por fila: tocar el nombre abre la misma ventana.
+    await tester.tap(find.byKey(Key('abrir-ventana-${ins.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('modal-nota-8')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('calificar-cerrar')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Guardar los cambios de este alumno?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('calificar-guardar-al-cerrar')));
+    await tester.pumpAndSettle();
+    expect(guardadas[SeccionExamen.soguiKisul], 8.0);
+    expect(find.byKey(const Key('calificar-cerrar')), findsNothing);
   });
 }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 
 /// 14 · Encabezado común en celular (`< 600 px`) para Inicio, Recepción,
@@ -11,7 +12,8 @@ import '../theme/tema_doyang.dart';
 /// - Izquierda: logo cuadrado de la academia (40 px) o iniciales sobre blanco
 /// - Centro: nombre completo en Oswald 18 px (baja a 16 px en hasta 2 líneas)
 ///   y debajo "Sesión de ..." en 12 px `#B8C4DA` con punto de sincronización
-/// - Derecha: solo iconos de QR y Ajustes (área táctil 44 px)
+/// - Derecha: logo de Mi Doyang by Cupa como imagen (26 px de alto) e iconos
+///   de QR y Ajustes (40 px cada uno). Debajo del nombre va solo el rol.
 class EncabezadoComunMovilDoyang extends StatelessWidget {
   final String nombreAcademia;
   final String? logoBase64Opcional;
@@ -81,7 +83,7 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
             IconButton(
               key: regresarKey,
               tooltip: 'Regresar',
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               padding: EdgeInsets.zero,
               color: Colors.white,
               onPressed: alRegresar,
@@ -162,7 +164,8 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        etiquetaSesion,
+                        // 14 · Solo el rol: "Dueño", "Recepción"…
+                        etiquetaSesion.replaceFirst('Sesión de ', ''),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -179,10 +182,15 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
               ],
             ),
           ),
+          // 14 · Logo de Mi Doyang by Cupa como imagen, más chico que el de la
+          // academia pero legible.
+          const SizedBox(width: 8),
+          const LogoMiDoyangImagen(alto: 26),
+          const SizedBox(width: 2),
           if (mostrarQr && alTocarQr != null)
             IconButton(
               key: qrButtonKey,
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               padding: EdgeInsets.zero,
               tooltip: qrTooltip,
               color: Colors.white,
@@ -192,7 +200,7 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
           if (mostrarAjustes && alTocarAjustes != null)
             IconButton(
               key: ajustesButtonKey,
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               padding: EdgeInsets.zero,
               tooltip: 'Ajustes',
               color: Colors.white,
@@ -202,7 +210,7 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
           if (alCerrarSesion != null)
             IconButton(
               key: const Key('selector-cerrar-sesion'),
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
               padding: EdgeInsets.zero,
               tooltip: 'Cambiar de usuario',
               color: Colors.white,

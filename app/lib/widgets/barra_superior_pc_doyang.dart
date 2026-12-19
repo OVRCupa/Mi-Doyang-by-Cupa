@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -52,11 +53,27 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget logoCuadrado;
-    if (logoBase64Opcional != null && logoBase64Opcional!.isNotEmpty) {
-      logoCuadrado = ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+    final crudo = logoBase64Opcional?.trim() ?? '';
+    Uint8List? bytesLogo;
+    if (crudo.isNotEmpty) {
+      try {
+        // Acepta también "data:image/png;base64,...".
+        bytesLogo = base64Decode(crudo.contains(',') ? crudo.split(',').last : crudo);
+      } on FormatException {
+        bytesLogo = null;
+      }
+    }
+    if (bytesLogo != null && bytesLogo.isNotEmpty) {
+      logoCuadrado = Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: Image.memory(
-          base64Decode(logoBase64Opcional!),
+          bytesLogo,
           width: 44,
           height: 44,
           fit: BoxFit.cover,
@@ -137,7 +154,7 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        '$estadoTexto · ',
+                        estadoTexto,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TipografiaDoyang.metadato(
@@ -145,16 +162,19 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const LogoMiDoyang(
-                      compacto: true,
-                      sobreOscuro: true,
-                      altoPersonalizado: 16,
-                    ),
                   ],
                 ),
               ],
             ),
           ),
+          // Línea fina y logo de Mi Doyang by Cupa como imagen (40 px de alto).
+          Container(
+            width: 1,
+            height: 40,
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            color: Colors.white.withValues(alpha: 0.28),
+          ),
+          const LogoMiDoyangImagen(alto: 40),
 
           // Centro: pestañas de texto del mismo tamaño; activa con fondo claro y línea roja abajo
           Expanded(
