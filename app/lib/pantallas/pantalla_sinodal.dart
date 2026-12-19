@@ -11,6 +11,7 @@ import '../estado/controlador_sinodal.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
+import '../widgets/encabezado_movil_doyang.dart';
 
 /// Lo que ve la tablet del sinodal: escanear su QR o, ya dentro, su examen.
 class PantallaSinodal extends ConsumerWidget {
@@ -89,17 +90,43 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
     final ctrl = ref.read(controladorSinodalProvider.notifier);
     final camara = _camara;
 
+    final esMovilSinodal = MediaQuery.sizeOf(context).width < 600;
+    final acadMovil = esMovilSinodal
+        ? ProviderScope.containerOf(context)
+            .read(controladorDoyangProvider)
+            .motor
+            .academia
+        : null;
+
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
-      appBar: AppBar(
-        title: const Text('Entrar como sinodal'),
-        leading: IconButton(
-          key: const Key('sinodal-regresar'),
-          tooltip: 'Regresar al inicio',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: ctrl.cerrar,
-        ),
-      ),
+      appBar: esMovilSinodal
+          ? AppBar(
+              toolbarHeight: 72,
+              backgroundColor: ColoresDoyang.tintaCinturonNegro,
+              foregroundColor: Colors.white,
+              automaticallyImplyLeading: false,
+              titleSpacing: 12,
+              title: EncabezadoComunMovilDoyang(
+                nombreAcademia: acadMovil!.nombre,
+                logoBase64Opcional: acadMovil.logoBase64Opcional,
+                etiquetaSesion: 'Sesión de Sinodal',
+                sincronizadoOk: true,
+                mostrarQr: false,
+                mostrarAjustes: false,
+                regresarKey: const Key('sinodal-regresar'),
+                alRegresar: ctrl.cerrar,
+              ),
+            )
+          : AppBar(
+              title: const Text('Entrar como sinodal'),
+              leading: IconButton(
+                key: const Key('sinodal-regresar'),
+                tooltip: 'Regresar al inicio',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: ctrl.cerrar,
+              ),
+            ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(DimensionesDoyang.espacioXl),
@@ -333,6 +360,7 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
     final faltantes = examen.faltantesDelBloque(bloqueElegido);
 
     final esTabletHorizontal = MediaQuery.sizeOf(context).width >= 960;
+    final esMovilSinodal = MediaQuery.sizeOf(context).width < 600;
     final acad = esTabletHorizontal
         ? ref.watch(controladorDoyangProvider).motor.academia
         : null;
@@ -346,15 +374,31 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
       // Solo se escribe dentro de diálogos: el teclado no debe aplastar la hoja.
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        toolbarHeight: esTabletHorizontal ? 64 : kToolbarHeight,
+        toolbarHeight: esTabletHorizontal ? 64 : (esMovilSinodal ? 72 : kToolbarHeight),
         backgroundColor: ColoresDoyang.tintaCinturonNegro,
         foregroundColor: Colors.white,
-        leading: IconButton(
-          tooltip: 'Regresar al inicio (el examen se queda guardado)',
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: ctrl.cerrar,
-        ),
-        title: esTabletHorizontal
+        automaticallyImplyLeading: false,
+        titleSpacing: esMovilSinodal ? 12 : null,
+        leading: esMovilSinodal
+            ? null
+            : IconButton(
+                tooltip: 'Regresar al inicio (el examen se queda guardado)',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: ctrl.cerrar,
+              ),
+        title: esMovilSinodal
+            ? EncabezadoComunMovilDoyang(
+                nombreAcademia: examen.academiaNombre.isNotEmpty
+                    ? examen.academiaNombre
+                    : 'Mi Doyang',
+                logoBase64Opcional: logoB64,
+                etiquetaSesion: 'Sesión de Sinodal',
+                sincronizadoOk: true,
+                mostrarQr: false,
+                mostrarAjustes: false,
+                alRegresar: ctrl.cerrar,
+              )
+            : esTabletHorizontal
             ? Row(
                 children: <Widget>[
                   if (logoB64 != null && logoB64.isNotEmpty)

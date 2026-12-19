@@ -13,7 +13,6 @@ import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/ajustes_doyang.dart';
 import '../widgets/alta_masiva_doyang.dart';
-import '../widgets/asistente_nuevo_alumno.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
 import '../widgets/integrantes_doyang.dart';
@@ -1203,25 +1202,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-pc-asistente-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-pc-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 if (noCumplen.isNotEmpty && !convocatoria.cerrada) ...<Widget>[
                   Container(
                     key: const Key('aviso-aceptar-todos-excepcion'),
@@ -1364,25 +1344,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-pc-asistente-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-pc-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 // BUG-013: Selector explícito de cualquier alumno/hermano activo
                 if (activos.isNotEmpty) ...<Widget>[
                   Wrap(
@@ -1492,25 +1453,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-equipo-pedidos-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-equipo-pedidos-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 if (estado.motor.pedidosEquipo.isEmpty)
                   Text(
                     'Aún no hay pedidos de equipo registrados.',
@@ -1628,25 +1570,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-pc-asistente-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-pc-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 if (activos.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -2287,29 +2210,33 @@ class _FilaCandidatoExamen extends StatelessWidget {
                     child: const Text('Deshacer'),
                   ),
               ],
-              if (inscripcion != null &&
-                  cargoExamen != null &&
-                  !cargoExamen.estaLiquidado)
-                OutlinedButton(
-                  key: Key('btn-pagar-examen-${alumno.id}'),
-                  onPressed: () {
-                    // Un doble toque no debe avisar que falló lo ya cobrado.
-                    final yaCobrado = estado.motor.cargos
-                        .any((c) => c.id == cargoExamen.id && c.estaLiquidado);
-                    if (yaCobrado) return;
-                    _ultimoCobroExamen[alumno.id] = DateTime.now();
-                    ctrl.cobrarCargos(
-                      tutorId: alumno.tutorId,
-                      abonosPorCargoId: <String, int>{
-                        cargoExamen.id: cargoExamen.saldoCentavos,
-                      },
-                      metodoPago: MetodoPago.efectivo,
-                    );
-                  },
-                  child: Text(
-                    'Cobrar examen (${formatearMxn(cargoExamen.saldoCentavos)})',
+              if (inscripcion != null && cargoExamen != null)
+                if (!cargoExamen.estaLiquidado)
+                  OutlinedButton(
+                    key: Key('btn-pagar-examen-${alumno.id}'),
+                    onPressed: () {
+                      // Un doble toque no debe avisar que falló lo ya cobrado.
+                      final yaCobrado = estado.motor.cargos
+                          .any((c) => c.id == cargoExamen.id && c.estaLiquidado);
+                      if (yaCobrado) return;
+                      _ultimoCobroExamen[alumno.id] = DateTime.now();
+                      ctrl.cobrarCargos(
+                        tutorId: alumno.tutorId,
+                        abonosPorCargoId: <String, int>{
+                          cargoExamen.id: cargoExamen.saldoCentavos,
+                        },
+                        metodoPago: MetodoPago.efectivo,
+                      );
+                    },
+                    child: Text(
+                      'Cobrar examen (${formatearMxn(cargoExamen.saldoCentavos)})',
+                    ),
+                  )
+                else
+                  const OutlinedButton(
+                    onPressed: null,
+                    child: Text('Derecho pagado'),
                   ),
-                ),
               if (inscripcion != null &&
                   cargoExamen != null &&
                   cargoExamen.estaLiquidado &&
@@ -2346,7 +2273,7 @@ class _FilaCandidatoExamen extends StatelessWidget {
   }
 }
 
-class _BarraNavegacionHorizontalMovil extends StatelessWidget {
+class _BarraNavegacionHorizontalMovil extends StatefulWidget {
   final int indiceActivo;
   final bool esDueno;
   final ValueChanged<int> alSeleccionar;
@@ -2358,6 +2285,71 @@ class _BarraNavegacionHorizontalMovil extends StatelessWidget {
   });
 
   @override
+  State<_BarraNavegacionHorizontalMovil> createState() =>
+      _BarraNavegacionHorizontalMovilState();
+}
+
+class _BarraNavegacionHorizontalMovilState
+    extends State<_BarraNavegacionHorizontalMovil> {
+  final ScrollController _scroll = ScrollController();
+  final Map<int, GlobalKey> _llavesPildoras = <int, GlobalKey>{};
+  bool _hayIzq = false;
+  bool _hayDer = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_actualizarBordes);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _actualizarBordes();
+      _centrarActiva();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _BarraNavegacionHorizontalMovil oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.indiceActivo != widget.indiceActivo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _centrarActiva();
+        _actualizarBordes();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_actualizarBordes);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _actualizarBordes() {
+    if (!mounted || !_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final izq = pos.pixels > 4;
+    final der = pos.pixels < (pos.maxScrollExtent - 4);
+    if (izq != _hayIzq || der != _hayDer) {
+      setState(() {
+        _hayIzq = izq;
+        _hayDer = der;
+      });
+    }
+  }
+
+  void _centrarActiva() {
+    final ctx = _llavesPildoras[widget.indiceActivo]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final indicesVisibles = <int>[
       0,
@@ -2365,58 +2357,118 @@ class _BarraNavegacionHorizontalMovil extends StatelessWidget {
       3,
       4,
       6,
-      if (esDueno) 7,
+      if (widget.esDueno) 7,
       8,
     ];
     return Container(
-      color: ColoresDoyang.tintaCinturonNegro,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: <Widget>[
-            for (final i in indicesVisibles)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Semantics(
-                  button: true,
-                  selected: i == indiceActivo,
-                  child: InkWell(
-                    key: Key('nav-recepcion-$i'),
-                    onTap: () => alSeleccionar(i),
-                    borderRadius: const BorderRadius.all(Radius.circular(10)),
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minHeight: DimensionesDoyang.objetivoTactilMinimo,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: i == indiceActivo
-                            ? Theme.of(context).colorScheme.primary
-                            : ColoresDoyang.transparente,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: ColoresDoyang.bordePiedra),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Stack(
+        children: <Widget>[
+          SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: <Widget>[
+                for (final i in indicesVisibles)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Semantics(
+                      button: true,
+                      selected: i == widget.indiceActivo,
+                      child: InkWell(
+                        key: Key('nav-recepcion-$i'),
+                        onTap: () => widget.alSeleccionar(i),
                         borderRadius:
-                            const BorderRadius.all(Radius.circular(10)),
-                      ),
-                      child: Center(
-                        child: Text(
-                          _BarraNavegacionLateral._destinos[i].$2,
-                          style: TipografiaDoyang.metadato(
-                            color: ColoresDoyang.papelDobok,
-                            peso: i == indiceActivo
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                            const BorderRadius.all(Radius.circular(24)),
+                        child: Container(
+                          key: _llavesPildoras.putIfAbsent(i, GlobalKey.new),
+                          constraints: const BoxConstraints(
+                            minHeight: DimensionesDoyang.objetivoTactilMinimo,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: i == widget.indiceActivo
+                                ? ColoresDoyang.tintaCinturonNegro
+                                : Colors.white,
+                            borderRadius:
+                                const BorderRadius.all(Radius.circular(24)),
+                            border: Border.all(
+                              color: i == widget.indiceActivo
+                                  ? ColoresDoyang.tintaCinturonNegro
+                                  : ColoresDoyang.bordePiedra,
+                            ),
+                          ),
+                          child: Center(
+                            child: Text(
+                              _BarraNavegacionLateral._destinos[i].$2,
+                              style: TipografiaDoyang.metadato(
+                                color: i == widget.indiceActivo
+                                    ? Colors.white
+                                    : ColoresDoyang.tintaCinturonNegro,
+                                peso: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
+              ],
+            ),
+          ),
+          if (_hayIzq)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 24,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: <Color>[
+                        Colors.white,
+                        Colors.white.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-          ],
-        ),
+            ),
+          if (_hayDer)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 24,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerRight,
+                      end: Alignment.centerLeft,
+                      colors: <Color>[
+                        Colors.white,
+                        Colors.white.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -2844,46 +2896,48 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-pc-asistente-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-pc-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: TextField(
-                        key: const Key('input-nomina-puesto'),
-                        controller: _puestoCtrl,
-                        decoration: const InputDecoration(labelText: 'Nuevo puesto'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final campo = TextField(
+                      key: const Key('input-nomina-puesto'),
+                      controller: _puestoCtrl,
+                      decoration:
+                          const InputDecoration(labelText: 'Nuevo puesto'),
+                    );
+                    final boton = FilledButton(
                       key: const Key('btn-crear-puesto'),
+                      style: c.maxWidth < 600
+                          ? FilledButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 48),
+                            )
+                          : null,
                       onPressed: () {
                         if (_puestoCtrl.text.trim().isEmpty) return;
-                        if (widget.ctrl.guardarPuestoPersonal(nombre: _puestoCtrl.text)) {
+                        if (widget.ctrl
+                            .guardarPuestoPersonal(nombre: _puestoCtrl.text)) {
                           _puestoCtrl.clear();
                         }
                       },
                       child: const Text('Agregar puesto'),
-                    ),
-                  ],
+                    );
+                    if (c.maxWidth < 600) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          campo,
+                          const SizedBox(height: 8),
+                          boton,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: <Widget>[
+                        Expanded(child: campo),
+                        const SizedBox(width: 8),
+                        boton,
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -2912,25 +2966,6 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    FilledButton.icon(
-                      key: const Key('btn-nomina-personal-nuevo-alumno'),
-                      onPressed: () => mostrarAsistenteNuevoAlumno(context),
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Nuevo alumno (5 pasos)'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('btn-nomina-personal-qr-inscripcion'),
-                      onPressed: () => mostrarQrInscripcionAcademia(context),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('QR de inscripción'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,

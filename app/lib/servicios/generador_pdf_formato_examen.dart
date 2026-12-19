@@ -105,12 +105,55 @@ Future<Uint8List> generarPdfFormatoExamen({
           ),
         );
 
-    String textoRubro(SeccionExamen s) {
-      if (!rubrosActivos.contains(s)) return 'No se evaluó';
+    pw.Widget celdaRubroPlantilla(
+      String key,
+      double defX,
+      double defY,
+      SeccionExamen s, {
+      double ancho = 210,
+    }) {
+      final activo = rubrosActivos.contains(s);
       final v = eval?.calificaciones[s];
-      if (v == null) return '—';
-      return '${v == v.roundToDouble() ? v.toInt() : v.toStringAsFixed(1)} / 10';
+      final nota = (eval?.notasPorSeccion[s] ?? '').trim();
+      final calTexto = !activo
+          ? 'No se evaluó en este examen'
+          : v == null
+              ? '—'
+              : '${v == v.roundToDouble() ? v.toInt() : v.toStringAsFixed(1)} / 10';
+      return pw.Positioned(
+        left: px(key, defX),
+        top: py(key, defY),
+        child: pw.SizedBox(
+          width: ancho,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: <pw.Widget>[
+              pw.Text(
+                calTexto,
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  color: activo ? azulMarino : gris,
+                  fontSize: activo ? 14 : 9,
+                  fontWeight: activo ? pw.FontWeight.bold : pw.FontWeight.normal,
+                ),
+              ),
+              if (activo && nota.isNotEmpty) ...<pw.Widget>[
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  nota,
+                  textAlign: pw.TextAlign.center,
+                  maxLines: 2,
+                  style: pw.TextStyle(color: gris, fontSize: 8),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
     }
+
+    final notasAlumno = (eval?.observaciones ?? '').trim();
+    final fechaHoraFirma = bloque?.firmadoEnIsoOpcional ?? '';
 
     doc.addPage(
       pw.Page(
@@ -121,49 +164,77 @@ Future<Uint8List> generarPdfFormatoExamen({
             pw.Positioned.fill(
               child: pw.Image(plantillaImg, fit: pw.BoxFit.fill),
             ),
-            campo('doyang', 0.28, 0.20, academia.nombre, size: 11, bold: true),
-            campo('profesor', 0.34, 0.23, profesorNombre.isEmpty ? sinodalFirma : profesorNombre),
-            campo('fecha', 0.18, 0.26, fechaLegible(convocatoria.fechaIso)),
-            campo('gradoActual', 0.76, 0.28, gradoActual.nombre),
-            campo('nombre', 0.22, 0.295, alumno.nombreCompleto, size: 12, bold: true),
-            campo('edad', 0.59, 0.295, edad > 0 ? '$edad años' : '—'),
-            campo('gradoPasar', 0.76, 0.34, gradoAspirado.nombre),
-            campo('rubroBasicos', 0.24, 0.48, textoRubro(SeccionExamen.soguiKisul), size: 14, bold: true),
-            campo('rubroPateo', 0.68, 0.48, textoRubro(SeccionExamen.balKisul), size: 14, bold: true),
-            campo('rubroPoomsae', 0.24, 0.60, textoRubro(SeccionExamen.poomsae), size: 14, bold: true),
-            campo('rubroDefensa', 0.68, 0.60, textoRubro(SeccionExamen.sonKisul), size: 14, bold: true),
-            campo('rubroTabla', 0.46, 0.71, textoRubro(SeccionExamen.kyokPa), size: 14, bold: true),
-            pw.Positioned(
-              left: aprobado ? pageW * 0.08 : pageW * 0.72,
-              top: pageH * 0.77,
-              child: pw.Container(
-                width: 96,
-                height: 24,
-                decoration: pw.BoxDecoration(
-                  border: pw.Border.all(color: azulMarino, width: 2),
-                  borderRadius: pw.BorderRadius.circular(12),
+            campo('doyang', 0.25, 0.200, academia.nombre, size: 11, bold: true),
+            campo(
+              'profesor',
+              0.35,
+              0.228,
+              profesorNombre.isEmpty ? sinodalFirma : profesorNombre,
+            ),
+            campo('fecha', 0.17, 0.255, fechaLegible(convocatoria.fechaIso)),
+            campo('gradoActual', 0.74, 0.280, gradoActual.nombre, size: 9),
+            campo('nombre', 0.20, 0.292, alumno.nombreCompleto, size: 11, bold: true),
+            campo('edad', 0.62, 0.292, edad > 0 ? '$edad años' : '—'),
+            if (notasAlumno.isNotEmpty)
+              campo('notas', 0.17, 0.332, notasAlumno, size: 9),
+            campo('gradoPasar', 0.74, 0.355, gradoAspirado.nombre, size: 9),
+            celdaRubroPlantilla('rubroBasicos', 0.12, 0.465, SeccionExamen.soguiKisul),
+            celdaRubroPlantilla('rubroPateo', 0.56, 0.465, SeccionExamen.balKisul),
+            celdaRubroPlantilla('rubroPoomsae', 0.12, 0.585, SeccionExamen.poomsae),
+            celdaRubroPlantilla('rubroDefensa', 0.56, 0.585, SeccionExamen.sonKisul),
+            celdaRubroPlantilla(
+              'rubroTabla',
+              0.25,
+              0.705,
+              SeccionExamen.kyokPa,
+              ancho: 300,
+            ),
+            if (promedio != null)
+              pw.Positioned(
+                left: px(
+                  aprobado ? 'ovaloAprobado' : 'ovaloNoAprobado',
+                  aprobado ? 0.085 : 0.71,
+                ),
+                top: py(
+                  aprobado ? 'ovaloAprobado' : 'ovaloNoAprobado',
+                  0.773,
+                ),
+                child: pw.Container(
+                  width: aprobado ? 92 : 112,
+                  height: 22,
+                  decoration: pw.BoxDecoration(
+                    border: pw.Border.all(color: azulMarino, width: 2),
+                    borderRadius: pw.BorderRadius.circular(11),
+                  ),
                 ),
               ),
-            ),
             campo(
               'promedio',
-              0.30,
-              0.82,
+              0.28,
+              0.815,
               'Promedio: ${promedio != null ? promedio.toStringAsFixed(1) : '—'}${esDestacado ? '  ·  ★ Destacado del grupo' : ''}',
               bold: true,
             ),
             if (comentarioBloque.isNotEmpty)
-              campo('comentario', 0.24, 0.845, 'Comentario: $comentarioBloque', size: 9),
+              campo('comentario', 0.20, 0.840, 'Comentario: $comentarioBloque', size: 9),
             if (firmaImg != null)
               pw.Positioned(
-                left: pageW * 0.39,
-                top: pageH * 0.86,
+                left: px('firma', 0.39),
+                top: py('firma', 0.858),
                 child: pw.Image(firmaImg, width: 130, height: 34),
               ),
-            campo('examinador', 0.42, 0.895, sinodalFirma, size: 9),
+            campo('examinador', 0.38, 0.922, sinodalFirma, size: 9, bold: true),
+            pw.Positioned(
+              left: pageW * 0.28,
+              top: pageH * 0.942,
+              child: pw.Text(
+                'Bloque ${inscripcion.bloqueOpcional ?? '—'}${grupoNombre.isEmpty ? '' : ' · $grupoNombre'}${fechaHoraFirma.isEmpty ? '' : ' · Firmado ${fechaLegible(fechaHoraFirma.substring(0, 10))}'}',
+                style: pw.TextStyle(color: gris, fontSize: 7.5),
+              ),
+            ),
             pw.Positioned(
               left: 28,
-              bottom: 18,
+              bottom: 16,
               child: pw.Text(
                 'Folio $folio',
                 style: pw.TextStyle(color: gris, fontSize: 8),
@@ -171,7 +242,7 @@ Future<Uint8List> generarPdfFormatoExamen({
             ),
             pw.Positioned(
               right: 28,
-              bottom: 18,
+              bottom: 16,
               child: pw.Text(
                 'Generado por Mi Doyang by Cupa',
                 style: pw.TextStyle(color: gris, fontSize: 8),

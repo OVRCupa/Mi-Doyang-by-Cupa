@@ -13,6 +13,7 @@ import '../widgets/asistente_nuevo_alumno.dart';
 import '../widgets/barra_superior_pc_doyang.dart';
 import '../widgets/calendario_doyang.dart';
 import '../widgets/dialogos_servidor.dart';
+import '../widgets/encabezado_movil_doyang.dart';
 import 'pantalla_principal.dart' show BarraInferiorMovilDoyang;
 
 /// Convierte un monto escrito en pesos MXN (soportando coma decimal `"450,50"`
@@ -215,6 +216,11 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
               colorPrimarioHex: academia.colorPrimarioHex,
               nombreAcademia: academia.nombre,
               logoBase64Opcional: academia.logoBase64Opcional,
+              etiquetaSesion: estado.rolActivo == RolUsuario.dueno
+                  ? 'Sesión de Dueño'
+                  : estado.rolActivo == RolUsuario.instructor
+                      ? 'Sesión de Instructor'
+                      : 'Sesión de Recepción',
               pendientesOutbox: pendientesOutbox,
               sincronizando: estado.sincronizando,
               alIrACaja: () => ctrl.abrirRecepcionSeccion(0),
@@ -307,11 +313,6 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                         LayoutBuilder(
                           builder: (context, cHeader) {
                             if (cHeader.maxWidth < 600) {
-                              final rolLabel = estado.rolActivo == RolUsuario.dueno
-                                  ? 'Dueño'
-                                  : estado.rolActivo == RolUsuario.instructor
-                                      ? 'Instructor'
-                                      : 'Recepción';
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: <Widget>[
@@ -354,29 +355,6 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                                 style: TipografiaDoyang.metadato(
                                                   color:
                                                       ColoresDoyang.tintaGrafito,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                  vertical: 3,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: ColoresDoyang
-                                                      .fondoJadeSuave,
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                ),
-                                                child: Text(
-                                                  'Sesión de $rolLabel',
-                                                  style:
-                                                      TipografiaDoyang.metadato(
-                                                    color: ColoresDoyang
-                                                        .jadeAprobado,
-                                                    peso: FontWeight.w700,
-                                                  ),
                                                 ),
                                               ),
                                             ],
@@ -655,6 +633,33 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                                 const SizedBox(height: 14),
                                 panelActividad,
                               ],
+                            );
+                          },
+                        ),
+                        LayoutBuilder(
+                          builder: (context, cPie) {
+                            if (cPie.maxWidth >= 600) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 20),
+                              child: Center(
+                                child: Container(
+                                  key: const Key('inicio-pie-logo-mi-doyang'),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: ColoresDoyang.tintaCinturonNegro,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const LogoMiDoyang(
+                                    altoPersonalizado: 36,
+                                    sobreOscuro: true,
+                                  ),
+                                ),
+                              ),
                             );
                           },
                         ),
@@ -1192,6 +1197,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
   final String colorPrimarioHex;
   final String nombreAcademia;
   final String? logoBase64Opcional;
+  final String etiquetaSesion;
   final int pendientesOutbox;
   final bool sincronizando;
   final VoidCallback alIrACaja;
@@ -1204,6 +1210,7 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
     required this.colorPrimarioHex,
     required this.nombreAcademia,
     this.logoBase64Opcional,
+    required this.etiquetaSesion,
     required this.pendientesOutbox,
     required this.sincronizando,
     required this.alIrACaja,
@@ -1405,47 +1412,22 @@ class _NavbarMinimalistaDoyang extends StatelessWidget {
             final conectada = ProviderScope.containerOf(context)
                 .read(conexionServidorProvider)
                 .estaConfigurado;
-            return Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(
-                    'MI DOYANG by Cupa',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TipografiaDoyang.etiqueta(
-                      color: ColoresDoyang.superficieTatami,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('inicio-sesion-o-qr'),
-                  constraints: const BoxConstraints(
-                    minWidth: DimensionesDoyang.objetivoTactilMinimo,
-                    minHeight: DimensionesDoyang.objetivoTactilMinimo,
-                  ),
-                  color: ColoresDoyang.superficieTatami,
-                  tooltip: conectada ? 'Enlazar QR' : 'Iniciar sesión',
-                  onPressed: () {
-                    if (conectada) {
-                      mostrarDialogoEnlazarDispositivo(context);
-                    } else {
-                      mostrarDialogoConexion(context);
-                    }
-                  },
-                  icon: const Icon(Icons.qr_code_2_rounded),
-                ),
-                IconButton(
-                  key: const Key('nav-inicio-ajustes'),
-                  constraints: const BoxConstraints(
-                    minWidth: DimensionesDoyang.objetivoTactilMinimo,
-                    minHeight: DimensionesDoyang.objetivoTactilMinimo,
-                  ),
-                  color: ColoresDoyang.superficieTatami,
-                  tooltip: 'Ajustes',
-                  onPressed: alIrAAjustes,
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-              ],
+            return EncabezadoComunMovilDoyang(
+              nombreAcademia: nombreAcademia,
+              logoBase64Opcional: logoBase64Opcional,
+              etiquetaSesion: etiquetaSesion,
+              sincronizadoOk: conectada && pendientesOutbox == 0,
+              qrButtonKey: const Key('inicio-sesion-o-qr'),
+              qrTooltip: conectada ? 'Enlazar QR' : 'Iniciar sesión',
+              alTocarQr: () {
+                if (conectada) {
+                  mostrarDialogoEnlazarDispositivo(context);
+                } else {
+                  mostrarDialogoConexion(context);
+                }
+              },
+              ajustesButtonKey: const Key('nav-inicio-ajustes'),
+              alTocarAjustes: alIrAAjustes,
             );
           }
 
@@ -1898,15 +1880,21 @@ class _LogoCircularMovilInicio extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (logoBase64Opcional != null && logoBase64Opcional!.isNotEmpty) {
-      return ClipOval(
-        child: Image.memory(
-          base64Decode(logoBase64Opcional!),
-          width: 72,
-          height: 72,
-          fit: BoxFit.cover,
-        ),
-      );
+    final b64 = logoBase64Opcional?.trim();
+    if (b64 != null && b64.isNotEmpty) {
+      try {
+        final limpio = b64.contains(',') ? b64.split(',').last : b64;
+        return ClipOval(
+          child: Image.memory(
+            base64Decode(limpio),
+            width: 72,
+            height: 72,
+            fit: BoxFit.cover,
+          ),
+        );
+      } catch (_) {
+        // Si el base64 está dañado, cae al círculo de iniciales.
+      }
     }
     final iniciales = nombreAcademia
         .trim()

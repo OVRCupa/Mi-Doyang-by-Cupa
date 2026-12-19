@@ -10,6 +10,8 @@ import 'package:mi_doyang_app/servicios/generador_pdf_formato_examen.dart';
 import 'package:mi_doyang_app/widgets/campo_fecha_calendario.dart';
 import 'package:mi_doyang_app/widgets/dialogo_rubros_examen.dart';
 import 'package:mi_doyang_app/widgets/editar_atleta_doyang.dart';
+import 'package:mi_doyang_app/widgets/encabezado_movil_doyang.dart';
+import 'package:mi_doyang_app/widgets/precio_examenes_doyang.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 void main() {
@@ -272,4 +274,122 @@ void main() {
       expect(ctrl.text, equals('15/05/2015'));
     },
   );
+
+  testWidgets(
+    'v5 Punto 14 · EncabezadoComunMovilDoyang muestra nombre completo y sesión en 360px',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Container(
+              color: const Color(0xFF031D38),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: EncabezadoComunMovilDoyang(
+                nombreAcademia: 'Leones Woo Taekwondo',
+                etiquetaSesion: 'Sesión de Dueño',
+                alTocarQr: () {},
+                alTocarAjustes: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leones Woo Taekwondo'), findsOneWidget);
+      expect(find.text('Sesión de Dueño'), findsOneWidget);
+      expect(find.byIcon(Icons.qr_code_2_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'v5 Punto 16 · Lista de precios por grado en 360px sin encimarse y con nota MXN abajo',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final motor = MotorDoyang.demo();
+      final almacen = AlmacenMemoriaDoyang();
+      await almacen.guardar(motor.toJson());
+      final container = ProviderContainer(
+        overrides: [
+          almacenDoyangProvider.overrideWithValue(almacen),
+          sincronizacionAutomaticaProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (ctx, ref, _) {
+                  final estado = ref.watch(controladorDoyangProvider);
+                  final ctrl = ref.read(controladorDoyangProvider.notifier);
+                  return SingleChildScrollView(
+                    child: SeccionPrecioExamenesDoyang(
+                      estado: estado,
+                      ctrl: ctrl,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Precios en MXN. Toca un grado para cambiar su precio.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  test('v5 Punto 12 · Formato PDF con plantilla, notas y comentarios genera %PDF válido',
+      () async {
+    const png1x1Base64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final motor = MotorDoyang.demo();
+    final conv = motor.convocatoriasExamen.first;
+    final alumno = motor.alumnos.firstWhere((a) => a.activo);
+    final insc = motor.inscripcionesExamen
+            .where((i) => i.convocatoriaId == conv.id)
+            .firstOrNull ??
+        motor.inscribirAlumnoExamen(
+          convocatoriaId: conv.id,
+          alumnoId: alumno.id,
+          consentimientoTutorAceptado: true,
+          excepcionAutorizada: true,
+        );
+    motor.calificarSeccionExamen(
+      inscripcionExamenId: insc.id,
+      seccion: SeccionExamen.soguiKisul,
+      calificacion: 9.0,
+      nota: 'Buena postura',
+      evaluadoEnIso: '2026-12-19T10:00:00',
+    );
+    final inscActual =
+        motor.inscripcionesExamen.firstWhere((i) => i.id == insc.id);
+    final bytes = await generarPdfFormatoExamen(
+      academia: motor.academia.copyWith(
+        plantillaFormatoBase64Opcional: png1x1Base64,
+      ),
+      convocatoria: conv,
+      inscripcion: inscActual,
+      alumno: alumno,
+      gradoActual: motor.grados.first,
+      gradoAspirado: motor.grados[1],
+    );
+
+    expect(bytes.length, greaterThan(500));
+    expect(ascii.decode(bytes.sublist(0, 4)), equals('%PDF'));
+  });
 }

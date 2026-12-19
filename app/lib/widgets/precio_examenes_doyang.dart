@@ -408,31 +408,10 @@ class _SeccionPrecioExamenesDoyangState
                   for (var i = 0; i < visibles.length; i++) ...<Widget>[
                     if (i > 0)
                       const Divider(height: 1, color: ColoresDoyang.bordePiedra),
-                    ListTile(
-                      leading: BeltWidget(
-                        grado: visibles[i],
-                        compacto: true,
-                        mostrarEtiqueta: false,
-                        minimalista: true,
-                      ),
-                      title: Text(
-                        '${visibles[i].nombre} · ${visibles[i].codigo}',
-                        style: TipografiaDoyang.celda(peso: FontWeight.w600),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            formatearMxn(
-                              _preciosEditados[visibles[i].id] ??
-                                  visibles[i].costoExamenCentavos,
-                            ),
-                            style: TipografiaDoyang.dinero(tamano: 14),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right_rounded, size: 18),
-                        ],
-                      ),
+                    _FilaPrecioGrado(
+                      grado: visibles[i],
+                      precioCentavos: _preciosEditados[visibles[i].id] ??
+                          visibles[i].costoExamenCentavos,
                       onTap: () => _editarPrecioGrado(visibles[i]),
                     ),
                   ],
@@ -448,7 +427,7 @@ class _SeccionPrecioExamenesDoyangState
             ),
             const SizedBox(height: 8),
             Text(
-              'Toca un grado para cambiar su precio. Es el grado que recibe el alumno al aprobar.',
+              'Precios en MXN. Toca un grado para cambiar su precio.',
               style: TipografiaDoyang.metadato(color: ColoresDoyang.tintaGrafito),
             ),
             const SizedBox(height: 12),
@@ -470,6 +449,104 @@ class _SeccionPrecioExamenesDoyangState
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _FilaPrecioGrado extends StatelessWidget {
+  final GradoCinta grado;
+  final int precioCentavos;
+  final VoidCallback onTap;
+
+  const _FilaPrecioGrado({
+    required this.grado,
+    required this.precioCentavos,
+    required this.onTap,
+  });
+
+  Color _hexAColor(String hex) {
+    final limpio = hex.replaceFirst('#', '');
+    final valor = int.tryParse(limpio, radix: 16);
+    if (valor == null) return ColoresDoyang.tintaCinturonNegro;
+    return Color(limpio.length <= 6 ? (0xFF000000 | valor) : valor);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final baseColor = _hexAColor(grado.colorBaseHex);
+    final puntaHex = grado.colorPuntaHex;
+    final precioSinMxn =
+        formatearMxn(precioCentavos).replaceAll(RegExp(r'\s*MXN$'), '');
+
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 30,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: baseColor,
+                  borderRadius: BorderRadius.circular(3),
+                  border: Border.all(
+                    color: ColoresDoyang.bordePiedra,
+                    width: 0.8,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: puntaHex == null || puntaHex.isEmpty
+                    ? null
+                    : Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          width: 9,
+                          height: 10,
+                          color: _hexAColor(puntaHex),
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      grado.codigo,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                    ),
+                    Text(
+                      grado.nombre,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TipografiaDoyang.metadato(
+                        color: ColoresDoyang.tintaGrafito,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                precioSinMxn,
+                style: TipografiaDoyang.dinero(tamano: 14),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: ColoresDoyang.tintaGrafito,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

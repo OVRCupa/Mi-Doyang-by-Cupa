@@ -9,6 +9,7 @@ import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/barra_superior_pc_doyang.dart';
 import '../widgets/dialogos_servidor.dart';
+import '../widgets/encabezado_movil_doyang.dart';
 import 'pantalla_inicio_doyang.dart';
 import 'pantalla_sinodal.dart';
 import 'vista_instructor_android.dart';
@@ -499,124 +500,43 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
 
                       final esMovil = constraints.maxWidth < 600;
                       if (esMovil) {
-                        final tituloMovil = estado.rolActivo == RolUsuario.instructor
-                            ? 'TATAMI'
-                            : estado.seccionRecepcionIndex == 1
-                                ? 'INTEGRANTES'
-                                : estado.seccionRecepcionIndex == 5
-                                    ? 'AJUSTES'
-                                    : 'RECEPCIÓN';
-                        return Row(
-                          children: <Widget>[
-                            LogoAcademia(
-                              logoBase64Opcional:
-                                  estado.motor.academia.logoBase64Opcional,
-                              nombreAcademia: estado.motor.academia.nombre,
-                              sobreOscuro: true,
-                              alto: 40,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    tituloMovil,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TipografiaDoyang.tituloSeccion(
-                                      color: ColoresDoyang.superficieTatami,
-                                    ),
-                                  ),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        decoration: BoxDecoration(
-                                          color: conectada && pendientesOutbox == 0
-                                              ? ColoresDoyang.jadeAprobado
-                                              : ColoresDoyang.ambarTatami,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Flexible(
-                                        child: Text(
-                                          '${estado.motor.academia.nombre} · ${conectada ? (pendientesOutbox == 0 ? 'Sincronizado' : 'Cola ($pendientesOutbox)') : 'Sin servidor'}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TipografiaDoyang.metadato(
-                                            color: ColoresDoyang.papelDobok,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (mostrarChipsAdministrativos)
-                              IconButton(
-                                key: Key(
-                                  conectada
-                                      ? 'btn-enlazar-dispositivo-qr'
-                                      : 'btn-abrir-login-servidor',
-                                ),
-                                constraints: const BoxConstraints(
-                                  minWidth:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                  minHeight:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                ),
-                                tooltip:
-                                    conectada ? 'Enlazar QR' : 'Iniciar sesión',
-                                color: ColoresDoyang.superficieTatami,
-                                onPressed: () => conectada
-                                    ? mostrarDialogoEnlazarDispositivo(context)
-                                    : mostrarDialogoConexion(context),
-                                icon: const Icon(Icons.qr_code_2_rounded),
-                              ),
-                            if (mostrarChipsAdministrativos)
-                              IconButton(
-                                key: const Key('selector-vista-ajustes'),
-                                constraints: const BoxConstraints(
-                                  minWidth:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                  minHeight:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                ),
-                                tooltip: 'Ajustes',
-                                color: ColoresDoyang.superficieTatami,
-                                onPressed: () {
-                                  if (sinodalAbierto) {
-                                    ref
-                                        .read(
-                                          controladorSinodalProvider.notifier,
-                                        )
-                                        .cerrar();
-                                  }
-                                  ctrl.abrirRecepcionSeccion(5);
-                                },
-                                icon: const Icon(Icons.settings_outlined),
-                              ),
-                            if (!modoDemostracion)
-                              IconButton(
-                                key: const Key('selector-cerrar-sesion'),
-                                constraints: const BoxConstraints(
-                                  minWidth:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                  minHeight:
-                                      DimensionesDoyang.objetivoTactilMinimo,
-                                ),
-                                tooltip: 'Cambiar de usuario',
-                                color: ColoresDoyang.superficieTatami,
-                                onPressed: ctrl.cerrarSesion,
-                                icon: const Icon(Icons.logout_rounded),
-                              ),
-                          ],
+                        final sesionLabel = estado.rolActivo == RolUsuario.dueno
+                            ? 'Sesión de Dueño'
+                            : estado.rolActivo == RolUsuario.instructor
+                                ? 'Sesión de Instructor'
+                                : estado.rolActivo == RolUsuario.tutor
+                                    ? 'Sesión de Familia'
+                                    : 'Sesión de Recepción';
+                        return EncabezadoComunMovilDoyang(
+                          nombreAcademia: estado.motor.academia.nombre,
+                          logoBase64Opcional:
+                              estado.motor.academia.logoBase64Opcional,
+                          etiquetaSesion: sesionLabel,
+                          sincronizadoOk: conectada && pendientesOutbox == 0,
+                          mostrarQr: mostrarChipsAdministrativos,
+                          qrButtonKey: Key(
+                            conectada
+                                ? 'btn-enlazar-dispositivo-qr'
+                                : 'btn-abrir-login-servidor',
+                          ),
+                          qrTooltip:
+                              conectada ? 'Enlazar QR' : 'Iniciar sesión',
+                          alTocarQr: () => conectada
+                              ? mostrarDialogoEnlazarDispositivo(context)
+                              : mostrarDialogoConexion(context),
+                          mostrarAjustes: mostrarChipsAdministrativos,
+                          ajustesButtonKey:
+                              const Key('selector-vista-ajustes'),
+                          alTocarAjustes: () {
+                            if (sinodalAbierto) {
+                              ref
+                                  .read(controladorSinodalProvider.notifier)
+                                  .cerrar();
+                            }
+                            ctrl.abrirRecepcionSeccion(5);
+                          },
+                          alCerrarSesion:
+                              !modoDemostracion ? ctrl.cerrarSesion : null,
                         );
                       }
 
