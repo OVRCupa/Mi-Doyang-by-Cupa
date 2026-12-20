@@ -8,6 +8,7 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../theme/tema_doyang.dart';
+import 'resumen_examen_compartir.dart';
 
 /// 9 · Pantalla "Reconocimientos del examen" al firmar el último bloque.
 /// Muestra una tarjeta por bloque con el alumno destacado y el comentario
@@ -41,24 +42,6 @@ class _PantallaReconocimientosExamenState
     extends State<PantallaReconocimientosExamen> {
   final GlobalKey _claveCaptura = GlobalKey();
   bool _compartiendo = false;
-
-  Future<void> _compartirResumen(ResumenExamen resumen) async {
-    try {
-      await Share.share(
-        resumen.textoParaCompartir(
-          academia: widget.academia.nombre,
-          examen: '${widget.convocatoria.titulo} · ${fechaLegible(widget.convocatoria.fechaIso)}',
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudo abrir el menú de compartir en este equipo.'),
-        ),
-      );
-    }
-  }
 
   Future<void> _compartir() async {
     if (_compartiendo) return;
@@ -166,9 +149,10 @@ class _PantallaReconocimientosExamenState
                     ),
                     if (widget.resumen != null) ...<Widget>[
                       const SizedBox(height: 16),
-                      _ResumenDelExamen(
+                      ResumenExamenCompartible(
+                        academia: widget.academia,
+                        convocatoria: widget.convocatoria,
                         resumen: widget.resumen!,
-                        alCompartir: () => _compartirResumen(widget.resumen!),
                       ),
                     ],
                     const SizedBox(height: 16),
@@ -198,75 +182,6 @@ class _PantallaReconocimientosExamenState
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Cuántos presentaron (todos los bloques), cuántos fue su primer examen y el
-/// grado más avanzado, con botón para compartirlo por WhatsApp.
-class _ResumenDelExamen extends StatelessWidget {
-  final ResumenExamen resumen;
-  final VoidCallback alCompartir;
-
-  const _ResumenDelExamen({required this.resumen, required this.alCompartir});
-
-  @override
-  Widget build(BuildContext context) {
-    final grado = resumen.gradoMasAvanzado;
-    Widget dato(String llave, String cifra, String etiqueta) => Container(
-          key: Key(llave),
-          constraints: const BoxConstraints(minWidth: 150),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: ColoresDoyang.superficieTatami,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: ColoresDoyang.bordePiedra),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(cifra, style: TipografiaDoyang.cifraKpi()),
-              const SizedBox(height: 2),
-              Text(etiqueta, style: TipografiaDoyang.metadato()),
-            ],
-          ),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
-          children: <Widget>[
-            Text('Resumen del examen', style: TipografiaDoyang.subtituloSeccion()),
-            OutlinedButton.icon(
-              key: const Key('btn-compartir-resumen-examen'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-              onPressed: kIsWeb ? null : alCompartir,
-              icon: const Icon(Icons.share_rounded, size: 18),
-              label: const Text('Compartir resumen'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: <Widget>[
-            dato('resumen-presentaron', '${resumen.presentaron}', 'presentaron examen'),
-            dato('resumen-primera-vez', '${resumen.primeraVez}', 'su primer examen'),
-            if (grado != null)
-              dato(
-                'resumen-grado-mas-alto',
-                '${resumen.alumnosEnGradoMasAvanzado}',
-                'en ${grado.nombre}, el grado más avanzado',
-              ),
-          ],
-        ),
-      ],
     );
   }
 }

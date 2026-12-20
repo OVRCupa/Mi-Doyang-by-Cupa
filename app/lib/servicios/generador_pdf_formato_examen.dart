@@ -244,7 +244,7 @@ Future<Uint8List> generarPdfFormatoExamen({
               right: 28,
               bottom: 16,
               child: pw.Text(
-                'Generado por Mi Doyang by Cupa',
+                'Hecho con Mi Doyang',
                 style: pw.TextStyle(color: gris, fontSize: 8),
               ),
             ),
@@ -647,7 +647,7 @@ Future<Uint8List> generarPdfFormatoExamen({
             children: <pw.Widget>[
               pw.Text('Folio $folio', style: pw.TextStyle(color: gris, fontSize: 8)),
               pw.Text(
-                'Generado por Mi Doyang by Cupa',
+                'Hecho con Mi Doyang',
                 style: pw.TextStyle(color: gris, fontSize: 8),
               ),
             ],

@@ -10,6 +10,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../estado/controlador_doyang.dart';
 import '../servicios/cliente_red_doyang.dart';
 import '../servicios/servicio_tickets_y_sync.dart';
+import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import 'codigo_qr.dart';
 
@@ -426,6 +427,9 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
           ),
         ),
       ],
+                  // Mi Doyang solo aquí, al entrar (decisión del 19 dic).
+                  const SizedBox(height: 20),
+                  const Center(child: LogoMiDoyangImagen(alto: 30)),
                 ],
               ),
             ),

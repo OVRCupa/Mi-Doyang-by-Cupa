@@ -120,13 +120,9 @@ class LogoAcademia extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bytes = _decodificar();
-    if (bytes == null || bytes.isEmpty) {
-      return LogoMiDoyang(
-        compacto: alto < 44,
-        sobreOscuro: sobreOscuro,
-        altoPersonalizado: alto,
-      );
-    }
+    // Sin logo propio se muestran las iniciales de la academia, no el de Mi
+    // Doyang: la app se siente de la academia (decisión del 19 dic).
+    if (bytes == null || bytes.isEmpty) return _iniciales();
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Image.memory(
@@ -134,11 +130,35 @@ class LogoAcademia extends StatelessWidget {
         height: alto,
         fit: BoxFit.contain,
         semanticLabel: nombreAcademia ?? 'Logo de la academia',
-        errorBuilder: (_, _, _) => LogoMiDoyang(
-          compacto: alto < 44,
-          sobreOscuro: sobreOscuro,
-          altoPersonalizado: alto,
-        ),
+        errorBuilder: (_, _, _) => _iniciales(),
+      ),
+    );
+  }
+
+  Widget _iniciales() {
+    final palabras = (nombreAcademia ?? '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final texto = palabras.isEmpty
+        ? 'TKD'
+        : palabras.take(2).map((p) => p.substring(0, 1).toUpperCase()).join();
+    return Container(
+      key: const Key('logo-academia-iniciales'),
+      width: alto,
+      height: alto,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: sobreOscuro ? ColoresDoyang.superficieTatami : ColoresDoyang.tintaCinturonNegro,
+        borderRadius: BorderRadius.circular(alto * 0.22),
+      ),
+      child: Text(
+        texto,
+        semanticsLabel: nombreAcademia ?? 'Academia',
+        style: TipografiaDoyang.tituloSeccion(
+          color: sobreOscuro ? ColoresDoyang.tintaCinturonNegro : ColoresDoyang.superficieTatami,
+        ).copyWith(fontSize: alto * 0.4, height: 1),
       ),
     );
   }

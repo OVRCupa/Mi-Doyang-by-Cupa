@@ -8,7 +8,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../estado/controlador_sinodal.dart';
-import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
@@ -543,11 +542,8 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
                   style: TipografiaDoyang.metadato(color: Colors.white),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              // 3 · La marca Mi Doyang en chico a la derecha, siempre como imagen.
-              child: const Center(child: LogoMiDoyangImagen(alto: 24)),
-            ),
+            // Sin logo de Mi Doyang: la barra es de la academia (19 dic).
+            const SizedBox(width: 8),
           ],
           if (MediaQuery.sizeOf(context).width >= 420)
             Padding(

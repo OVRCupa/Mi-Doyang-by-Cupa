@@ -273,10 +273,13 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                                 child: Align(
                                   alignment: Alignment.centerLeft,
                                   widthFactor: 1,
-                                  child: LogoMiDoyang(
-                                    compacto: !esEscritorio,
+                                  child: LogoAcademia(
+                                    logoBase64Opcional: estado
+                                        .motor.academia.logoBase64Opcional,
+                                    nombreAcademia:
+                                        estado.motor.academia.nombre,
                                     sobreOscuro: true,
-                                    altoPersonalizado: esEscritorio ? 48 : 34,
+                                    alto: esEscritorio ? 48 : 34,
                                   ),
                                 ),
                               ),

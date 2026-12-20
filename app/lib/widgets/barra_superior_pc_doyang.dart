@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 
 /// Punto 5 · Barra superior única de 72 px para PC en todas las secciones:
@@ -119,7 +118,7 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
-          // Izquierda: logo cuadrado 44px + nombre + "Sincronizado · Mi Doyang by Cupa"
+          // Izquierda: logo cuadrado 44px + nombre + "Sincronizado"
           logoCuadrado,
           const SizedBox(width: 10),
           ConstrainedBox(
@@ -167,14 +166,8 @@ class BarraSuperiorPcDoyang extends StatelessWidget {
               ],
             ),
           ),
-          // Línea fina y logo de Mi Doyang by Cupa como imagen (40 px de alto).
-          Container(
-            width: 1,
-            height: 40,
-            margin: const EdgeInsets.symmetric(horizontal: 14),
-            color: Colors.white.withValues(alpha: 0.28),
-          ),
-          const LogoMiDoyangImagen(alto: 40),
+          // Sin logo de Mi Doyang: la barra es de la academia (19 dic).
+          const SizedBox(width: 14),
 
           // Centro: pestañas de texto del mismo tamaño; activa con fondo claro y línea roja abajo
           Expanded(

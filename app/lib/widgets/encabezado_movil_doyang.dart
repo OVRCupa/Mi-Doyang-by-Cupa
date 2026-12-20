@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 
 /// 14 · Encabezado común en celular (`< 600 px`) para Inicio, Recepción,
@@ -12,7 +11,7 @@ import '../theme/tema_doyang.dart';
 /// - Izquierda: logo cuadrado de la academia (40 px) o iniciales sobre blanco
 /// - Centro: nombre completo en Oswald 18 px (baja a 16 px en hasta 2 líneas)
 ///   y debajo "Sesión de ..." en 12 px `#B8C4DA` con punto de sincronización
-/// - Derecha: logo de Mi Doyang by Cupa como imagen (26 px de alto) e iconos
+/// - Derecha: iconos
 ///   de QR y Ajustes (40 px cada uno). Debajo del nombre va si está
 ///   sincronizado; el rol no se muestra porque es la misma cuenta en todas las
 ///   pestañas (decisión del 19 dic).
@@ -181,11 +180,8 @@ class EncabezadoComunMovilDoyang extends StatelessWidget {
               ],
             ),
           ),
-          // 14 · Logo de Mi Doyang by Cupa como imagen, más chico que el de la
-          // academia pero legible.
+          // El encabezado es de la academia: sin logo de Mi Doyang (19 dic).
           const SizedBox(width: 8),
-          const LogoMiDoyangImagen(alto: 26),
-          const SizedBox(width: 2),
           if (mostrarQr && alTocarQr != null)
             IconButton(
               key: qrButtonKey,

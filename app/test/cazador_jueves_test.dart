@@ -322,8 +322,9 @@ void main() {
           await t.pumpAndSettle();
           expect(t.takeException(), isNull, reason: '$rol $i $tam');
         }
-        if (k('btn-modo-evaluar-tatami').evaluate().isNotEmpty) {
-          await tocar(t, k('btn-modo-evaluar-tatami'));
+        if (k('nav-tatami-2').evaluate().isNotEmpty) {
+          await tocar(t, k('nav-tatami-2'));
+      await tocar(t, k('btn-modo-evaluar-tatami'));
           expect(t.takeException(), isNull, reason: 'evaluar $tam');
         }
       }
@@ -436,6 +437,7 @@ void main() {
           convocatoriaId: b, bloque: 1, inscripcionIdsEnOrden: <String>[insc.id]);
       ctrl(c).cambiarRolActivo(RolUsuario.instructor);
       await montar(t, c, const Size(800, 1280));
+      await tocar(t, k('nav-tatami-2'));
       await tocar(t, k('btn-modo-evaluar-tatami'));
       expect(find.textContaining('Tarde'), findsWidgets);
     });
@@ -459,7 +461,8 @@ void main() {
     await ctrl(c).cambiarFiltro(t, k);
     ctrl(c).cambiarRolActivo(RolUsuario.instructor);
     await t.pumpAndSettle();
-    await tocar(t, k('btn-modo-evaluar-tatami'));
+    await tocar(t, k('nav-tatami-2'));
+      await tocar(t, k('btn-modo-evaluar-tatami'));
     expect(t.takeException(), isNull);
     // Dado de baja: no se le puede calificar, asi que no debe salir como pendiente.
     expect(find.textContaining('REGISTRO CANCELADO'), findsNothing);

@@ -302,7 +302,8 @@ void main() {
       // Sin rol (19 dic): debajo del nombre solo va si está sincronizado.
       expect(find.text('Dueño'), findsNothing);
       expect(find.text('Sincronizado'), findsOneWidget);
-      expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsOneWidget);
+      // 19 dic: el encabezado es de la academia, sin logo de Mi Doyang.
+      expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsNothing);
       expect(find.byIcon(Icons.qr_code_2_rounded), findsOneWidget);
       expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
     },

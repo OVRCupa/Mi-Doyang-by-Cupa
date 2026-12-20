@@ -1,5 +1,12 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.12.0] · Exámenes en Tatami y la marca de la academia (19 dic)
+- **Tatami › Exámenes:** nueva sección con Evaluar examen, Nuevo examen, Sinodal e Historial. "Evaluar" y "Sinodal" salen de Asistencia. La organización y el cobro siguen en Recepción › Exámenes. Dueño e instructor la ven.
+- **Historial de exámenes:** todos los exámenes, del más reciente al más antiguo, con alumnos y aprobados. Cada uno abre su resumen (se vuelve a compartir como imagen con el logo de la academia y como texto) y la lista de alumnos con su formato.
+- **Ficha del alumno (Integrantes):** "Exámenes que ha presentado" con promedio, resultado y su formato (calificaciones, comentarios y firma).
+- **Logos:** encabezados de celular y PC, Inicio, Sinodal y el QR de inscripción muestran solo el logo y nombre de la academia; sin logo propio se ven sus iniciales. Mi Doyang queda en la pantalla de iniciar sesión y como firma chica "Hecho con Mi Doyang" al pie de PDF, imágenes y QR.
+- Pruebas: core 140, app 177.
+
 ## [1.11.0] · Por fila sin avance automático y resumen del examen (19 dic)
 - **Por fila:** al calificar ya no pasa solo a los siguientes alumnos; se cambia de fila deslizando o con "Siguiente".
 - **Resumen al terminar el examen:** al firmar el último bloque, la pantalla de reconocimientos muestra cuántos presentaron (todos los bloques, sin contar faltas), cuántos fue su primer examen (los que iban desde la primera cinta) y el grado más avanzado con cuántos lo presentaron. "Compartir resumen" lo manda como texto (por ejemplo, por WhatsApp).

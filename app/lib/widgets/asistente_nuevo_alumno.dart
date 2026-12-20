@@ -913,8 +913,8 @@ class _DialogoQrInscripcionAcademiaState
               ),
               pw.SizedBox(height: 24),
               pw.Text(
-                'Mi Doyang by Cupa',
-                style: const pw.TextStyle(fontSize: 11, color: PdfColors.grey700),
+                'Hecho con Mi Doyang',
+                style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
               ),
             ],
           ),
@@ -1098,10 +1098,11 @@ class _DialogoQrInscripcionAcademiaState
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    const LogoMiDoyang(
-                      compacto: true,
+                    LogoAcademia(
+                      logoBase64Opcional: acad.logoBase64Opcional,
+                      nombreAcademia: acad.nombre,
                       sobreOscuro: false,
-                      altoPersonalizado: 32,
+                      alto: 32,
                     ),
                     const SizedBox(width: 10),
                     Expanded(

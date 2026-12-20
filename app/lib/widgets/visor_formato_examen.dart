@@ -311,7 +311,7 @@ Future<void> mostrarVisorFormatoExamen(
                     children: <Widget>[
                       Text('Folio $folio', style: TipografiaDoyang.metadato()),
                       Text(
-                        'Generado por Mi Doyang by Cupa',
+                        'Hecho con Mi Doyang',
                         style: TipografiaDoyang.metadato(),
                       ),
                     ],

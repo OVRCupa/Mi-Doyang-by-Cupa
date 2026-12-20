@@ -631,30 +631,6 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                             );
                           },
                         ),
-                        LayoutBuilder(
-                          builder: (context, cPie) {
-                            if (cPie.maxWidth >= 600) {
-                              return const SizedBox.shrink();
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 20),
-                              child: Center(
-                                child: Container(
-                                  key: const Key('inicio-pie-logo-mi-doyang'),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: ColoresDoyang.tintaCinturonNegro,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const LogoMiDoyangImagen(alto: 36),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
                       ],
                     ),
                   ),
@@ -1816,10 +1792,10 @@ class _MarcaCuadradaNavbar extends StatelessWidget {
           color: Colors.white.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const LogoMiDoyang(
-          compacto: true,
+        child: LogoAcademia(
+          nombreAcademia: nombreAcademia,
           sobreOscuro: true,
-          altoPersonalizado: 36,
+          alto: 36,
         ),
       );
     }
@@ -1843,12 +1819,6 @@ class _MarcaCuadradaNavbar extends StatelessWidget {
                 style: TipografiaDoyang.etiqueta(
                   color: ColoresDoyang.superficieTatami,
                 ),
-              ),
-            ),
-            Text(
-              'Mi Doyang by Cupa',
-              style: TipografiaDoyang.metadato(
-                color: ColoresDoyang.superficieTatami.withValues(alpha: 0.78),
               ),
             ),
           ],

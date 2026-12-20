@@ -9,7 +9,7 @@ import 'alta_masiva_doyang.dart';
 import 'asistente_nuevo_alumno.dart';
 import 'campo_fecha_calendario.dart';
 import 'editar_atleta_doyang.dart';
-import 'visor_formato_examen.dart';
+import 'historial_examenes_doyang.dart';
 
 /// Parte 2 · Integrantes (PDF páginas 9-12):
 /// - Dos tarjetas arriba: "QR de inscripción" y "Alta masiva"
@@ -765,52 +765,24 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       Text(
-                        'Formatos de examen',
+                        'Exámenes que ha presentado',
                         style: TipografiaDoyang.etiqueta(
                           color: ColoresDoyang.tintaGrafito,
                         ),
                       ),
                       const SizedBox(height: 6),
-                      for (var idx = 0; idx < inscsEval.length; idx++)
-                        Builder(
-                          builder: (_) {
-                            final insc = inscsEval[idx];
-                            final conv = widget.estado.motor.convocatoriasExamen
+                      for (final insc in inscsEval)
+                        if (widget.estado.motor.convocatoriasExamen
                                 .where((c) => c.id == insc.convocatoriaId)
-                                .firstOrNull;
-                            if (conv == null) return const SizedBox.shrink();
-                            final gActual = widget.estado.motor.obtenerGradoPorId(
-                              insc.gradoActualId,
-                            );
-                            final gAspirado =
-                                widget.estado.motor.obtenerGradoPorId(
-                              insc.gradoAspiradoId,
-                            );
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: OutlinedButton.icon(
-                                key: idx == 0
-                                    ? Key('btn-formato-alumno-${alumno.id}')
-                                    : Key('btn-formato-insc-${insc.id}'),
-                                onPressed: () => mostrarVisorFormatoExamen(
-                                  ctx,
-                                  academia: widget.estado.motor.academia,
-                                  convocatoria: conv,
-                                  inscripcion: insc,
-                                  alumno: alumno,
-                                  gradoActual: gActual,
-                                  gradoAspirado: gAspirado,
-                                  grupoNombre: grupo?.nombre ?? alumno.horarioGrupo,
-                                ),
-                                icon: const Icon(
-                                  Icons.description_outlined,
-                                  size: 18,
-                                ),
-                                label: Text('Formato · ${conv.titulo}'),
-                              ),
-                            );
-                          },
-                        ),
+                                .firstOrNull
+                            case final conv?)
+                          FilaExamenDeAlumno(
+                            key: Key('examen-alumno-${insc.id}'),
+                            motor: widget.estado.motor,
+                            convocatoria: conv,
+                            inscripcion: insc,
+                            mostrarExamen: true,
+                          ),
                       const SizedBox(height: 6),
                     ],
                   );

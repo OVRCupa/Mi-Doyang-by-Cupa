@@ -43,10 +43,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      // Punto 5: el logo de Mi Doyang ahora es la imagen sin fondo.
-      expect(find.byType(LogoMiDoyangImagen), findsWidgets);
-      expect(find.byKey(const Key('logo-mi-doyang-imagen')), findsWidgets);
-      expect(find.bySemanticsLabel('Mi Doyang By Cupa'), findsOneWidget);
+      // 19 dic: dentro de la app solo va la marca de la academia.
+      expect(find.byType(LogoMiDoyangImagen), findsNothing);
       expect(
         find.byKey(const Key('titulo-dashboard-academia')),
         findsOneWidget,
@@ -178,7 +176,7 @@ void main() {
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
-      expect(find.byType(LogoMiDoyang), findsWidgets);
+      expect(find.byType(LogoMiDoyang), findsNothing);
       expect(find.byType(BeltWidget), findsWidgets);
       expect(find.byType(TicketTermicoWidget), findsOneWidget);
 
@@ -448,6 +446,9 @@ void main() {
 
       // En Tatami (Instructor), abrir Modo Sinodal (QR) directamente
       await tester.tap(find.byKey(const Key('selector-vista-instructor')));
+      await tester.pumpAndSettle();
+      // Sinodal vive ahora en Tatami › Exámenes (19 dic).
+      await tester.tap(find.text('Exámenes').last);
       await tester.pumpAndSettle();
       final btnSinodal = find.byKey(const Key('btn-abrir-sinodal-tatami'));
       await tester.ensureVisible(btnSinodal);

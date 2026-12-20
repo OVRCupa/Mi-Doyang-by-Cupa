@@ -10,7 +10,9 @@ import '../theme/tema_doyang.dart';
 import '../widgets/calificar_por_fila.dart';
 import '../widgets/dialogos_examen.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
+import '../widgets/historial_examenes_doyang.dart';
 import '../widgets/pase_lista_tatami.dart';
+import '../widgets/preparar_examen.dart';
 import '../widgets/reconocimientos_examen_doyang.dart';
 import 'vista_recepcion_windows.dart';
 
@@ -37,21 +39,24 @@ class VistaInstructorAndroid extends ConsumerStatefulWidget {
 
 class _VistaInstructorAndroidState
     extends ConsumerState<VistaInstructorAndroid> {
-  int _submodoIndex = 0; // 0 = Pase de lista, 1 = Evaluar examen
-  int _seccionTatami = 0; // 0=Tatami, 4=Torneos, 7=Grupos (solo consulta del instructor)
+  int _vistaExamen = 0; // Tatami › Exámenes: 0 = Evaluar, 1 = Historial
+  int _seccionTatami = 0; // 0=Asistencia, 2=Exámenes, 4=Torneos, 7=Grupos (solo consulta del instructor)
   int _bloqueExamen = 1;
   String? _examenElegidoId;
 
   Widget _envolverConMenuTatami(Widget cuerpoTatami) {
     const destinos = <(int, String, IconData)>[
-      (0, 'Tatami · Lista y Eval.', Icons.sports_martial_arts_outlined),
+      (0, 'Asistencia', Icons.sports_martial_arts_outlined),
+      (2, 'Exámenes', Icons.fact_check_outlined),
       (4, 'Torneos CUPA', Icons.emoji_events_outlined),
       (7, 'Grupos y Horarios', Icons.schedule_outlined),
     ];
 
     final contenido = _seccionTatami == 0
         ? cuerpoTatami
-        : _seccionTatami == 7
+        : _seccionTatami == 2
+            ? _construirSeccionExamenes()
+            : _seccionTatami == 7
             ? Consumer(
                 builder: (context, ref, _) {
                   final est = ref.watch(controladorDoyangProvider);
@@ -86,6 +91,7 @@ class _VistaInstructorAndroidState
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
+                          key: Key('nav-tatami-${d.$1}'),
                           label: Text(d.$2),
                           selected: _seccionTatami == d.$1,
                           onSelected: (_) => setState(() => _seccionTatami = d.$1),
@@ -172,7 +178,6 @@ class _VistaInstructorAndroidState
   Widget build(BuildContext context) {
     final estado = ref.watch(controladorDoyangProvider);
     final ctrl = ref.read(controladorDoyangProvider.notifier);
-    final primario = Theme.of(context).colorScheme.primary;
     final todosActivos = estado.motor.alumnosActivos;
     final fechaHoyIso = hoyIso();
     final presentesHoyIds = estado.motor.asistencias
@@ -250,103 +255,81 @@ class _VistaInstructorAndroidState
                     color: ColoresDoyang.jadeAprobado,
                   ),
                 ),
-                const SizedBox(height: 12),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: <Widget>[
-                      _submodoIndex == 0
-                          ? FilledButton.icon(
-                              style: EstilosBotonDoyang.pastillaSeleccion(
-                                activo: true,
-                                primario: primario,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _submodoIndex = 0),
-                              icon: const Icon(
-                                Icons.qr_code_scanner_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Asistencia'),
-                            )
-                          : OutlinedButton.icon(
-                              style: EstilosBotonDoyang.pastillaSeleccion(
-                                activo: false,
-                                primario: primario,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _submodoIndex = 0),
-                              icon: const Icon(
-                                Icons.qr_code_scanner_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Asistencia'),
-                            ),
-                      const SizedBox(width: 8),
-                      _submodoIndex == 1
-                          ? FilledButton.icon(
-                              key: const Key('btn-modo-evaluar-tatami'),
-                              style: EstilosBotonDoyang.pastillaSeleccion(
-                                activo: true,
-                                primario: primario,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _submodoIndex = 1),
-                              icon: const Icon(
-                                Icons.fact_check_rounded,
-                                size: 18,
-                              ),
-                              label: const Text('Evaluar examen'),
-                            )
-                          : OutlinedButton.icon(
-                              key: const Key('btn-modo-evaluar-tatami'),
-                              style: EstilosBotonDoyang.pastillaSeleccion(
-                                activo: false,
-                                primario: primario,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _submodoIndex = 1),
-                              icon: const Icon(
-                                Icons.fact_check_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('Evaluar examen'),
-                            ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        key: const Key('btn-abrir-sinodal-tatami'),
-                        style: EstilosBotonDoyang.pastillaSeleccion(
-                          activo: false,
-                          primario: primario,
-                        ),
-                        onPressed: () => ref
-                            .read(controladorSinodalProvider.notifier)
-                            .abrir(),
-                        icon: const Icon(
-                          Icons.qr_code_scanner_rounded,
-                          size: 18,
-                        ),
-                        label: const Text('Sinodal'),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          if (_submodoIndex == 0)
-            PaseDeListaTatami(
-              estado: estado,
-              ctrl: ctrl,
-              instructorFiltroId: estado.rolActivo == RolUsuario.instructor
-                  ? estado.usuarioIdActual
-                  : null,
-            )
-          else
-            _construirModoEvaluacionExamen(estado, ctrl),
+          PaseDeListaTatami(
+            estado: estado,
+            ctrl: ctrl,
+            instructorFiltroId: estado.rolActivo == RolUsuario.instructor
+                ? estado.usuarioIdActual
+                : null,
+          ),
         ],
       ),
+      ),
+    );
+  }
+
+  /// Tatami › Exámenes: evaluar, crear un examen nuevo, abrir Sinodal y ver
+  /// el historial de todos los exámenes (decisión del 19 dic). La
+  /// organización y el cobro siguen en Recepción › Exámenes.
+  Widget _construirSeccionExamenes() {
+    final estado = ref.watch(controladorDoyangProvider);
+    final ctrl = ref.read(controladorDoyangProvider.notifier);
+    Widget chip(int i, String texto, IconData icono, Key llave) => ChoiceChip(
+          key: llave,
+          avatar: Icon(icono, size: 18),
+          label: Text(texto),
+          selected: _vistaExamen == i,
+          onSelected: (_) => setState(() => _vistaExamen = i),
+        );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              chip(0, 'Evaluar examen', Icons.fact_check_outlined,
+                  const Key('btn-modo-evaluar-tatami')),
+              chip(1, 'Historial', Icons.history_rounded,
+                  const Key('btn-historial-examenes-tatami')),
+              OutlinedButton.icon(
+                key: const Key('btn-nuevo-examen-tatami'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: () async {
+                  final id = await crearExamenConDialogo(context, ctrl);
+                  if (id != null && mounted) {
+                    setState(() {
+                      _examenElegidoId = id;
+                      _vistaExamen = 1;
+                    });
+                  }
+                },
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Nuevo examen'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('btn-abrir-sinodal-tatami'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: () =>
+                    ref.read(controladorSinodalProvider.notifier).abrir(),
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                label: const Text('Sinodal'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_vistaExamen == 0)
+            _construirModoEvaluacionExamen(estado, ctrl)
+          else
+            HistorialExamenesDoyang(motor: estado.motor),
+        ],
       ),
     );
   }

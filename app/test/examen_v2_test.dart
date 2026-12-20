@@ -64,7 +64,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Abrir "Evaluar examen"
+      // Abrir Tatami › Exámenes › "Evaluar examen"
+      await tester.tap(find.byKey(const Key('nav-tatami-2')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Evaluar examen'));
       await tester.pumpAndSettle();
 
