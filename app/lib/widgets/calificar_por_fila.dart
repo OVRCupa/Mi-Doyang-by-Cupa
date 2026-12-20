@@ -110,19 +110,9 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     int totalFilas,
     double valor,
   ) {
-    final faltabaEste = alumnosFila.every(
-      (a) =>
-          a.id == insc.id ||
-          (a.evaluacionOpcional?.calificaciones.containsKey(_seccion) ?? false),
-    );
+    // Ya no pasa solo al siguiente alumno (pedido del 19 dic): el sinodal
+    // decide cuándo deslizar o tocar "Siguiente".
     widget.alCalificar(insc, _seccion, valor);
-    if (faltabaEste && indiceFila + 1 < totalFilas) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _filaActual == indiceFila) {
-          _irAFila(indiceFila + 1);
-        }
-      });
-    }
   }
 
   /// En una tarjeta más angosta los botones de 48 dp quedarían uno por renglón.

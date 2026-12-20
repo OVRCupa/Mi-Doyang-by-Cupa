@@ -864,6 +864,7 @@ class _VistaInstructorAndroidState
                 .toList(),
             alumnoDe: motorActual.obtenerAlumnoPorId,
             gradoDe: motorActual.obtenerGradoPorId,
+            resumen: motorActual.resumenDeExamen(convActualizada.id),
           ),
         ),
       );

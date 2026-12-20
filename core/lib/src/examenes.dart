@@ -951,3 +951,31 @@ class RegistroHistorialGrado {
     );
   }
 }
+
+/// Lo que se comparte al terminar un examen (ver `MotorDoyang.resumenDeExamen`).
+class ResumenExamen {
+  final int presentaron;
+  final int primeraVez;
+  final GradoCinta? gradoMasAvanzado;
+  final int alumnosEnGradoMasAvanzado;
+
+  const ResumenExamen({
+    required this.presentaron,
+    required this.primeraVez,
+    required this.gradoMasAvanzado,
+    required this.alumnosEnGradoMasAvanzado,
+  });
+
+  /// Texto listo para WhatsApp.
+  String textoParaCompartir({required String academia, required String examen}) {
+    final lineas = <String>[
+      '$academia · $examen',
+      'Presentaron examen: $presentaron ${presentaron == 1 ? 'alumno' : 'alumnos'}',
+      'Su primer examen: $primeraVez',
+      if (gradoMasAvanzado != null)
+        'Grado más avanzado: ${gradoMasAvanzado!.nombre} '
+            '($alumnosEnGradoMasAvanzado ${alumnosEnGradoMasAvanzado == 1 ? 'alumno' : 'alumnos'})',
+    ];
+    return lineas.join('\n');
+  }
+}

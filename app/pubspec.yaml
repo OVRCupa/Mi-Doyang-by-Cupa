@@ -1,7 +1,7 @@
 name: mi_doyang_app
 description: "Mi Doyang by Cupa · Gestión de Academias de Taekwondo (Windows + Android)"
 publish_to: 'none'
-version: 1.10.1+14
+version: 1.11.0+15
 
 environment:
   sdk: ^3.14.0

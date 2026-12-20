@@ -1,5 +1,10 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.11.0] · Por fila sin avance automático y resumen del examen (19 dic)
+- **Por fila:** al calificar ya no pasa solo a los siguientes alumnos; se cambia de fila deslizando o con "Siguiente".
+- **Resumen al terminar el examen:** al firmar el último bloque, la pantalla de reconocimientos muestra cuántos presentaron (todos los bloques, sin contar faltas), cuántos fue su primer examen (los que iban desde la primera cinta) y el grado más avanzado con cuántos lo presentaron. "Compartir resumen" lo manda como texto (por ejemplo, por WhatsApp).
+- Pruebas: core 140, app 175.
+
 ## [1.10.1] · Ajustes a la 1.10.0 (19 dic)
 - **QR "No autorizado":** la sesión de correo y contraseña duraba 12 horas y la app la seguía usando vencida. Ahora dura 30 días y, si vence, la app lo dice y pide entrar otra vez.
 - **Menú interno igual al de Tatami:** Recepción e Integrantes usan los mismos botones claros con palomita, en una sola fila (Caja, Equipo y Tienda, Nómina, Exámenes, Precios).

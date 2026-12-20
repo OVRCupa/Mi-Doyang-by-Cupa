@@ -196,7 +196,7 @@ void main() {
     expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
   });
 
-  testWidgets('al calificar los 5 alumnos de la Fila 1 avanza automáticamente a la Fila 2', (tester) async {
+  testWidgets('al calificar los 5 alumnos de la Fila 1 se queda en la Fila 1 (ya no avanza solo)', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -243,7 +243,11 @@ void main() {
     }
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('Bloque 2 · Fila 1 de 3'), findsOneWidget);
+    expect(find.text('Alumno 206'), findsNothing);
+    // Pasa a la siguiente fila solo cuando el sinodal lo pide.
+    await tester.tap(find.byKey(const Key('examen-siguiente')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Bloque 2 · Fila 2 de 3'), findsOneWidget);
-    expect(find.text('Alumno 206'), findsOneWidget);
   });
 }

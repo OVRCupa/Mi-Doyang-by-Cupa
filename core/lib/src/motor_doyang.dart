@@ -555,6 +555,40 @@ class MotorDoyang {
     );
   }
 
+  /// Resumen para compartir al terminar el examen (todos los bloques):
+  /// cuántos lo presentaron, cuántos fue su primer examen (los que iban desde
+  /// la primera cinta del escalafón) y el grado más avanzado que se presentó.
+  /// Quien quedó marcado como falta no cuenta.
+  ResumenExamen resumenDeExamen(String convocatoriaId) {
+    final presentaron = inscripcionesExamen
+        .where((i) => i.convocatoriaId == convocatoriaId && i.presenteOpcional != false)
+        .toList();
+    final porId = <String, GradoCinta>{for (final g in grados) g.id: g};
+    final ordenInicial = grados.isEmpty
+        ? null
+        : grados.map((g) => g.orden).reduce((a, b) => a < b ? a : b);
+    var primeraVez = 0;
+    GradoCinta? masAvanzado;
+    var enMasAvanzado = 0;
+    for (final i in presentaron) {
+      final grado = porId[i.gradoActualId];
+      if (grado == null) continue;
+      if (grado.orden == ordenInicial) primeraVez++;
+      if (masAvanzado == null || grado.orden > masAvanzado.orden) {
+        masAvanzado = grado;
+        enMasAvanzado = 1;
+      } else if (grado.orden == masAvanzado.orden) {
+        enMasAvanzado++;
+      }
+    }
+    return ResumenExamen(
+      presentaron: presentaron.length,
+      primeraVez: primeraVez,
+      gradoMasAvanzado: masAvanzado,
+      alumnosEnGradoMasAvanzado: enMasAvanzado,
+    );
+  }
+
   GradoCinta obtenerGradoPorId(String gradoId) {
     return grados.firstWhere(
       (g) => g.id == gradoId,
