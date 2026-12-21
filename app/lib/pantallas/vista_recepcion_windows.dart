@@ -13,6 +13,8 @@ import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/ajustes_doyang.dart';
 import '../widgets/alta_masiva_doyang.dart';
+import '../widgets/buscador_alumno.dart';
+import '../widgets/dialogos_equipo_torneo.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
 import '../widgets/integrantes_doyang.dart';
@@ -69,6 +71,13 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
 
   // Controles de inscripción rápida a torneo en Recepción
   String? _alumnoTorneoSeleccionadoId;
+  String? _torneoElegidoId;
+
+  /// A quién se le carga el equipo. Empieza vacío: así no se le vende a otro.
+  String? _compradorEquipoId;
+
+  /// Lo que se escribió para buscar en la lista de inscripción a examen.
+  final TextEditingController _busquedaExamenCtrl = TextEditingController();
   ModalidadTorneo _modalidadTorneoRecepcion = ModalidadTorneo.ambas;
   final TextEditingController _pesoTorneoCtrl =
       TextEditingController(text: '35.0');
@@ -166,6 +175,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
   @override
   void dispose() {
     _busquedaCtrl.dispose();
+    _busquedaExamenCtrl.dispose();
     _busquedaFocusNode.dispose();
     _referenciaPagoCtrl.dispose();
     _recibidoEfectivoCtrl.dispose();
@@ -395,6 +405,12 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     }
   }
 
+  void _elegirFamilia(ControladorDoyang ctrl, String tutorId) {
+    ctrl.seleccionarTutor(tutorId);
+    _busquedaCtrl.clear();
+    ctrl.actualizarFiltroBusqueda('');
+  }
+
   Widget _construirSeccionCajaYTickets(
     EstadoAppDoyang estado,
     ControladorDoyang ctrl,
@@ -403,21 +419,21 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     final primario = Theme.of(context).colorScheme.primary;
     final tutoresActivos =
         estado.motor.tutores.where((x) => !x.bloqueadoArco).toList();
-    final q = estado.filtroBusqueda.trim().toLowerCase();
+    // Con muchas familias un botón por cada una no cabía: solo salen las que
+    // coinciden con lo escrito.
+    final q = estado.filtroBusqueda.trim();
     final tutoresFiltrados = q.isEmpty
-        ? tutoresActivos
+        ? const <TutorFamilia>[]
         : tutoresActivos.where((t) {
-            final coincideTutor = t.nombreCompleto.toLowerCase().contains(q) ||
-                t.telefonoWhatsapp.toLowerCase().contains(q);
             final hijos =
                 estado.motor.hijosDeTutor(t.id, incluirBloqueados: false);
-            final coincideHijo = hijos.any(
-              (h) =>
-                  h.nombreCompleto.toLowerCase().contains(q) ||
-                  h.codigoQr.toLowerCase().contains(q),
-            );
-            return coincideTutor || coincideHijo;
+            return coincideBusqueda(q, <String>[
+              t.nombreCompleto,
+              t.telefonoWhatsapp,
+              for (final h in hijos) ...<String>[h.nombreCompleto, h.codigoQr],
+            ]);
           }).toList();
+    const maximoFamilias = 8;
 
     final tutor = estado.tutorActual;
     final hijos = estado.hijosTutorActual;
@@ -442,7 +458,12 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             children: <Widget>[
               _construirBarraBusquedaRapida(estado, ctrl),
               const SizedBox(height: 10),
-              if (tutoresFiltrados.isEmpty)
+              if (tutoresActivos.isNotEmpty && q.isEmpty)
+                Text(
+                  'Escribe el nombre del alumno, de la familia o el teléfono.',
+                  style: TipografiaDoyang.metadato(),
+                )
+              else if (tutoresFiltrados.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
@@ -459,14 +480,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    for (final t in tutoresFiltrados)
+                    for (final t in tutoresFiltrados.take(maximoFamilias))
                       t.id == tutor.id
                           ? FilledButton(
                               style: EstilosBotonDoyang.pastillaSeleccion(
                                 activo: true,
                                 primario: primario,
                               ),
-                              onPressed: () => ctrl.seleccionarTutor(t.id),
+                              onPressed: () => _elegirFamilia(ctrl, t.id),
                               child: Text(t.nombreCompleto),
                             )
                           : OutlinedButton(
@@ -474,9 +495,14 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                 activo: false,
                                 primario: primario,
                               ),
-                              onPressed: () => ctrl.seleccionarTutor(t.id),
+                              onPressed: () => _elegirFamilia(ctrl, t.id),
                               child: Text(t.nombreCompleto),
                             ),
+                    if (tutoresFiltrados.length > maximoFamilias)
+                      Text(
+                        'Y ${tutoresFiltrados.length - maximoFamilias} más. Escribe más letras.',
+                        style: TipografiaDoyang.metadato(),
+                      ),
                   ],
                 ),
               if (!tutor.bloqueadoArco) ...<Widget>[
@@ -1110,7 +1136,20 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     final todosActivos = estado.motor.alumnosActivos;
     final filtro = estado.filtroExamenes;
 
+    final busqueda = _busquedaExamenCtrl.text;
     final candidatosFiltrados = todosActivos.where((al) {
+      if (busqueda.trim().isNotEmpty) {
+        final tutor = estado.motor.tutores
+            .where((t) => t.id == al.tutorId)
+            .firstOrNull;
+        if (!coincideBusqueda(busqueda, <String>[
+          al.nombreCompleto,
+          tutor?.nombreCompleto ?? '',
+          tutor?.telefonoWhatsapp ?? '',
+        ])) {
+          return false;
+        }
+      }
       final dictamen = estado.motor.elegibilidadPara(convocatoria, al.id);
       final insc = estado.motor.inscripcionesExamen
           .where(
@@ -1219,7 +1258,27 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (noCumplen.isNotEmpty && !convocatoria.cerrada) ...<Widget>[
+                TextField(
+                  key: const Key('buscador-examen'),
+                  controller: _busquedaExamenCtrl,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Buscar alumno en este examen',
+                    hintText: 'Nombre, apellido, familia o teléfono',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: busqueda.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Limpiar búsqueda',
+                            onPressed: () => setState(_busquedaExamenCtrl.clear),
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (noCumplen.isNotEmpty &&
+                    !convocatoria.cerrada &&
+                    estado.esDueno) ...<Widget>[
                   Container(
                     key: const Key('aviso-aceptar-todos-excepcion'),
                     padding: const EdgeInsets.all(14),
@@ -1271,7 +1330,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                   '¿Aceptar a ${noCumplen.length} alumnos con excepción?',
                                 ),
                                 content: const Text(
-                                  'Se inscribirán al examen y se generará su cargo correspondiente.',
+                                  'Se inscribirán al examen y se generará su cargo correspondiente. '
+                                  'Confirmas que ya tienes la autorización de sus papás o tutores.',
                                 ),
                                 actions: <Widget>[
                                   TextButton(
@@ -1313,7 +1373,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                     child: Text(
                       todosActivos.isEmpty
                           ? 'No hay alumnos activos en la academia.'
-                          : 'Ningún candidato coincide con el filtro seleccionado.',
+                          : 'Nadie coincide con la búsqueda o el filtro.',
                       style: TipografiaDoyang.celda(
                         color: ColoresDoyang.tintaGrafito,
                       ),
@@ -1344,8 +1404,13 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     ControladorDoyang ctrl,
   ) {
     final activos = estado.motor.alumnosActivos;
-    final hijoSeleccionado =
-        estado.hijoActual ?? (activos.isNotEmpty ? activos.first : null);
+    final comprador =
+        activos.where((a) => a.id == _compradorEquipoId).firstOrNull;
+    final productos = estado.motor.productosEquipo.toList()
+      ..sort((a, b) {
+        final porNombre = a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+        return porNombre != 0 ? porNombre : a.talla.compareTo(b.talla);
+      });
     final primario = Theme.of(context).colorScheme.primary;
 
     return SingleChildScrollView(
@@ -1353,42 +1418,39 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _TarjetaSeccion(
-            titulo:
-                'Catálogo e inventario del dojang (${estado.motor.productosEquipo.length})',
-            subtitulo: hijoSeleccionado != null
-                ? 'Alumno seleccionado para cargo: ${hijoSeleccionado.nombreCompleto}'
-                : 'Registra al menos un alumno activo para apartar equipo',
+            titulo: 'Catálogo e inventario del dojang (${productos.length})',
+            subtitulo: activos.isEmpty
+                ? 'Registra al menos un alumno activo para vender equipo'
+                : comprador == null
+                    ? 'Elige primero a quién se lo vendes'
+                    : 'El cargo va a la cuenta de ${comprador.nombreCompleto}',
+            accionEncabezado: OutlinedButton.icon(
+              key: const Key('equipo-agregar'),
+              onPressed: () => mostrarDialogoProducto(context, ctrl),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Agregar artículo'),
+            ),
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // BUG-013: Selector explícito de cualquier alumno/hermano activo
                 if (activos.isNotEmpty) ...<Widget>[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      Text(
-                        'Asignar pedido a:',
-                        style: TipografiaDoyang.etiqueta(
-                          color: ColoresDoyang.tintaCinturonNegro,
-                        ),
-                      ),
-                      for (final al in activos)
-                        ChoiceChip(
-                          key: Key('chip-comprador-equipo-${al.id}'),
-                          label: Text(al.nombreCompleto),
-                          selected: hijoSeleccionado?.id == al.id,
-                          selectedColor: primario.withValues(alpha: 0.16),
-                          onSelected: (_) {
-                            ctrl.seleccionarTutor(al.tutorId);
-                            ctrl.seleccionarHijo(al.id);
-                          },
-                        ),
-                    ],
+                  BuscadorAlumno(
+                    llave: 'equipo',
+                    motor: estado.motor,
+                    etiqueta: '¿Para quién es?',
+                    elegidoId: _compradorEquipoId,
+                    alElegir: (al) => setState(() => _compradorEquipoId = al.id),
+                    alQuitar: () => setState(() => _compradorEquipoId = null),
                   ),
                   const SizedBox(height: 12),
                 ],
+                if (productos.isEmpty)
+                  Text(
+                    'Todavía no hay artículos. Agrega el primero con su talla, su precio y cuántas piezas tienes.',
+                    style: TipografiaDoyang.celda(
+                      color: ColoresDoyang.tintaGrafito,
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (context, c) {
                     final columnas = c.maxWidth >= 900
@@ -1401,7 +1463,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                       spacing: 12,
                       runSpacing: 12,
                       children: <Widget>[
-                        for (final prod in estado.motor.productosEquipo)
+                        for (final prod in productos)
                           SizedBox(
                             width: anchoItem,
                             child: Container(
@@ -1426,9 +1488,11 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Talla ${prod.talla} · Stock: ${prod.existencias} disponibles',
+                                    prod.activo
+                                        ? 'Talla ${prod.talla} · Stock: ${prod.existencias} disponibles'
+                                        : 'Talla ${prod.talla} · Fuera de venta',
                                     style: TipografiaDoyang.metadato(
-                                      color: prod.existencias > 0
+                                      color: prod.activo && prod.existencias > 0
                                           ? ColoresDoyang.tintaGrafito
                                           : ColoresDoyang.selloHong,
                                     ),
@@ -1441,16 +1505,41 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                     ),
                                   ),
                                   const SizedBox(height: 8),
-                                  FilledButton(
-                                    key: Key('btn-pedir-recepcion-${prod.id}'),
-                                    onPressed: (hijoSeleccionado == null ||
-                                            prod.existencias <= 0)
-                                        ? null
-                                        : () => ctrl.solicitarEquipo(
-                                              alumnoId: hijoSeleccionado.id,
-                                              productoId: prod.id,
-                                            ),
-                                    child: const Text('Vender / Apartar'),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: <Widget>[
+                                      FilledButton(
+                                        key: Key('btn-pedir-recepcion-${prod.id}'),
+                                        onPressed: (comprador == null ||
+                                                !prod.activo ||
+                                                prod.existencias <= 0)
+                                            ? null
+                                            : () async {
+                                                if (!await confirmarVentaEquipo(
+                                                  context,
+                                                  producto: prod,
+                                                  alumno: comprador,
+                                                )) {
+                                                  return;
+                                                }
+                                                ctrl.solicitarEquipo(
+                                                  alumnoId: comprador.id,
+                                                  productoId: prod.id,
+                                                );
+                                              },
+                                        child: const Text('Vender / Apartar'),
+                                      ),
+                                      OutlinedButton(
+                                        key: Key('equipo-editar-${prod.id}'),
+                                        onPressed: () => mostrarDialogoProducto(
+                                          context,
+                                          ctrl,
+                                          producto: prod,
+                                        ),
+                                        child: const Text('Editar'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
@@ -1541,31 +1630,80 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     EstadoAppDoyang estado,
     ControladorDoyang ctrl,
   ) {
+    // Lo que registra un instructor en su aparato no lo recibe recepción.
+    final puedeEditar = estado.puedeOrganizarExamenes;
+    final nuevoTorneo = OutlinedButton.icon(
+      key: const Key('torneo-nuevo'),
+      onPressed: () async {
+        final id = await mostrarDialogoTorneo(context, ctrl);
+        if (id != null && mounted) setState(() => _torneoElegidoId = id);
+      },
+      icon: const Icon(Icons.add_rounded),
+      label: const Text('Nuevo torneo'),
+    );
     if (estado.motor.torneos.isEmpty) {
-      return _TarjetaSeccion(
-        titulo: 'Torneos oficiales CUPA',
-        hijo: Text(
-          'No hay torneos programados en este momento.',
-          style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+      return SingleChildScrollView(
+        child: _TarjetaSeccion(
+          titulo: 'Torneos',
+          accionEncabezado: puedeEditar ? nuevoTorneo : null,
+          hijo: Text(
+            puedeEditar
+                ? 'Todavía no hay torneos. Agrega el primero con su sede, sus fechas y su cuota.'
+                : 'No hay torneos programados en este momento.',
+            style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
+          ),
         ),
       );
     }
 
-    final torneo = estado.motor.torneos.first;
+    final torneos = estado.motor.torneos.toList()
+      ..sort((a, b) => a.fechaEventoIso.compareTo(b.fechaEventoIso));
+    // Sin elegir, el próximo; si ya pasaron todos, el último.
+    final torneo =
+        torneos.where((t) => t.id == _torneoElegidoId).firstOrNull ??
+            torneos
+                .where((t) => t.fechaEventoIso.compareTo(hoyIso()) >= 0)
+                .firstOrNull ??
+            torneos.last;
     final activos = estado.motor.alumnosActivos;
     final inscritos = estado.motor.inscripcionesTorneo
         .where((i) => i.torneoId == torneo.id)
         .toList();
     final seleccionadoId =
-        (_alumnoTorneoSeleccionadoId != null &&
-                activos.any((a) => a.id == _alumnoTorneoSeleccionadoId))
+        activos.any((a) => a.id == _alumnoTorneoSeleccionadoId)
             ? _alumnoTorneoSeleccionadoId
-            : (activos.isNotEmpty ? activos.first.id : null);
+            : null;
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          Wrap(
+            spacing: DimensionesDoyang.espacioSm,
+            runSpacing: DimensionesDoyang.espacioSm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (torneos.length > 1)
+                for (final t in torneos)
+                  ChoiceChip(
+                    key: Key('torneo-elegir-${t.id}'),
+                    label: Text('${fechaLegible(t.fechaEventoIso)} · ${t.nombre}'),
+                    selected: t.id == torneo.id,
+                    onSelected: (_) => setState(() => _torneoElegidoId = t.id),
+                  ),
+              if (puedeEditar) ...<Widget>[
+                nuevoTorneo,
+                OutlinedButton.icon(
+                  key: const Key('torneo-editar'),
+                  onPressed: () =>
+                      mostrarDialogoTorneo(context, ctrl, torneo: torneo),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Editar torneo'),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
           _TarjetaSeccion(
             titulo: '${torneo.nombre} · ${torneo.sede}',
             subtitulo:
@@ -1587,7 +1725,15 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (activos.isNotEmpty)
+                if (!torneo.abierto)
+                  Text(
+                    'Las inscripciones están cerradas.',
+                    style: TipografiaDoyang.celda(
+                      color: ColoresDoyang.ambarTatami,
+                      peso: FontWeight.w700,
+                    ),
+                  )
+                else if (activos.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -1602,25 +1748,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
                         SizedBox(
-                          width: 220,
-                          child: DropdownButtonFormField<String>(
-                            initialValue: seleccionadoId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Competidor',
+                          width: 340,
+                          child: BuscadorAlumno(
+                            llave: 'torneo',
+                            motor: estado.motor,
+                            etiqueta: 'Competidor',
+                            elegidoId: seleccionadoId,
+                            alElegir: (al) => setState(
+                              () => _alumnoTorneoSeleccionadoId = al.id,
                             ),
-                            items: <DropdownMenuItem<String>>[
-                              for (final al in activos)
-                                DropdownMenuItem<String>(
-                                  value: al.id,
-                                  child: Text(
-                                    al.nombreCompleto,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (v) => setState(
-                              () => _alumnoTorneoSeleccionadoId = v,
+                            alQuitar: () => setState(
+                              () => _alumnoTorneoSeleccionadoId = null,
                             ),
                           ),
                         ),
@@ -2061,13 +2199,17 @@ class _FilaCandidatoExamen extends StatelessWidget {
     required this.ctrl,
   });
 
-  Future<bool> _confirmarSinCalificar(BuildContext context, {required bool falto}) async =>
+  Future<bool> _confirmarSinCalificar(
+    BuildContext context, {
+    required bool falto,
+    required bool conBloque,
+  }) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('¿Aprobar sin calificar?'),
           content: Text(
-            '${falto ? '${alumno.nombreCompleto} está marcado con falta.' : 'A ${alumno.nombreCompleto} le toca pasar con el sinodal.'} '
+            '${falto ? '${alumno.nombreCompleto} está marcado con falta.' : conBloque ? 'A ${alumno.nombreCompleto} le toca pasar con el sinodal.' : '${alumno.nombreCompleto} no tiene calificaciones.'} '
             'Si sigues, sube de cinta ahora, sin calificaciones.',
           ),
           actions: <Widget>[
@@ -2178,9 +2320,7 @@ class _FilaCandidatoExamen extends StatelessWidget {
               if (inscripcion == null &&
                   dictamen.siguienteGrado != null &&
                   !convocatoria.cerrada &&
-                  (dictamen.elegible ||
-                      estado.rolActivo == RolUsuario.dueno ||
-                      estado.rolActivo == RolUsuario.instructor))
+                  (dictamen.elegible || estado.esDueno))
                 dictamen.elegible
                     ? FilledButton(
                         key: Key('btn-inscribir-examen-${alumno.id}'),
@@ -2257,7 +2397,8 @@ class _FilaCandidatoExamen extends StatelessWidget {
               if (inscripcion != null &&
                   cargoExamen != null &&
                   cargoExamen.estaLiquidado &&
-                  inscripcion.evaluacionOpcional == null)
+                  inscripcion.evaluacionOpcional == null &&
+                  estado.esDueno)
                 FilledButton(
                   key: Key('btn-aprobar-examen-${alumno.id}'),
                   style: EstilosBotonDoyang.confirmacionJade(),
@@ -2268,10 +2409,13 @@ class _FilaCandidatoExamen extends StatelessWidget {
                             const Duration(milliseconds: 150)) {
                       return;
                     }
-                    // Con bloque lo califica el sinodal: un toque por error no
-                    // debe subirlo de cinta.
-                    if (inscripcion.bloqueOpcional != null &&
-                        !await _confirmarSinCalificar(context, falto: inscripcion.falto)) {
+                    // Un toque por error no debe subirlo de cinta: siempre se
+                    // confirma (20 dic).
+                    if (!await _confirmarSinCalificar(
+                      context,
+                      falto: inscripcion.falto,
+                      conBloque: inscripcion.bloqueOpcional != null,
+                    )) {
                       return;
                     }
                     ctrl.evaluarAlumnoEnExamen(

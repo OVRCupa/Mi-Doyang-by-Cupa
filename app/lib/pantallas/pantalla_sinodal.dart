@@ -155,7 +155,7 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
                       texto: hayExamenes
                           ? 'Elige el examen de hoy y el bloque, y califica con el Tablero '
                               'o Por fila. Lo calificado se guarda en esta academia.'
-                          : 'Todavía no hay exámenes. Créalo en Recepción › Exámenes.',
+                          : 'Todavía no hay exámenes. Créalo en Tatami › Exámenes › Crear y organizar.',
                       boton: FilledButton.icon(
                         key: const Key('sinodal-evaluar-aqui'),
                         style: FilledButton.styleFrom(
@@ -177,7 +177,7 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
                   _TarjetaOpcionSinodal(
                     icono: Icons.qr_code_scanner_rounded,
                     titulo: 'Entrar con el QR del sinodal',
-                    texto: 'En recepción: Exámenes, y toca "QR del sinodal". '
+                    texto: 'En la computadora: Tatami › Exámenes › Crear y organizar, y toca "QR del sinodal". '
                         'El QR solo sirve el día del examen y para un solo aparato.',
                     boton: _soportaCamara
                         ? (camara == null
@@ -432,6 +432,7 @@ class PantallaExamenSinodal extends ConsumerStatefulWidget {
 
 class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
   int? _bloque;
+  final _llaveCalificar = GlobalKey<CalificarPorFilaState>();
 
   @override
   Widget build(BuildContext context) {
@@ -634,7 +635,7 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
             children: <Widget>[
                 Expanded(
                   child: CalificarPorFila(
-                    key: ValueKey<int>(bloqueElegido),
+                    key: _llaveCalificar,
                     convocatoria: convocatoria,
                     bloque: bloqueElegido,
                     inscripciones: examen.inscripciones,
@@ -706,7 +707,11 @@ class _PantallaExamenSinodalState extends ConsumerState<PantallaExamenSinodal> {
       faltantes: examen.faltantesDelBloque(bloque),
       nombreDe: examen.nombreDe,
     );
-    if (firmante != null) ctrl.firmarBloque(bloque);
+    if (firmante != null) {
+      ctrl.firmarBloque(bloque);
+    } else {
+      _llaveCalificar.currentState?.irAlSiguienteSinCalificar();
+    }
   }
 
   Future<void> _verRechazados(

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,8 +13,8 @@ import '../widgets/dialogos_examen.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
 import '../widgets/historial_examenes_doyang.dart';
 import '../widgets/pase_lista_tatami.dart';
-import '../widgets/preparar_examen.dart';
 import '../widgets/reconocimientos_examen_doyang.dart';
+import 'secciones_doyang.dart';
 import 'vista_recepcion_windows.dart';
 
 /// Vista 3 · App Móvil Android — Instructor / Sabonim en Tatami (`docs/diseno.md` §6.4).
@@ -30,7 +31,16 @@ class VistaInstructorAndroid extends ConsumerStatefulWidget {
   /// para "Evaluar en este aparato".
   final bool soloEvaluacion;
 
-  const VistaInstructorAndroid({super.key, this.soloEvaluacion = false});
+  /// Examen y bloque con los que abre la pantalla completa.
+  final String? examenInicialId;
+  final int bloqueInicial;
+
+  const VistaInstructorAndroid({
+    super.key,
+    this.soloEvaluacion = false,
+    this.examenInicialId,
+    this.bloqueInicial = 1,
+  });
 
   @override
   ConsumerState<VistaInstructorAndroid> createState() =>
@@ -39,10 +49,12 @@ class VistaInstructorAndroid extends ConsumerStatefulWidget {
 
 class _VistaInstructorAndroidState
     extends ConsumerState<VistaInstructorAndroid> {
-  int _vistaExamen = 0; // Tatami › Exámenes: 0 = Evaluar, 1 = Historial
+  /// Tatami › Exámenes: 0 = Evaluar, 1 = Historial, 2 = Crear y organizar.
+  int _vistaExamen = 0;
   int _seccionTatami = 0; // 0=Asistencia, 2=Exámenes, 4=Torneos, 7=Grupos (solo consulta del instructor)
-  int _bloqueExamen = 1;
-  String? _examenElegidoId;
+  late int _bloqueExamen = widget.bloqueInicial;
+  late String? _examenElegidoId = widget.examenInicialId;
+  final _llaveCalificar = GlobalKey<CalificarPorFilaState>();
 
   Widget _envolverConMenuTatami(Widget cuerpoTatami) {
     const destinos = <(int, String, IconData)>[
@@ -189,10 +201,16 @@ class _VistaInstructorAndroidState
         : (presentesHoyIds.length / todosActivos.length).clamp(0.0, 1.0);
 
     if (widget.soloEvaluacion) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(12),
-        child: _construirModoEvaluacionExamen(estado, ctrl),
-      );
+      return _construirModoEvaluacionExamen(estado, ctrl);
+    }
+
+    // Desde Inicio se pide abrir directo en "Crear y organizar".
+    if (estado.abrirOrganizarExamen) {
+      _seccionTatami = 2;
+      _vistaExamen = 2;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ctrl.organizarExamenAbierto();
+      });
     }
 
     return _envolverConMenuTatami(
@@ -272,48 +290,44 @@ class _VistaInstructorAndroidState
     );
   }
 
-  /// Tatami › Exámenes: evaluar, crear un examen nuevo, abrir Sinodal y ver
-  /// el historial de todos los exámenes (decisión del 19 dic). La
-  /// organización y el cobro siguen en Recepción › Exámenes.
+  /// Tatami › Exámenes: evaluar, crear y organizar (dueño y recepción), abrir
+  /// Sinodal y ver el historial. Desde el 20 dic nada queda en Recepción.
   Widget _construirSeccionExamenes() {
     final estado = ref.watch(controladorDoyangProvider);
     final ctrl = ref.read(controladorDoyangProvider.notifier);
     Widget chip(int i, String texto, IconData icono, Key llave) => ChoiceChip(
           key: llave,
-          avatar: Icon(icono, size: 18),
+          avatar: Icon(
+            icono,
+            size: 18,
+            color: ColoresDoyang.tintaCinturonNegro,
+          ),
+          showCheckmark: false,
           label: Text(texto),
           selected: _vistaExamen == i,
+          materialTapTargetSize: MaterialTapTargetSize.padded,
           onSelected: (_) => setState(() => _vistaExamen = i),
         );
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(12),
-      child: Column(
+    final vista = _vistaExamen == 2 && !estado.puedeOrganizarExamenes
+        ? 0
+        : _vistaExamen;
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Wrap(
+          // En un solo renglón: la hoja necesita el alto, sobre todo en celular.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Row(
             spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               chip(0, 'Evaluar examen', Icons.fact_check_outlined,
                   const Key('btn-modo-evaluar-tatami')),
+              if (estado.puedeOrganizarExamenes)
+                chip(2, 'Crear y organizar', Icons.edit_calendar_outlined,
+                    const Key('btn-organizar-examen-tatami')),
               chip(1, 'Historial', Icons.history_rounded,
                   const Key('btn-historial-examenes-tatami')),
-              OutlinedButton.icon(
-                key: const Key('btn-nuevo-examen-tatami'),
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: () async {
-                  final id = await crearExamenConDialogo(context, ctrl);
-                  if (id != null && mounted) {
-                    setState(() {
-                      _examenElegidoId = id;
-                      _vistaExamen = 1;
-                    });
-                  }
-                },
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Nuevo examen'),
-              ),
               OutlinedButton.icon(
                 key: const Key('btn-abrir-sinodal-tatami'),
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
@@ -324,12 +338,39 @@ class _VistaInstructorAndroidState
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          if (_vistaExamen == 0)
-            _construirModoEvaluacionExamen(estado, ctrl)
-          else
-            HistorialExamenesDoyang(motor: estado.motor),
+          ),
+          Expanded(
+            child: switch (vista) {
+              1 => SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: HistorialExamenesDoyang(motor: estado.motor),
+                ),
+              2 => const VistaRecepcionWindows(
+                  seccionForzadaOpcional: seccionExamenes,
+                  ocultarBarraLateral: true,
+                ),
+              _ => _construirModoEvaluacionExamen(estado, ctrl),
+            },
+          ),
         ],
+    );
+  }
+
+  /// La hoja sola, sin menús, para la mesa del sinodal.
+  void _abrirPantallaCompleta(ConvocatoriaExamen examen, int bloque) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: ColoresDoyang.papelDobok,
+          appBar: AppBar(title: Text(examen.titulo), toolbarHeight: 48),
+          body: SafeArea(
+            child: VistaInstructorAndroid(
+              soloEvaluacion: true,
+              examenInicialId: examen.id,
+              bloqueInicial: bloque,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -341,6 +382,7 @@ class _VistaInstructorAndroidState
     final convocatorias = estado.motor.convocatoriasExamen;
     if (convocatorias.isEmpty) {
       return Container(
+        margin: const EdgeInsets.all(12),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: ColoresDoyang.superficieTatami,
@@ -350,7 +392,9 @@ class _VistaInstructorAndroidState
           border: Border.all(color: ColoresDoyang.bordePiedra),
         ),
         child: Text(
-          'No hay convocatorias de examen abiertas en este momento.',
+          estado.puedeOrganizarExamenes
+              ? 'Todavía no hay exámenes. Créalo en "Crear y organizar".'
+              : 'No hay exámenes en este momento.',
           style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
         ),
       );
@@ -375,16 +419,8 @@ class _VistaInstructorAndroidState
         ? _bloqueExamen
         : (bloques.isEmpty ? 1 : bloques.first.numero);
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: ColoresDoyang.superficieTatami,
-        borderRadius: const BorderRadius.all(
-          Radius.circular(DimensionesDoyang.radioContenedor),
-        ),
-        border: Border.all(color: ColoresDoyang.bordePiedra),
-      ),
-      child: Column(
+    final hayHoja = inscripciones.isNotEmpty && bloques.isNotEmpty;
+    final encabezado = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           if (delMismoDia.length > 1) ...<Widget>[
@@ -406,29 +442,65 @@ class _VistaInstructorAndroidState
             ),
             const SizedBox(height: 12),
           ],
-          Text(
-            convocatoria.titulo,
-            style: TipografiaDoyang.subtituloSeccion(),
+          // En pantalla completa el nombre ya va en la barra de arriba.
+          if (widget.examenInicialId == null) ...<Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      convocatoria.titulo,
+                      style: TipografiaDoyang.subtituloSeccion(),
+                    ),
+                    Text(
+                      'Sinodal: ${convocatoria.sinodal} · Fecha: ${fechaLegible(convocatoria.fechaIso)}',
+                      style: TipografiaDoyang.metadato(),
+                    ),
+                  ],
+                ),
+              ),
+              if (hayHoja && !widget.soloEvaluacion)
+                if (MediaQuery.sizeOf(context).width < 600)
+                  IconButton(
+                    key: const Key('examen-pantalla-completa'),
+                    tooltip: 'Pantalla completa',
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    onPressed: () =>
+                        _abrirPantallaCompleta(convocatoria, bloqueElegido),
+                    icon: const Icon(Icons.fullscreen_rounded),
+                  )
+                else
+                  OutlinedButton.icon(
+                    key: const Key('examen-pantalla-completa'),
+                    onPressed: () =>
+                        _abrirPantallaCompleta(convocatoria, bloqueElegido),
+                    icon: const Icon(Icons.fullscreen_rounded),
+                    label: const Text('Pantalla completa'),
+                  ),
+            ],
           ),
-          Text(
-            'Sinodal: ${convocatoria.sinodal} · Fecha: ${fechaLegible(convocatoria.fechaIso)}',
-            style: TipografiaDoyang.metadato(),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          ],
           if (inscripciones.isEmpty)
             Text(
-              'Aún no hay aspirantes inscritos en esta convocatoria desde Recepción.',
+              'Aún no hay alumnos inscritos a este examen.',
               style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
             )
           else if (bloques.isEmpty)
             Text(
-              'Este examen todavía no tiene bloques. Organízalos en la computadora de recepción.',
+              estado.puedeOrganizarExamenes
+                  ? 'Este examen todavía no tiene bloques. Acomódalos en "Crear y organizar".'
+                  : 'Este examen todavía no tiene bloques. Los acomoda recepción o el dueño.',
               style: TipografiaDoyang.celda(color: ColoresDoyang.tintaGrafito),
             )
           else ...<Widget>[
-            Wrap(
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
               spacing: 6,
-              runSpacing: 6,
               children: <Widget>[
                 for (final b in bloques)
                   ChoiceChip(
@@ -440,6 +512,7 @@ class _VistaInstructorAndroidState
                     onSelected: (_) => setState(() => _bloqueExamen = b.numero),
                   ),
               ],
+            ),
             ),
             const SizedBox(height: 10),
             Builder(
@@ -600,10 +673,17 @@ class _VistaInstructorAndroidState
                 return const SizedBox.shrink();
               },
             ),
-            SizedBox(
-              height: 560,
-              child: CalificarPorFila(
-                key: ValueKey<String>('${convocatoria.id}-$bloqueElegido'),
+          ],
+        ],
+    );
+    if (!hayHoja) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(12),
+        child: encabezado,
+      );
+    }
+    final hoja = CalificarPorFila(
+                key: _llaveCalificar,
                 convocatoria: convocatoria,
                 bloque: bloqueElegido,
                 inscripciones: inscripciones,
@@ -642,10 +722,8 @@ class _VistaInstructorAndroidState
                   bloque: bloqueElegido,
                   comentario: texto,
                 ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Builder(
+    );
+    final firmar = Builder(
               builder: (context) {
                 final bloque = convocatoria.bloque(bloqueElegido);
                 if (bloque == null || bloque.firmado) {
@@ -671,8 +749,35 @@ class _VistaInstructorAndroidState
                   ),
                 );
               },
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Expanded(
+            // La hoja usa todo lo que queda de pantalla; si es poco, se desliza.
+            child: CustomScrollView(
+              slivers: <Widget>[
+                SliverToBoxAdapter(child: encabezado),
+                SliverLayoutBuilder(
+                  builder: (context, medidas) => SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: math.max(
+                        540,
+                        medidas.viewportMainAxisExtent -
+                            medidas.precedingScrollExtent,
+                      ),
+                      child: hoja,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
+          const SizedBox(height: 8),
+          // Fuera del desplazamiento: siempre a la vista.
+          firmar,
         ],
       ),
     );
@@ -819,7 +924,13 @@ class _VistaInstructorAndroidState
       destacadoNombre: destNombre,
       sinodalesOpciones: <String>[convocatoria.sinodal, ...instructores],
     );
-    if (res == null) return;
+    if (res == null) {
+      // "Seguir calificando": lo lleva con quien falta.
+      if (faltantes.isNotEmpty) {
+        _llaveCalificar.currentState?.irAlSiguienteSinCalificar();
+      }
+      return;
+    }
     final resultado = ctrl.firmarBloqueExamen(
       convocatoriaId: convocatoria.id,
       bloque: bloque,

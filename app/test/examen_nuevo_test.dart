@@ -108,9 +108,10 @@ void main() {
     expect(alumno.fechaUltimoGradoIso, hoyIso());
     expect(alumno.sexoRama, SexoRama.femenil);
 
-    // 3. Examen nuevo, hoy (Exámenes está en Recepción).
-    await tocar(tester, k('selector-vista-recepcion'));
-    await tocar(tester, k('nav-recepcion-2'));
+    // 3. Examen nuevo, hoy (Exámenes está en Tatami).
+    await tocar(tester, k('selector-vista-instructor'));
+    await tocar(tester, k('nav-tatami-2'));
+    await tocar(tester, k('btn-organizar-examen-tatami'));
     await tocar(tester, k('examen-nuevo'));
     await tester.enterText(k('nuevo-examen-titulo'), 'Examen de prueba');
     await tester.enterText(k('nuevo-examen-sinodal'), 'Sinodal Uno');
@@ -226,7 +227,9 @@ void main() {
 
   test('recepción no puede saltarse los requisitos', () async {
     await ctrl().cargado;
-    ctrl().cambiarRolActivo(RolUsuario.recepcion);
+    ctrl().entrarConRolDeSesion(RolUsuario.recepcion);
+    // Ni entrando a Tatami.
+    ctrl().cambiarRolActivo(RolUsuario.instructor);
     final insc = ctrl().inscribirAExamen(
       convocatoriaId: 'conv-invierno-2026',
       alumnoId: 'alumno-sofia',
@@ -256,8 +259,9 @@ void main() {
         k(esMovil ? 'selector-vista-integrantes' : 'nav-recepcion-1'),
       );
       expect(tester.takeException(), isNull);
-      await tocar(tester, k('selector-vista-recepcion'));
-      await tocar(tester, k('nav-recepcion-2'));
+      await tocar(tester, k('selector-vista-instructor'));
+      await tocar(tester, k('nav-tatami-2'));
+      await tocar(tester, k('btn-organizar-examen-tatami'));
       expect(tester.takeException(), isNull);
       await tocar(tester, k('btn-autorizar-examen-alumno-sofia'));
       expect(tester.takeException(), isNull);

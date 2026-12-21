@@ -1,5 +1,15 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [1.13.0] · Buscador, alta de equipo y torneos, y Exámenes en Tatami (20 dic)
+- **Equipo y torneos:** ya se agregan y editan desde la app (artículo con talla, precio y piezas; torneo con sede, fechas y cuota). Con varios torneos se elige cuál ver.
+- **Buscador de alumnos:** Equipo, Caja, Torneos, Calendario y Exámenes buscan por nombre, apellido, familia o teléfono, con o sin acentos. En Equipo nadie viene elegido y se confirma antes de cargar el artículo a la cuenta.
+- **Exámenes completo en Tatami:** crear, organizar, inscribir, cobrar, QR del sinodal, evaluar e historial. Recepción queda con Caja, Equipo, Nómina (dueño) y Precios. Solo dueño y recepción crean y organizan.
+- **Roles:** el dueño y recepción con sesión ya entran a Tatami y Sinodal. Tocar el menú ya no le da a recepción las funciones del dueño (Nómina, cancelar recibos, datos de la academia, excepciones de examen).
+- **Aprobar sin calificar:** solo el dueño y siempre con confirmación.
+- **Evaluar examen:** abre en Por fila y recuerda la vista mientras la app esté abierta; usa toda la pantalla y tiene "Pantalla completa"; muestra cuántos van en cada rubro; "Ir al siguiente sin calificar"; firmar siempre a la vista y "Seguir calificando" lleva con quien falta. En la tablet del sinodal, los rubros que el examen no usa ya no cuentan como faltantes.
+- **Otra computadora:** los artículos, torneos y exámenes nuevos ya se reciben en los demás aparatos de dueño o recepción.
+- Pruebas: core 142, app 188.
+
 ## [1.12.0] · Exámenes en Tatami y la marca de la academia (19 dic)
 - **Tatami › Exámenes:** nueva sección con Evaluar examen, Nuevo examen, Sinodal e Historial. "Evaluar" y "Sinodal" salen de Asistencia. La organización y el cobro siguen en Recepción › Exámenes. Dueño e instructor la ven.
 - **Historial de exámenes:** todos los exámenes, del más reciente al más antiguo, con alumnos y aprobados. Cada uno abre su resumen (se vuelve a compartir como imagen con el logo de la academia y como texto) y la lista de alumnos con su formato.

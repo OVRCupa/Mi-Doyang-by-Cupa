@@ -1177,7 +1177,8 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
           hijo: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              for (final prod in estado.motor.productosEquipo)
+              for (final prod
+                  in estado.motor.productosEquipo.where((p) => p.activo))
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.all(12),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/almacen_doyang.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/pantallas/vista_instructor_android.dart';
+import 'package:mi_doyang_app/widgets/calificar_por_fila.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 void main() {
@@ -68,6 +69,10 @@ void main() {
       await tester.tap(find.byKey(const Key('nav-tatami-2')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Evaluar examen'));
+      await tester.pumpAndSettle();
+
+      addTearDown(() => CalificarPorFilaState.ultimaVistaTablero = false);
+      await tester.tap(find.text('Tablero'));
       await tester.pumpAndSettle();
 
       // Punto 9 · Marcar destacado con estrella y editar comentario general

@@ -82,6 +82,17 @@ class EstadoAppDoyang {
   /// cambiar de rol con botones: para entrar como otra persona hay que usar
   /// "Cambiar de usuario", que cierra la sesión. `null` = modo demostración.
   final RolUsuario? rolDeSesion;
+
+  /// Se pidió abrir Tatami en "Crear y organizar" (desde Inicio, por ejemplo).
+  final bool abrirOrganizarExamen;
+
+  /// Quien usa el aparato es el dueño, aunque esté viendo Tatami. Sin sesión
+  /// por QR el aparato es del dueño.
+  bool get esDueno => rolDeSesion == null || rolDeSesion == RolUsuario.dueno;
+
+  /// Crear, organizar y cobrar exámenes: dueño y recepción (20 dic).
+  bool get puedeOrganizarExamenes =>
+      esDueno || rolDeSesion == RolUsuario.recepcion;
   final int seccionRecepcionIndex;
   final int pestanaPadreIndex;
   final String tutorSeleccionadoId;
@@ -110,6 +121,7 @@ class EstadoAppDoyang {
     this.mostrarInicio = true,
     required this.rolActivo,
     this.rolDeSesion,
+    this.abrirOrganizarExamen = false,
     required this.seccionRecepcionIndex,
     required this.pestanaPadreIndex,
     required this.tutorSeleccionadoId,
@@ -195,6 +207,7 @@ class EstadoAppDoyang {
     bool? mostrarInicio,
     RolUsuario? rolActivo,
     RolUsuario? rolDeSesion,
+    bool? abrirOrganizarExamen,
     bool limpiarRolDeSesion = false,
     int? seccionRecepcionIndex,
     int? pestanaPadreIndex,
@@ -220,6 +233,7 @@ class EstadoAppDoyang {
       motor: motor ?? this.motor,
       mostrarInicio: mostrarInicio ?? this.mostrarInicio,
       rolActivo: rolActivo ?? this.rolActivo,
+      abrirOrganizarExamen: abrirOrganizarExamen ?? this.abrirOrganizarExamen,
       rolDeSesion:
           limpiarRolDeSesion ? null : (rolDeSesion ?? this.rolDeSesion),
       seccionRecepcionIndex:
@@ -544,6 +558,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (_sesionSinAccesoAdministrativo) return;
     state = state.copyWith(
       mostrarInicio: true,
+      // Al volver de Tatami, Inicio se ve con el rol de la sesión.
+      rolActivo: state.rolDeSesion,
       limpiarAvisoExito: true,
       limpiarAvisoError: true,
     );
@@ -564,6 +580,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? alumnoId,
   }) {
     if (_sesionSinAccesoAdministrativo) return;
+    // Exámenes vive en Tatami (20 dic).
+    if (seccionIndex == 2) return abrirOrganizarExamen();
     var nuevoTutor = tutorId ?? state.tutorSeleccionadoId;
     var nuevoHijo = alumnoId ?? state.hijoSeleccionadoId;
     if (tutorId != null && alumnoId == null) {
@@ -574,7 +592,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
     state = state.copyWith(
       mostrarInicio: false,
-      rolActivo: RolUsuario.dueno,
+      rolActivo: _rolOperativoAdmin,
       seccionRecepcionIndex: seccionIndex,
       tutorSeleccionadoId: nuevoTutor,
       hijoSeleccionadoId: nuevoHijo,
@@ -609,21 +627,39 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   void cambiarRolActivo(RolUsuario nuevoRol) {
-    // Con sesión, el rol lo decide el servidor, no un botón.
+    // Con sesión, el rol lo decide el servidor, no un botón. Dueño y recepción
+    // también entran a Tatami: ahí se crean y organizan los exámenes.
     final rolSesion = state.rolDeSesion;
     if (rolSesion != null && nuevoRol != rolSesion) {
       final esAdmin = rolSesion == RolUsuario.dueno || rolSesion == RolUsuario.recepcion;
-      final pideAdmin = nuevoRol == RolUsuario.dueno || nuevoRol == RolUsuario.recepcion;
-      if (!(esAdmin && pideAdmin)) return;
+      if (!esAdmin || nuevoRol == RolUsuario.tutor) return;
     }
     state = state.copyWith(
-      rolActivo: nuevoRol,
+      // Los menús piden "dueño"; con sesión de recepción sigue siendo recepción.
+      rolActivo: nuevoRol == RolUsuario.dueno ? _rolOperativoAdmin : nuevoRol,
       limpiarAvisoExito: true,
       limpiarAvisoError: true,
     );
   }
 
+  /// Abre Tatami › Exámenes › Crear y organizar.
+  void abrirOrganizarExamen() {
+    if (_sesionSinAccesoAdministrativo) return;
+    state = state.copyWith(
+      mostrarInicio: false,
+      rolActivo: RolUsuario.instructor,
+      abrirOrganizarExamen: true,
+      limpiarAvisoExito: true,
+      limpiarAvisoError: true,
+    );
+  }
+
+  /// Tatami ya se abrió donde se pidió.
+  void organizarExamenAbierto() =>
+      state = state.copyWith(abrirOrganizarExamen: false);
+
   void cambiarSeccionRecepcion(int index) {
+    if (index == 2) return abrirOrganizarExamen();
     state = state.copyWith(
       seccionRecepcionIndex: index,
       limpiarAvisoError: true,
@@ -1763,7 +1799,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         consentimientoTutorAceptado: consentimientoTutorAceptado,
         excepcionAutorizada: excepcionAutorizada,
         motivoExcepcionOpcional: motivoExcepcionOpcional,
-        rolActor: state.rolActivo,
+        rolActor: _rolOperativoAdmin,
       );
       _persistir(
         exito:
@@ -1780,7 +1816,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     try {
       state.motor.deshacerInscripcionExamen(
         inscripcionId: inscripcionId,
-        rolActor: state.rolActivo,
+        rolActor: _rolOperativoAdmin,
       );
       _persistir(exito: 'Inscripción al examen deshecha.');
     } on Object catch (e) {
@@ -1869,6 +1905,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     List<SeccionExamen>? rubrosActivos,
     double calificacionMinima = 7.0,
   }) {
+    if (!state.puedeOrganizarExamenes) {
+      return (id: null, error: 'Solo el dueño o recepción pueden crear exámenes.');
+    }
     final fecha = diaDeTexto(fechaIso);
     if (fecha != null && fecha.compareTo(hoyIso()) < 0) {
       return (id: null, error: 'Esa fecha ya pasó. Elige hoy o una posterior.');
@@ -1985,6 +2024,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     bool exigirPagoDerechoExamen = true,
   }) {
     try {
+      if (calificaciones.isEmpty && !state.esDueno) {
+        throw StateError('Solo el dueño puede aprobar sin calificar.');
+      }
       final insc0 = state.motor.inscripcionesExamen
           .firstWhere((i) => i.id == inscripcionExamenId);
       // Las notas del sinodal pudieron llegar con la confirmación abierta.
@@ -2282,6 +2324,59 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   // ── M5 · Equipo e Inventario del Dojang ──────────────────────────────────
+
+  /// Regresa el motivo si no se pudo guardar.
+  String? guardarProductoEquipo({
+    String? productoId,
+    required String nombre,
+    required CategoriaEquipo categoria,
+    required String talla,
+    required int precioCentavos,
+    required int existencias,
+    bool activo = true,
+  }) {
+    try {
+      final p = state.motor.guardarProductoEquipo(
+        productoId: productoId,
+        nombre: nombre,
+        categoria: categoria,
+        talla: talla,
+        precioCentavos: precioCentavos,
+        existencias: existencias,
+        activo: activo,
+      );
+      _persistir(exito: '${p.nombre} talla ${p.talla} guardado.');
+      return null;
+    } on Object catch (e) {
+      return mensajeDeError(e);
+    }
+  }
+
+  ({String? id, String? error}) guardarTorneo({
+    String? torneoId,
+    required String nombre,
+    required String sede,
+    required String fechaEventoIso,
+    required String fechaLimiteInscripcionIso,
+    required int cuotaCentavos,
+    bool abierto = true,
+  }) {
+    try {
+      final t = state.motor.guardarTorneo(
+        torneoId: torneoId,
+        nombre: nombre,
+        sede: sede,
+        fechaEventoIso: fechaEventoIso,
+        fechaLimiteInscripcionIso: fechaLimiteInscripcionIso,
+        cuotaCentavos: cuotaCentavos,
+        abierto: abierto,
+      );
+      _persistir(exito: 'Torneo ${t.nombre} guardado.');
+      return (id: t.id, error: null);
+    } on Object catch (e) {
+      return (id: null, error: mensajeDeError(e));
+    }
+  }
 
   PedidoEquipo? solicitarEquipo({
     required String alumnoId,

@@ -55,14 +55,14 @@ void main() {
     ('tablet', const Size(800, 1280)),
     ('PC', const Size(1366, 800)),
   ]) {
-    testWidgets('Recepción solo trae Caja, Nómina y Exámenes en $nombre', (tester) async {
+    testWidgets('Recepción solo trae Caja, Equipo, Nómina y Precios en $nombre', (tester) async {
       await montar(tester, tamano);
       await tocar(tester, k('selector-vista-recepcion'));
-      // Una sola fila: Caja, Equipo y Tienda, Nómina, Exámenes y Precios.
-      for (final i in <int>[0, 3, 7, 2, 8]) {
+      // Una sola fila: Caja, Equipo y Tienda, Nómina y Precios.
+      for (final i in <int>[0, 3, 7, 8]) {
         expect(k('nav-recepcion-$i'), findsOneWidget, reason: 'falta $i');
       }
-      for (final i in <int>[1, 4, 5, 6]) {
+      for (final i in <int>[1, 2, 4, 5, 6]) {
         expect(k('nav-recepcion-$i'), findsNothing, reason: 'sobra $i');
       }
       if (tamano.width < 720) {

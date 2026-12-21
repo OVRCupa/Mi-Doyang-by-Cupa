@@ -4132,6 +4132,25 @@ class MotorDoyang {
             final idx = gastos.indexWhere((g) => g.id == gastoId);
             if (idx < 0) throw StateError('el gasto que se canceló no está aquí');
             gastos[idx] = gastos[idx].copyWith(cancelado: true);
+          case 'CREAR_CONVOCATORIA_EXAMEN':
+            _soloDeRecepcion(cambio);
+            // Solo se agrega: si ya está aquí, puede traer bloques o firmas.
+            final examen = ConvocatoriaExamen.fromJson(cambio.payload);
+            if (!convocatoriasExamen.any((c) => c.id == examen.id)) {
+              convocatoriasExamen.add(examen);
+            }
+          case 'GUARDAR_PRODUCTO_EQUIPO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              productosEquipo,
+              ProductoEquipo.fromJson(cambio.payload),
+              (p) => p.id,
+            );
+          case 'CREAR_TORNEO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(torneos, Torneo.fromJson(cambio.payload), (t) => t.id);
           default:
             throw UnsupportedError(
               'esta versión todavía no recibe ese tipo de cambio',
@@ -4571,6 +4590,43 @@ class MotorDoyang {
   // M5 · EQUIPO E INVENTARIO DEL DOJANG
   // ===========================================================================
 
+  /// Alta o cambio de un artículo desde Recepción › Equipo. Sin [productoId]
+  /// es nuevo.
+  ProductoEquipo guardarProductoEquipo({
+    String? productoId,
+    required String nombre,
+    required CategoriaEquipo categoria,
+    required String talla,
+    required int precioCentavos,
+    required int existencias,
+    bool activo = true,
+  }) {
+    final limpio = nombre.trim();
+    if (limpio.isEmpty) throw ArgumentError('Escribe el nombre del artículo.');
+    final tallaLimpia = talla.trim().isEmpty ? 'Única' : talla.trim();
+    final repetido = productosEquipo.any(
+      (p) =>
+          p.id != productoId &&
+          p.nombre.toLowerCase() == limpio.toLowerCase() &&
+          p.talla.toLowerCase() == tallaLimpia.toLowerCase(),
+    );
+    if (repetido) {
+      throw ArgumentError('Ya existe "$limpio" en talla $tallaLimpia. Edítalo en la lista.');
+    }
+    return agregarProductoEquipo(
+      ProductoEquipo(
+        id: productoId ?? _siguienteId('prod'),
+        academiaId: academia.id,
+        nombre: limpio,
+        categoria: categoria,
+        talla: tallaLimpia,
+        precioCentavos: precioCentavos,
+        existencias: existencias,
+        activo: activo,
+      ),
+    );
+  }
+
   ProductoEquipo agregarProductoEquipo(ProductoEquipo producto) {
     final index = productosEquipo.indexWhere((p) => p.id == producto.id);
     if (index >= 0) {
@@ -4716,6 +4772,35 @@ class MotorDoyang {
   // ===========================================================================
   // M6 · TORNEOS, RESPONSIVAS DIGITALES E INTEROPERABILIDAD CUPA (D-12)
   // ===========================================================================
+
+  /// Alta o cambio de un torneo desde Tatami › Torneos. Sin [torneoId] es nuevo.
+  Torneo guardarTorneo({
+    String? torneoId,
+    required String nombre,
+    required String sede,
+    required String fechaEventoIso,
+    required String fechaLimiteInscripcionIso,
+    required int cuotaCentavos,
+    bool abierto = true,
+  }) {
+    if (nombre.trim().isEmpty) throw ArgumentError('Escribe el nombre del torneo.');
+    if (sede.trim().isEmpty) throw ArgumentError('Escribe la sede del torneo.');
+    if (fechaLimiteInscripcionIso.compareTo(fechaEventoIso) > 0) {
+      throw ArgumentError('La fecha límite no puede ser después del torneo.');
+    }
+    return crearTorneo(
+      Torneo(
+        id: torneoId ?? _siguienteId('torneo'),
+        academiaId: academia.id,
+        nombre: nombre.trim(),
+        sede: sede.trim(),
+        fechaEventoIso: fechaEventoIso,
+        fechaLimiteInscripcionIso: fechaLimiteInscripcionIso,
+        cuotaCentavos: cuotaCentavos,
+        abierto: abierto,
+      ),
+    );
+  }
 
   Torneo crearTorneo(Torneo torneo) {
     final index = torneos.indexWhere((t) => t.id == torneo.id);

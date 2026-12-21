@@ -625,7 +625,11 @@ class ExamenSinodal {
 
   /// Presentes del bloque a los que les falta calificación, y qué les falta.
   List<FaltanteDeFirma> faltantesDelBloque(int bloque) =>
-      faltantesParaFirmar(inscripciones, bloque);
+      faltantesParaFirmar(
+        inscripciones,
+        bloque,
+        rubrosActivos: convocatoria.rubrosActivos,
+      );
 
   /// Firma el bloque en la tablet. Quién sube de grado lo decide la
   /// computadora al recibir la firma (ahí se ve si ya pagaron).

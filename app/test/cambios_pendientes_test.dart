@@ -143,7 +143,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Abre en Por fila; el tablero se elige.
+    expect(find.byKey(const Key('grid-tablero-examen')), findsNothing);
+    addTearDown(() => CalificarPorFilaState.ultimaVistaTablero = false);
+    await tester.tap(find.text('Tablero'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('grid-tablero-examen')), findsOneWidget);
+    expect(CalificarPorFilaState.ultimaVistaTablero, isTrue);
 
     // Subir al segundo alumno al primer lugar
     await tester.tap(find.byKey(Key('tablero-subir-${ins[1].id}')));

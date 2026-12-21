@@ -189,10 +189,8 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
               mostrarAdmin: estado.rolDeSesion == null ||
                   estado.rolDeSesion == RolUsuario.dueno ||
                   estado.rolDeSesion == RolUsuario.recepcion,
-              mostrarTatami: estado.rolDeSesion == null ||
-                  estado.rolDeSesion == RolUsuario.instructor,
-              mostrarSinodal: estado.rolDeSesion == null ||
-                  estado.rolDeSesion == RolUsuario.instructor,
+              mostrarTatami: true,
+              mostrarSinodal: true,
               alIrAInicio: () {},
               alIrARecepcion: () => ctrl.abrirRecepcionSeccion(0),
               alIrAIntegrantes: () => ctrl.abrirRecepcionSeccion(1),
@@ -951,7 +949,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
               for (final conv in convocatoriasAbiertas) ...<Widget>[
                 const Divider(height: 18),
                 InkWell(
-                  onTap: () => ctrl.abrirRecepcionSeccion(2),
+                  onTap: ctrl.abrirOrganizarExamen,
                   borderRadius: const BorderRadius.all(Radius.circular(8)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),

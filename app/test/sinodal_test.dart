@@ -551,7 +551,7 @@ void main() {
       );
       await montar(tester, const Size(360, 640), letra: 1.3);
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('alumnos listos'), findsOneWidget);
+      expect(find.byKey(const Key('examen-avance')), findsOneWidget);
       expect(tester.getSize(find.byType(PageView)).height, greaterThan(150));
     });
 

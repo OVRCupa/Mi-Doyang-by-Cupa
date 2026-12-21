@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/pantallas/vista_instructor_android.dart';
 import 'package:mi_doyang_app/widgets/historial_examenes_doyang.dart';
-import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 void main() {
   for (final tamano in <Size>[const Size(360, 800), const Size(1280, 800)]) {
@@ -33,8 +32,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav-tatami-2')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('btn-nuevo-examen-tatami')), findsOneWidget);
+      expect(find.byKey(const Key('btn-organizar-examen-tatami')), findsOneWidget);
       expect(find.byKey(const Key('btn-abrir-sinodal-tatami')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('btn-historial-examenes-tatami')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('btn-historial-examenes-tatami')));
       await tester.pumpAndSettle();
       expect(find.byType(HistorialExamenesDoyang), findsOneWidget);

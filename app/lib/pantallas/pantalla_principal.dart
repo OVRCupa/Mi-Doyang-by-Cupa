@@ -108,9 +108,9 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ? 2
                               : 1,
                   mostrarAdmin: mostrarChipsAdministrativos,
-                  mostrarTatami: modoDemostracion,
+                  mostrarTatami: mostrarChipsAdministrativos,
                   mostrarSinodal:
-                      modoDemostracion ||
+                      mostrarChipsAdministrativos ||
                       estado.rolActivo == RolUsuario.instructor,
                   alIrAInicio: () {
                     if (sinodalAbierto) {
@@ -185,8 +185,8 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                           conectada: conectada,
                           pendientesOutbox: pendientesOutbox,
                           seccionActiva: seccionPc,
-                          mostrarTatami: modoDemostracion,
-                          mostrarSinodal: modoDemostracion ||
+                          mostrarTatami: mostrarChipsAdministrativos,
+                          mostrarSinodal: mostrarChipsAdministrativos ||
                               estado.rolActivo == RolUsuario.instructor,
                           mostrarAdmin: mostrarChipsAdministrativos,
                           alIrAInicio: () {
@@ -343,7 +343,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                                 ctrl.abrirRecepcionSeccion(seccionIntegrantes);
                               },
                             ),
-                          if (modoDemostracion)
+                          if (mostrarChipsAdministrativos)
                           _ChipSelectorVista(
                             llave: const Key('selector-vista-instructor'),
                             etiqueta: 'Tatami',
@@ -358,7 +358,7 @@ class PantallaPrincipalDoyang extends ConsumerWidget {
                               ctrl.cambiarRolActivo(RolUsuario.instructor);
                             },
                           ),
-                          if (modoDemostracion ||
+                          if (mostrarChipsAdministrativos ||
                               estado.rolActivo == RolUsuario.instructor)
                             _ChipSelectorVista(
                               llave: const Key('selector-vista-sinodal'),

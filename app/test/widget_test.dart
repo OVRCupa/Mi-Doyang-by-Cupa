@@ -308,10 +308,12 @@ void main() {
       await tester.pumpWidget(_crearAppPrueba());
       await tester.pumpAndSettle();
 
-      // Ir a sección 2: Exámenes / Cintas, en Recepción
-      await tester.tap(find.byKey(const Key('selector-vista-recepcion')));
+      // Ir a Tatami › Exámenes › Crear y organizar
+      await tester.tap(find.byKey(const Key('selector-vista-instructor')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('nav-recepcion-2')));
+      await tester.tap(find.byKey(const Key('nav-tatami-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn-organizar-examen-tatami')));
       await tester.pumpAndSettle();
 
       // 1. Inscribir a Mateo (elegible en 6.º Kup) al examen

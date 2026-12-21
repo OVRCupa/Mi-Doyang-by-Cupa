@@ -70,10 +70,15 @@ class CalificarPorFila extends StatefulWidget {
   });
 
   @override
-  State<CalificarPorFila> createState() => _CalificarPorFilaState();
+  State<CalificarPorFila> createState() => CalificarPorFilaState();
 }
 
-class _CalificarPorFilaState extends State<CalificarPorFila> {
+class CalificarPorFilaState extends State<CalificarPorFila> {
+  /// La vista con la que se quedó (Tablero o Por fila), mientras la app esté
+  /// abierta. Al principio, Por fila: se califica rubro por rubro (20 dic).
+  @visibleForTesting
+  static bool ultimaVistaTablero = false;
+
   static const _duracion = Duration(milliseconds: 300);
   static const _curva = Curves.easeOutCubic;
 
@@ -88,9 +93,24 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
   @override
   void initState() {
     super.initState();
-    _modoTablero = widget.alReordenar != null;
+    _modoTablero = widget.alReordenar != null && ultimaVistaTablero;
     if (!widget.convocatoria.rubrosActivos.contains(_seccion)) {
       _seccion = widget.convocatoria.rubrosActivos.first;
+    }
+  }
+
+  @override
+  void didUpdateWidget(CalificarPorFila oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Otro bloque u otro examen: se empieza por la primera fila.
+    if (oldWidget.bloque != widget.bloque ||
+        oldWidget.convocatoria.id != widget.convocatoria.id) {
+      _filaActual = 0;
+      _aviso = null;
+      _seccion = widget.convocatoria.rubrosActivos.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _paginas.hasClients) _paginas.jumpToPage(0);
+      });
     }
   }
 
@@ -176,6 +196,48 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
     if (_paginas.hasClients) _paginas.jumpToPage(0);
   }
 
+  void _elegirVista(bool tablero) {
+    ultimaVistaTablero = tablero;
+    setState(() {
+      _modoTablero = tablero;
+      _filaActual = 0;
+    });
+  }
+
+  bool _tieneNota(InscripcionExamen i, SeccionExamen s) =>
+      i.evaluacionOpcional?.calificaciones.containsKey(s) ?? false;
+
+  /// Lleva con el siguiente alumno sin nota: primero en este rubro (después de
+  /// la fila en pantalla y luego desde el principio) y si ya no falta nadie, en
+  /// el siguiente rubro.
+  void irAlSiguienteSinCalificar() {
+    final filas = filasDeBloqueExamen(
+      widget.inscripciones,
+      widget.bloque,
+      porFila: _porFila,
+    );
+    if (filas.isEmpty) return;
+    final activos = widget.convocatoria.rubrosActivos;
+    final desde = activos.indexOf(_seccion);
+    for (var k = 0; k < activos.length; k++) {
+      final s = activos[(desde + k) % activos.length];
+      final inicio = k == 0 && !_modoTablero ? _filaActual + 1 : 0;
+      for (var n = 0; n < filas.length; n++) {
+        final f = (inicio + n) % filas.length;
+        if (filas[f].every((i) => _tieneNota(i, s))) continue;
+        setState(() {
+          _modoTablero = false;
+          _seccion = s;
+          _filaActual = f;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _paginas.hasClients) _paginas.jumpToPage(f);
+        });
+        return;
+      }
+    }
+  }
+
   /// 19 · Abre la ventana de calificar de un alumno. Al cerrarla se queda en la
   /// vista que se estaba usando (Tablero o Por fila), en el mismo lugar.
   Future<void> _abrirVentana(InscripcionExamen insc) {
@@ -221,7 +283,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
           return _construir(
             context,
             angosto: medidas.maxWidth < 520,
-            unRenglon: medidas.maxWidth < 840,
+            unRenglon: medidas.maxWidth < 1100,
           );
         },
       );
@@ -293,11 +355,21 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                   ),
                 ],
                 selected: <bool>{_modoTablero},
-                onSelectionChanged: (sel) {
-                  setState(() => _modoTablero = sel.first);
-                },
+                onSelectionChanged: (sel) => _elegirVista(sel.first),
               ),
             ],
+          ),
+          const SizedBox(height: DimensionesDoyang.espacioXs),
+          _Avance(
+            hechos: delBloqueOrdenados
+                .where((i) =>
+                    i.evaluacionOpcional?.tieneResultadoPara(
+                      widget.convocatoria.rubrosActivos,
+                    ) ??
+                    false)
+                .length,
+            total: delBloqueOrdenados.length,
+            alIrAlQueFalta: firmado ? null : irAlSiguienteSinCalificar,
           ),
           const SizedBox(height: DimensionesDoyang.espacioSm),
           Expanded(
@@ -328,13 +400,7 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (widget.alReordenar != null) ...<Widget>[
-          Align(
-            alignment: Alignment.centerRight,
-            child: SegmentedButton<bool>(
+    final cambiarVista = SegmentedButton<bool>(
               segments: const <ButtonSegment<bool>>[
                 ButtonSegment<bool>(
                   value: true,
@@ -348,15 +414,9 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                 ),
               ],
               selected: <bool>{_modoTablero},
-              onSelectionChanged: (sel) {
-                setState(() => _modoTablero = sel.first);
-              },
-            ),
-          ),
-          const SizedBox(height: DimensionesDoyang.espacioXs),
-        ],
-        // Encabezado: bloque, fila y rango de números
-        AnimatedSwitcher(
+              onSelectionChanged: (sel) => _elegirVista(sel.first),
+            );
+    final titulo = AnimatedSwitcher(
           duration: _sinAnimaciones ? Duration.zero : _duracion,
           layoutBuilder: (actual, anteriores) => Stack(
             alignment: Alignment.centerLeft,
@@ -367,6 +427,25 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
             key: ValueKey<int>(filaActual),
             style: TipografiaDoyang.subtituloSeccion(),
           ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Encabezado: bloque, fila, rango de números y la vista. En el celular no
+        // caben en un renglón.
+        Flex(
+          direction: angosto ? Axis.vertical : Axis.horizontal,
+          crossAxisAlignment: angosto
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
+          mainAxisSize: angosto ? MainAxisSize.min : MainAxisSize.max,
+          children: <Widget>[
+            if (widget.alReordenar != null && angosto)
+              Align(alignment: Alignment.centerRight, child: cambiarVista),
+            if (angosto) titulo else Expanded(child: titulo),
+            if (widget.alReordenar != null && !angosto) cambiarVista,
+          ],
         ),
         const SizedBox(height: 8),
         _SelectorSeccion(
@@ -376,6 +455,21 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
           enUnRenglon: unRenglon,
         ),
         const SizedBox(height: 8),
+        _Avance(
+          hechos:
+              delBloqueOrdenados.where((i) => _tieneNota(i, _seccion)).length,
+          total: delBloqueOrdenados.length,
+          rubro: _seccion.descripcion,
+          angosto: angosto,
+          alIrAlQueFalta: firmado ||
+                  delBloqueOrdenados.every((i) => widget
+                      .convocatoria.rubrosActivos
+                      .every((s) => _tieneNota(i, s)))
+              ? null
+              : irAlSiguienteSinCalificar,
+        ),
+        // En el celular el avance ya lo dice todo; solo sale si hay un aviso.
+        if (!angosto || _aviso != null || firmado)
         Row(
           children: <Widget>[
             Expanded(
@@ -393,8 +487,8 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
                 style: TipografiaDoyang.metadato(),
               ),
             ),
-            const SizedBox(width: DimensionesDoyang.espacioSm),
-            Flexible(
+            if (!angosto) const SizedBox(width: DimensionesDoyang.espacioSm),
+            if (!angosto) Flexible(
               child: _Paginador(
                 unoPorFila: _porFila == 1,
                 actual: filaActual,
@@ -523,6 +617,65 @@ class _CalificarPorFilaState extends State<CalificarPorFila> {
       ],
     );
   }
+}
+
+/// Cuántos alumnos ya tienen nota y el botón para ir con el que falta.
+class _Avance extends StatelessWidget {
+  final int hechos;
+  final int total;
+
+  /// Rubro que se cuenta; sin él, son los alumnos ya completos.
+  final String? rubro;
+  final bool angosto;
+
+  /// `null` si ya no falta nadie o el bloque está firmado.
+  final VoidCallback? alIrAlQueFalta;
+
+  const _Avance({
+    required this.hechos,
+    required this.total,
+    required this.alIrAlQueFalta,
+    this.rubro,
+    this.angosto = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(
+                  '$hechos de $total calificados${rubro == null ? '' : ' en $rubro'}',
+                  key: const Key('examen-avance'),
+                  style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                ),
+                const SizedBox(height: DimensionesDoyang.espacioXs),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(DimensionesDoyang.espacioXs),
+                  child: LinearProgressIndicator(
+                    value: total == 0 ? 0 : hechos / total,
+                    minHeight: 6,
+                    backgroundColor: ColoresDoyang.esqueletoCarga,
+                    color: ColoresDoyang.jadeAprobado,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (alIrAlQueFalta != null) ...<Widget>[
+            const SizedBox(width: DimensionesDoyang.espacioSm),
+            OutlinedButton(
+              key: const Key('examen-ir-al-que-falta'),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: alIrAlQueFalta,
+              child: Text(angosto ? 'Sin calificar' : 'Ir al siguiente sin calificar'),
+            ),
+          ],
+        ],
+      );
 }
 
 /// Solo el dedo y el mouse deslizan la fila; el S Pen (stylus) nunca la mueve.

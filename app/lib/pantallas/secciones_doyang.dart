@@ -5,10 +5,11 @@
 /// 4 Torneos CUPA · 5 Ajustes · 6 Grupos y Horarios · 7 Nómina y Puestos
 /// 8 Precio de exámenes.
 ///
-/// - **Recepción**: Caja, Equipo y Tienda, Nómina (solo dueño), Exámenes y
-///   Precios, en una sola fila con el mismo estilo que Tatami.
+/// - **Recepción**: Caja, Equipo y Tienda, Nómina (solo dueño) y Precios, en
+///   una sola fila con el mismo estilo que Tatami.
 /// - **Integrantes**: Integrantes y Familias, y Grupos y Horarios.
-/// - **Tatami**: pase de lista, evaluar examen y Torneos CUPA.
+/// - **Tatami**: pase de lista, todo Exámenes (crear, organizar, evaluar e
+///   historial, desde el 20 dic), Torneos CUPA y Grupos.
 /// - **Ajustes**: el engrane de arriba.
 library;
 
@@ -38,7 +39,6 @@ List<int> seccionesDelGrupo(GrupoSecciones grupo, {required bool esDueno}) =>
           seccionCaja,
           seccionEquipo,
           if (esDueno) seccionNomina,
-          seccionExamenes,
           seccionPrecios,
         ],
       GrupoSecciones.integrantes => const <int>[seccionIntegrantes, seccionGrupos],

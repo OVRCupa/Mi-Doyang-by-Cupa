@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'buscador_alumno.dart';
 
 const List<String> _mesesEs = <String>[
   'ENERO',
@@ -1409,18 +1410,40 @@ class _ModalNuevoEventoState extends ConsumerState<_ModalNuevoEvento> {
                             }),
                           ),
                       if (_destino == DestinoEventoCalendario.alumnos)
-                        for (final al in motor.alumnosActivos)
-                          CheckboxListTile(
-                            value: _alumnosSel.contains(al.id),
-                            title: Text(al.nombreCompleto),
-                            onChanged: (v) => setState(() {
-                              if (v == true) {
-                                _alumnosSel.add(al.id);
-                              } else {
-                                _alumnosSel.remove(al.id);
-                              }
-                            }),
+                        ...<Widget>[
+                          BuscadorAlumno(
+                            llave: 'evento',
+                            motor: motor,
+                            etiqueta: 'Agregar alumno',
+                            ocultar: _alumnosSel,
+                            alElegir: (al) =>
+                                setState(() => _alumnosSel.add(al.id)),
                           ),
+                          const SizedBox(height: DimensionesDoyang.espacioSm),
+                          Text(
+                            _alumnosSel.isEmpty
+                                ? 'Nadie elegido todavía.'
+                                : _alumnosSel.length == 1
+                                    ? '1 alumno elegido'
+                                    : '${_alumnosSel.length} alumnos elegidos',
+                            style: TipografiaDoyang.metadato(),
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: <Widget>[
+                              for (final al in motor.alumnosActivos
+                                  .where((a) => _alumnosSel.contains(a.id)))
+                                InputChip(
+                                  key: Key('evento-alumno-${al.id}'),
+                                  label: Text(al.nombreCompleto),
+                                  deleteButtonTooltipMessage: 'Quitar',
+                                  onDeleted: () =>
+                                      setState(() => _alumnosSel.remove(al.id)),
+                                ),
+                            ],
+                          ),
+                        ],
                       SwitchListTile(
                         value: _avisarFamilias,
                         title: const Text('Avisar a las familias'),

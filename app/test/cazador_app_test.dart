@@ -596,13 +596,16 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('nav-recepcion-3')));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const Key('chip-comprador-equipo-alumno-sofia')),
-        );
+        // Nadie viene elegido: no se puede vender por error.
+        final pedir = find.byKey(const Key('btn-pedir-recepcion-prod-peto-ch'));
+        expect(tester.widget<FilledButton>(pedir).onPressed, isNull);
+        await tester.enterText(find.byKey(const Key('buscador-equipo')), 'sofi');
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const Key('btn-pedir-recepcion-prod-peto-ch')),
-        );
+        await tester.tap(find.byKey(const Key('opcion-equipo-alumno-sofia')));
+        await tester.pumpAndSettle();
+        await tester.tap(pedir);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirmar-venta-equipo')));
         await tester.pumpAndSettle();
         expect(
           container
