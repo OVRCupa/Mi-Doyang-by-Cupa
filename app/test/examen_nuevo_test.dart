@@ -123,8 +123,10 @@ void main() {
     final examen = estado().motor.convocatoriasExamen.single;
     expect(examen.titulo, 'Examen de prueba');
 
-    // 4. No cumple clases: se acepta con excepción en 1 clic sin pedir motivo.
+    // 4. No cumple clases: se acepta con excepción confirmando la autorización.
     await tocar(tester, k('btn-autorizar-examen-${alumno.id}'));
+    expect(estado().motor.inscripcionesExamen, isEmpty);
+    await tocar(tester, k('confirmar-autorizacion-tutor'));
     final insc = estado().motor.inscripcionesExamen.single;
     expect(insc.excepcionAutorizada, isTrue);
     expect(
@@ -265,6 +267,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tocar(tester, k('btn-autorizar-examen-alumno-sofia'));
       expect(tester.takeException(), isNull);
+      await tocar(tester, k('confirmar-autorizacion-tutor'));
       await tocar(tester, k('btn-deshacer-excepcion-alumno-sofia'));
       await tocar(tester, k('examen-nuevo'));
       expect(tester.takeException(), isNull);

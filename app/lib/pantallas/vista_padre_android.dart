@@ -6,6 +6,7 @@ import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
+import '../widgets/aviso_privacidad.dart';
 import '../widgets/calendario_doyang.dart';
 import '../widgets/campo_fecha_calendario.dart';
 import '../widgets/visor_formato_examen.dart';
@@ -27,7 +28,7 @@ class VistaPadreAndroid extends ConsumerStatefulWidget {
 }
 
 class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
-  bool _responsivaTorneoAceptada = true;
+  bool _responsivaTorneoAceptada = false;
   ModalidadTorneo _modalidadTorneo = ModalidadTorneo.kyorugi;
 
   // Estado de la pestaña Inscripción (Nuevo ingreso)
@@ -43,8 +44,8 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
   final _regAlergiasCtrl = TextEditingController();
   SexoRama _regRama = SexoRama.varonil;
   String? _regGradoId;
-  bool _regPatriaPotestad = true;
-  bool _regAvisoPrivacidad = true;
+  bool _regPatriaPotestad = false;
+  bool _regAvisoPrivacidad = false;
   bool _regConsentimientoSalud = false;
 
   @override
@@ -1125,6 +1126,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                 ),
                 const SizedBox(height: 8),
                 CheckboxListTile(
+                  key: Key('torneo-responsiva-padre-${hijo.id}'),
                   value: _responsivaTorneoAceptada,
                   onChanged: (v) =>
                       setState(() => _responsivaTorneoAceptada = v ?? false),
@@ -1139,7 +1141,10 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                 ),
                 FilledButton(
                   key: Key('btn-inscribir-torneo-padre-${hijo.id}'),
-                  onPressed: () => ctrl.inscribirATorneo(
+                  // Sin la carta responsiva aceptada no se puede inscribir.
+                  onPressed: !_responsivaTorneoAceptada
+                      ? null
+                      : () => ctrl.inscribirATorneo(
                     torneoId: torneo.id,
                     alumnoId: hijo.id,
                     modalidad: _modalidadTorneo,
@@ -1425,6 +1430,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                     style: TipografiaDoyang.metadato(),
                   ),
                 ),
+                const EnlaceAvisoPrivacidad(),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _regConsentimientoSalud,

@@ -13,6 +13,7 @@ import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/ajustes_doyang.dart';
 import '../widgets/alta_masiva_doyang.dart';
+import '../widgets/aviso_privacidad.dart';
 import '../widgets/buscador_alumno.dart';
 import '../widgets/dialogos_equipo_torneo.dart';
 import '../widgets/dialogos_servidor.dart';
@@ -1802,7 +1803,21 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                         FilledButton(
                           onPressed: seleccionadoId == null
                               ? null
-                              : () {
+                              : () async {
+                                  final nombre = estado.motor.alumnos
+                                          .where((a) => a.id == seleccionadoId)
+                                          .firstOrNull
+                                          ?.nombreCompleto ??
+                                      'el alumno';
+                                  final ok = await confirmarAutorizacionTutor(
+                                    context,
+                                    titulo: '¿Inscribir a $nombre en ${torneo.nombre}?',
+                                    detalle:
+                                        'Se registra que su tutor firmó la carta '
+                                        'responsiva y se manda la cuota a caja.',
+                                    textoBoton: 'Sí, inscribir',
+                                  );
+                                  if (!ok) return;
                                   final peso = double.tryParse(
                                         _pesoTorneoCtrl.text
                                             .trim()
@@ -2332,12 +2347,23 @@ class _FilaCandidatoExamen extends StatelessWidget {
                         style: FilledButton.styleFrom(
                           backgroundColor: ColoresDoyang.tintaCinturonNegro,
                         ),
-                        onPressed: () => ctrl.inscribirAExamen(
-                          convocatoriaId: convocatoria.id,
-                          alumnoId: alumno.id,
-                          consentimientoTutorAceptado: true,
-                          excepcionAutorizada: true,
-                        ),
+                        onPressed: () async {
+                          final ok = await confirmarAutorizacionTutor(
+                            context,
+                            titulo: '¿Aceptar a ${alumno.nombreCompleto} con excepción?',
+                            detalle:
+                                'No cumple todos los requisitos. Se inscribirá al '
+                                'examen y se generará su cargo.',
+                            textoBoton: 'Sí, aceptar',
+                          );
+                          if (!ok) return;
+                          ctrl.inscribirAExamen(
+                            convocatoriaId: convocatoria.id,
+                            alumnoId: alumno.id,
+                            consentimientoTutorAceptado: true,
+                            excepcionAutorizada: true,
+                          );
+                        },
                         child: const Text('Aceptar con excepción'),
                       ),
               if (inscripcion != null && inscripcion.excepcionAutorizada) ...<Widget>[

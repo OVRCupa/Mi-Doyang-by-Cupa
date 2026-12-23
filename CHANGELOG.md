@@ -1,5 +1,13 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Autorización del tutor y aviso de privacidad (21 dic)
+- **Aviso de privacidad:** enlace a ovrcupa.com/legal en el alta de alumnos, el registro de familias y Ajustes.
+- **Alta de alumnos:** el tutor marca la patria potestad y el aviso; nada viene marcado. Los datos médicos solo se piden y guardan si el tutor da su permiso.
+- **Registro de familias:** las casillas obligatorias y la carta responsiva del torneo ya no vienen marcadas; sin la responsiva no se puede inscribir.
+- **Excepciones de examen y torneos en recepción:** antes de registrar la autorización del tutor, la app pregunta si ya la tienes.
+- La lista de grupos del alta ya no se sale de la pantalla en celulares chicos.
+- Pruebas: core 142, app 193.
+
 ## [1.13.0] · Buscador, alta de equipo y torneos, y Exámenes en Tatami (20 dic)
 - **Equipo y torneos:** ya se agregan y editan desde la app (artículo con talla, precio y piezas; torneo con sede, fechas y cuota). Con varios torneos se elige cuál ver.
 - **Buscador de alumnos:** Equipo, Caja, Torneos, Calendario y Exámenes buscan por nombre, apellido, familia o teléfono, con o sin acentos. En Equipo nadie viene elegido y se confirma antes de cargar el artículo a la cuenta.

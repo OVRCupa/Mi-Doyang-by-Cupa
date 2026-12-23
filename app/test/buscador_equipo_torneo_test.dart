@@ -118,6 +118,8 @@ void main() {
       await t.pumpAndSettle();
       await tocar(t, k('opcion-torneo-alumno-mateo'));
       await tocar(t, find.text('Inscribir competidor'));
+      expect(motor().inscripcionesTorneo.where((i) => i.torneoId == torneo.id), isEmpty);
+      await tocar(t, k('confirmar-autorizacion-tutor'));
       expect(
         motor().inscripcionesTorneo.where((i) => i.torneoId == torneo.id).single.alumnoId,
         'alumno-mateo',

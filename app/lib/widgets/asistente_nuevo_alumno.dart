@@ -10,6 +10,7 @@ import '../servicios/cliente_red_doyang.dart';
 import '../servicios/utilidades_externas.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'aviso_privacidad.dart';
 import 'codigo_qr.dart';
 
 /// Abre el diálogo de QR de inscripción pública para que el papá escanee.
@@ -77,8 +78,14 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
   String? _grupoId;
 
   // Paso 4: Salud
-  String _tipoSangre = 'O+';
-  String _tipoSeguro = 'IMSS';
+  // Los datos médicos solo se guardan con el permiso expreso del tutor.
+  bool _consentimientoSalud = false;
+  String _tipoSangre = 'Sin dato';
+  String _tipoSeguro = 'Ninguno';
+
+  // Paso 5: autorizaciones del tutor, siempre sin marcar.
+  bool _patriaPotestad = false;
+  bool _aceptoAviso = false;
   final _numeroSeguro = TextEditingController();
   final _alergias = TextEditingController();
   final _diagnostico = TextEditingController();
@@ -170,11 +177,15 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
     final grupo = estado.motor.gruposAcademia
         .where((g) => g.id == _grupoId)
         .firstOrNull;
-    final tieneSalud = _numeroSeguro.text.trim().isNotEmpty ||
-        _alergias.text.trim().isNotEmpty ||
-        _diagnostico.text.trim().isNotEmpty ||
-        _infoImportante.text.trim().isNotEmpty ||
-        _tipoSangre != 'Sin dato';
+    if (!_patriaPotestad || !_aceptoAviso) {
+      setState(
+        () => _errorPaso =
+            'Marca las dos casillas del tutor para poder inscribir al alumno.',
+      );
+      return;
+    }
+    final tieneSalud = _consentimientoSalud;
+    String? salud(String texto) => tieneSalud ? texto : null;
 
     final ok = ctrl.registrarFamiliaYAlumno(
       nombreTutor: _nombreTutor.text,
@@ -182,8 +193,8 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
       telefonoAlternoOpcional: _whatsappAlterno.text,
       correoTutor: _correoTutor.text,
       parentesco: 'Tutor legal',
-      declaracionPatriaPotestad: true,
-      aceptoAvisoIntegral: true,
+      declaracionPatriaPotestad: _patriaPotestad,
+      aceptoAvisoIntegral: _aceptoAviso,
       consentimientoSaludExpreso: tieneSalud,
       consentimientoFotoInterna: false,
       consentimientoPromociones: false,
@@ -196,12 +207,14 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
           ? '${grupo.nombre} · ${grupo.diasTexto} ${grupo.horaInicio}'
           : 'General',
       fechaUltimoGradoIso: hoyIso(),
-      tipoSangreOpcional: _tipoSangre == 'Sin dato' ? null : _tipoSangre,
-      alergiasCuidadosOpcional: _alergias.text,
-      tipoSeguroOpcional: _tipoSeguro == 'Ninguno' ? null : _tipoSeguro,
-      numeroSeguroOpcional: _numeroSeguro.text,
-      diagnosticoOpcional: _diagnostico.text,
-      infoMedicaImportanteOpcional: _infoImportante.text,
+      tipoSangreOpcional:
+          !tieneSalud || _tipoSangre == 'Sin dato' ? null : _tipoSangre,
+      alergiasCuidadosOpcional: salud(_alergias.text),
+      tipoSeguroOpcional:
+          !tieneSalud || _tipoSeguro == 'Ninguno' ? null : _tipoSeguro,
+      numeroSeguroOpcional: salud(_numeroSeguro.text),
+      diagnosticoOpcional: salud(_diagnostico.text),
+      infoMedicaImportanteOpcional: salud(_infoImportante.text),
     );
 
     if (ok && grupo != null) {
@@ -610,13 +623,17 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
         const SizedBox(height: 14),
         DropdownButtonFormField<String?>(
           initialValue: _grupoId,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Grupo (opcional)'),
           items: <DropdownMenuItem<String?>>[
             const DropdownMenuItem(value: null, child: Text('Sin grupo por ahora')),
             for (final gr in grupos)
               DropdownMenuItem(
                 value: gr.id,
-                child: Text('${gr.nombre} · ${gr.diasTexto} ${gr.horaInicio}'),
+                child: Text(
+                  '${gr.nombre} · ${gr.diasTexto} ${gr.horaInicio}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: (v) => setState(() => _grupoId = v),
@@ -648,32 +665,52 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
+        CheckboxListTile(
+          key: const Key('nuevo-alumno-consentimiento-salud'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _consentimientoSalud,
+          onChanged: (v) => setState(() => _consentimientoSalud = v ?? false),
+          title: Text(
+            'El tutor autoriza guardar los datos médicos del alumno para '
+            'atenderlo en una emergencia (opcional).',
+            style: TipografiaDoyang.celda(peso: FontWeight.w600),
+          ),
+          subtitle: Text(
+            'Si no lo autoriza, puedes seguir sin llenar esta parte.',
+            style: TipografiaDoyang.metadato(),
+          ),
+        ),
+        if (_consentimientoSalud) ...<Widget>[
         const SizedBox(height: 12),
         Row(
           children: <Widget>[
             Expanded(
               child: DropdownButtonFormField<String>(
                 initialValue: _tipoSangre,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Tipo de sangre'),
                 items: const <String>[
                   'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'Sin dato',
                 ]
                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                     .toList(),
-                onChanged: (v) => setState(() => _tipoSangre = v ?? 'O+'),
+                onChanged: (v) => setState(() => _tipoSangre = v ?? 'Sin dato'),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: DropdownButtonFormField<String>(
                 initialValue: _tipoSeguro,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Tipo de seguro'),
                 items: const <String>[
                   'IMSS', 'ISSSTE', 'Privado', 'Otro', 'Ninguno',
                 ]
                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                     .toList(),
-                onChanged: (v) => setState(() => _tipoSeguro = v ?? 'IMSS'),
+                onChanged: (v) => setState(() => _tipoSeguro = v ?? 'Ninguno'),
               ),
             ),
           ],
@@ -711,6 +748,7 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
             hintText: 'Lleva su inhalador en la mochila.',
           ),
         ),
+        ],
       ],
     );
   }
@@ -734,7 +772,9 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  Text(titulo, style: TipografiaDoyang.etiqueta()),
+                  Expanded(
+                    child: Text(titulo, style: TipografiaDoyang.etiqueta()),
+                  ),
                   TextButton(
                     onPressed: () => setState(() => _paso = pasoDestino),
                     child: const Text('Editar'),
@@ -785,11 +825,41 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
           ('Grupo', grupo?.nombre ?? 'General'),
         ]),
         tarjeta('DATOS MÉDICOS', 3, <(String, String)>[
-          ('Sangre', _tipoSangre),
-          ('Seguro', '$_tipoSeguro ${_numeroSeguro.text.trim()}'.trim()),
-          ('Alergias', _alergias.text.trim()),
-          ('Diagnóstico', _diagnostico.text.trim()),
+          if (!_consentimientoSalud)
+            ('Autorización', 'No se guardan')
+          else ...<(String, String)>[
+            ('Sangre', _tipoSangre),
+            ('Seguro', '$_tipoSeguro ${_numeroSeguro.text.trim()}'.trim()),
+            ('Alergias', _alergias.text.trim()),
+            ('Diagnóstico', _diagnostico.text.trim()),
+          ],
         ]),
+        const SizedBox(height: 4),
+        Text('AUTORIZACIÓN DEL TUTOR', style: TipografiaDoyang.etiqueta()),
+        CheckboxListTile(
+          key: const Key('nuevo-alumno-patria-potestad'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _patriaPotestad,
+          onChanged: (v) => setState(() => _patriaPotestad = v ?? false),
+          title: Text(
+            'El tutor confirma que tiene la patria potestad o tutela del alumno '
+            '(o el alumno es mayor de edad).',
+            style: TipografiaDoyang.celda(),
+          ),
+        ),
+        CheckboxListTile(
+          key: const Key('nuevo-alumno-aviso'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _aceptoAviso,
+          onChanged: (v) => setState(() => _aceptoAviso = v ?? false),
+          title: Text(
+            'El tutor leyó y acepta el aviso de privacidad.',
+            style: TipografiaDoyang.celda(),
+          ),
+        ),
+        const EnlaceAvisoPrivacidad(),
       ],
     );
   }

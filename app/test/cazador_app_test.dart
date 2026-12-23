@@ -251,6 +251,11 @@ void main() {
 
         final btnInscribirTorneo =
             find.byKey(const Key('btn-inscribir-torneo-padre-alumno-mateo'));
+        final responsiva =
+            find.byKey(const Key('torneo-responsiva-padre-alumno-mateo'));
+        await tester.ensureVisible(responsiva);
+        await tester.tap(responsiva);
+        await tester.pumpAndSettle();
         await tester.ensureVisible(btnInscribirTorneo);
         await tester.tap(btnInscribirTorneo);
         await tester.pumpAndSettle();

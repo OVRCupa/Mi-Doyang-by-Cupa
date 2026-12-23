@@ -11,6 +11,7 @@ import '../pantallas/pantalla_inicio_doyang.dart'
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'aviso_privacidad.dart';
 import 'selector_logo_academia.dart';
 
 /// Sección de Ajustes rediseñada (Punto 17):
@@ -217,6 +218,8 @@ class SeccionAjustesDoyang extends StatelessWidget {
             color: ColoresDoyang.tintaGrafito,
           ),
         ),
+        const SizedBox(height: 4),
+        const EnlaceAvisoPrivacidad(texto: 'Aviso de privacidad'),
       ],
     );
   }
