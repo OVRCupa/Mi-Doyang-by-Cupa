@@ -56,14 +56,39 @@ class EnlaceEntrada {
       // La cámara puede leer cualquier cosa, también texto mal formado.
       return null;
     }
-    if (uri.scheme != esquema || uri.host != accion) return null;
-    final servidor = datos['servidor'];
-    final codigo = datos['codigo'];
+    final deFamilia = _datosDeFamilia(uri);
+    if (deFamilia == null && (uri.scheme != esquema || uri.host != accion)) {
+      return null;
+    }
+    final servidor = (deFamilia ?? datos)['servidor'];
+    final codigo = deFamilia?['entrada'] ?? datos['codigo'];
     if (servidor == null || codigo == null) return null;
     final base = normalizarServidor(servidor);
     if (base == null || !_patronCodigo.hasMatch(codigo)) return null;
     return EnlaceEntrada._(base, codigo);
   }
+
+  static Map<String, String>? _datosDeFamilia(Uri uri) {
+    if (uri.scheme != 'https' || !uri.fragment.startsWith('entrada=')) return null;
+    try {
+      return Uri.splitQueryString(uri.fragment);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// `true` si es la invitación de una familia (se abre con cualquier celular).
+  static bool esDeFamilia(String texto) {
+    final uri = Uri.tryParse(texto.trim());
+    return uri != null && _datosDeFamilia(uri) != null;
+  }
+
+  /// La invitación de una familia: abre su portal en el navegador y también la
+  /// lee la app Mi Doyang Familia. El código va después de `#` para que no
+  /// quede en los registros de ningún servidor.
+  String aEnlaceFamilia(String portal) =>
+      '$portal/#entrada=${Uri.encodeQueryComponent(codigo)}'
+      '&servidor=${Uri.encodeQueryComponent(servidor)}';
 
   /// `http://` o `https://`, con host, sin usuario ni contraseña, sin `?` ni `#`.
   static String? normalizarServidor(String texto) {

@@ -23,7 +23,12 @@ Future<void> mostrarQrInscripcionAcademia(BuildContext context) async {
 
 /// Abre el asistente de inscripción de 5 pasos ("Nuevo alumno", PDF págs. 5–9)
 /// desde la pantalla de Inicio.
-Future<void> mostrarAsistenteNuevoAlumno(BuildContext context) async {
+///
+/// Con [solicitud] llega lleno con lo que mandó la familia, para revisarlo.
+Future<void> mostrarAsistenteNuevoAlumno(
+  BuildContext context, {
+  SolicitudInscripcion? solicitud,
+}) async {
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -34,15 +39,17 @@ Future<void> mostrarAsistenteNuevoAlumno(BuildContext context) async {
         top: Radius.circular(DimensionesDoyang.radioContenedor),
       ),
     ),
-    builder: (_) => const FractionallySizedBox(
+    builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
-      child: _AsistenteNuevoAlumno(),
+      child: _AsistenteNuevoAlumno(solicitud: solicitud),
     ),
   );
 }
 
 class _AsistenteNuevoAlumno extends ConsumerStatefulWidget {
-  const _AsistenteNuevoAlumno();
+  final SolicitudInscripcion? solicitud;
+
+  const _AsistenteNuevoAlumno({this.solicitud});
 
   @override
   ConsumerState<_AsistenteNuevoAlumno> createState() =>
@@ -91,6 +98,38 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
   final _alergias = TextEditingController();
   final _diagnostico = TextEditingController();
   final _infoImportante = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.solicitud;
+    if (s == null) return;
+    final motor = ref.read(controladorDoyangProvider).motor;
+    _nombreTutor.text = s.nombreTutor;
+    _whatsappTutor.text = s.whatsappTutor;
+    _correoTutor.text = s.correoTutor;
+    _nombreAlumno.text = s.nombre;
+    _apellidosAlumno.text = s.apellidos;
+    final f = s.fechaNacimientoIso.split('-');
+    if (f.length == 3) _fechaNac.text = '${f[2]}/${f[1]}/${f[0]}';
+    _rama = s.rama;
+    if (motor.grados.any((g) => g.id == s.gradoIdOpcional)) {
+      _gradoId = s.gradoIdOpcional;
+    }
+    if (motor.gruposAcademia.any((g) => g.id == s.grupoIdOpcional)) {
+      _grupoId = s.grupoIdOpcional;
+    }
+    // Estas casillas las marcó el propio tutor al mandar la solicitud.
+    _patriaPotestad = s.declaracionPatriaPotestad;
+    _aceptoAviso = s.aceptoAviso;
+    _consentimientoSalud = s.consentimientoSalud;
+    const tipos = <String>{'O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'};
+    final sangre = (s.tipoSangreOpcional ?? '').toUpperCase();
+    if (tipos.contains(sangre)) _tipoSangre = sangre;
+    _alergias.text = s.alergiasOpcional ?? '';
+    _diagnostico.text = s.diagnosticoOpcional ?? '';
+    _infoImportante.text = s.infoImportanteOpcional ?? '';
+  }
 
   @override
   void dispose() {
@@ -193,7 +232,8 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
       telefonoWhatsapp: _whatsappTutor.text,
       telefonoAlternoOpcional: _whatsappAlterno.text,
       correoTutor: _correoTutor.text,
-      parentesco: 'Tutor legal',
+      parentesco: widget.solicitud?.parentesco ?? 'Tutor legal',
+      tutorExistenteId: widget.solicitud?.tutorIdOpcional,
       declaracionPatriaPotestad: _patriaPotestad,
       aceptoAvisoIntegral: _aceptoAviso,
       consentimientoSaludExpreso: tieneSalud,
@@ -233,6 +273,9 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
           incluir: true,
         );
       }
+    }
+    if (ok && widget.solicitud != null) {
+      ctrl.atenderSolicitud(widget.solicitud!.id, inscrita: true);
     }
     if (ok && mounted) {
       Navigator.of(context).pop();
@@ -382,7 +425,15 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (_paso == 0) _construirPasoTutor(),
+                if (_paso == 0 && widget.solicitud?.tutorIdOpcional != null) ...<Widget>[
+                  Text(
+                    'Se agrega a su familia, que ya está registrada.',
+                    style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  AbsorbPointer(child: _construirPasoTutor()),
+                ] else if (_paso == 0)
+                  _construirPasoTutor(),
                 if (_paso == 1) _construirPasoAlumno(),
                 if (_paso == 2) _construirPasoCinta(estado, gradoId),
                 if (_paso == 3) _construirPasoSalud(),
@@ -900,7 +951,7 @@ class _DialogoQrInscripcionAcademiaState
     _generarQr();
   }
 
-  Future<void> _generarQr() async {
+  Future<void> _generarQr({bool renovar = false}) async {
     setState(() {
       _cargando = true;
       _error = null;
@@ -921,6 +972,7 @@ class _DialogoQrInscripcionAcademiaState
       final codigoGenerado = await const ClienteRedDoyang().pedirQrInscripcion(
         conexion.apiUrl,
         conexion.tokenJwt!,
+        renovar: renovar,
       );
       if (mounted) {
         setState(() {
@@ -962,7 +1014,7 @@ class _DialogoQrInscripcionAcademiaState
       ),
     );
     if (confirmar == true) {
-      await _generarQr();
+      await _generarQr(renovar: true);
     }
   }
 

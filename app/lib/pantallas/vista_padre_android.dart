@@ -30,6 +30,9 @@ class VistaPadreAndroid extends ConsumerStatefulWidget {
 class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
   bool _responsivaTorneoAceptada = false;
   ModalidadTorneo _modalidadTorneo = ModalidadTorneo.kyorugi;
+  final _pesoTorneoCtrl = TextEditingController();
+  String? _pesoDeHijoId;
+  String? _errorPeso;
 
   // Estado de la pestaña Inscripción (Nuevo ingreso)
   bool _usarFamiliaActual = true;
@@ -39,7 +42,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
   final _regNombreAlumnoCtrl = TextEditingController();
   final _regApellidosAlumnoCtrl = TextEditingController();
   final _regNacimientoCtrl = TextEditingController();
-  final _regGrupoCtrl = TextEditingController(text: 'Infantil Principiantes');
+  final _regGrupoCtrl = TextEditingController();
   final _regSangreCtrl = TextEditingController();
   final _regAlergiasCtrl = TextEditingController();
   SexoRama _regRama = SexoRama.varonil;
@@ -50,6 +53,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
 
   @override
   void dispose() {
+    _pesoTorneoCtrl.dispose();
     _regTutorCtrl.dispose();
     _regWhatsappCtrl.dispose();
     _regCorreoCtrl.dispose();
@@ -888,9 +892,14 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
     final historial = estado.motor.historialGrados
         .where((h) => h.alumnoId == hijo.id)
         .toList();
-    final torneo = estado.motor.torneos.isNotEmpty
-        ? estado.motor.torneos.first
-        : null;
+    final torneo = estado.motor.torneos.where((t) => t.abierto).firstOrNull ??
+        estado.motor.torneos.firstOrNull;
+    if (_pesoDeHijoId != hijo.id) {
+      _pesoDeHijoId = hijo.id;
+      _responsivaTorneoAceptada = false;
+      _errorPeso = null;
+      _pesoTorneoCtrl.text = hijo.pesoKgOpcional?.toString() ?? '';
+    }
     final yaInscritoTorneo = torneo != null &&
         estado.motor.inscripcionesTorneo.any(
           (i) => i.torneoId == torneo.id && i.alumnoId == hijo.id,
@@ -1101,7 +1110,10 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                         peso: FontWeight.w700,
                       ),
                     ),
-                  ),
+                  )
+                else if (!torneo.abierto)
+                  Text('Las inscripciones ya cerraron.', style: TipografiaDoyang.celda())
+                else ...<Widget>[
                 Text(
                   'Modalidad de competencia:',
                   style: TipografiaDoyang.etiqueta(
@@ -1125,6 +1137,16 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                TextField(
+                  key: Key('torneo-peso-padre-${hijo.id}'),
+                  controller: _pesoTorneoCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Peso actual en kg',
+                    errorText: _errorPeso,
+                  ),
+                ),
+                const SizedBox(height: 8),
                 CheckboxListTile(
                   key: Key('torneo-responsiva-padre-${hijo.id}'),
                   value: _responsivaTorneoAceptada,
@@ -1144,16 +1166,29 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   // Sin la carta responsiva aceptada no se puede inscribir.
                   onPressed: !_responsivaTorneoAceptada
                       ? null
-                      : () => ctrl.inscribirATorneo(
-                    torneoId: torneo.id,
-                    alumnoId: hijo.id,
-                    modalidad: _modalidadTorneo,
-                    pesoKg: hijo.pesoKgOpcional ?? 34.0,
-                    categoriaDivision: 'Infantil Oficial WT',
-                    responsivaTutorAceptada: _responsivaTorneoAceptada,
-                  ),
+                      : () {
+                          final peso = double.tryParse(
+                            _pesoTorneoCtrl.text.trim().replaceAll(',', '.'),
+                          );
+                          final bien = peso != null && peso >= 10 && peso <= 250;
+                          setState(
+                            () => _errorPeso =
+                                bien ? null : 'Escribe su peso, por ejemplo 34.5.',
+                          );
+                          if (!bien) return;
+                          ctrl.inscribirATorneo(
+                            torneoId: torneo.id,
+                            alumnoId: hijo.id,
+                            modalidad: _modalidadTorneo,
+                            pesoKg: peso,
+                            // La división la decide la academia.
+                            categoriaDivision: 'Por definir',
+                            responsivaTutorAceptada: _responsivaTorneoAceptada,
+                          );
+                        },
                   child: Text('Inscribir a ${hijo.nombre} al torneo'),
                 ),
+                ],
               ],
             ),
           ),
@@ -1284,6 +1319,9 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
         ? _regGradoId!
         : (grados.isNotEmpty ? grados.first.id : 'grado-10-kup');
     final tieneTutorActual = tutor.id.isNotEmpty && !tutor.bloqueadoArco;
+    // Desde su app, la familia manda una solicitud; recepción da el alta.
+    final desdeSuApp = estado.rolDeSesion == RolUsuario.tutor;
+    final enRevision = estado.motor.solicitudesInscripcion;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1291,11 +1329,22 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
           _ContenedorSeccionMovil(
             titulo: 'Inscripción · Nuevo ingreso',
             subtitulo:
-                'Registra los datos del alumno y del padre o tutor para darlo de alta en ${estado.motor.academia.nombre}.',
+                desdeSuApp
+                    ? 'Manda los datos de tu hijo y ${estado.motor.academia.nombre} te confirma.'
+                    : 'Registra los datos del alumno y del padre o tutor para darlo de alta en ${estado.motor.academia.nombre}.',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (tieneTutorActual) ...<Widget>[
+                if (desdeSuApp)
+                  for (final s in enRevision)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '${s.nombreCompleto}: solicitud enviada, en revisión.',
+                        style: TipografiaDoyang.celda(peso: FontWeight.w700),
+                      ),
+                    ),
+                if (tieneTutorActual && !desdeSuApp) ...<Widget>[
                   SwitchListTile.adaptive(
                     key: const Key('switch-inscripcion-familia-actual'),
                     contentPadding: EdgeInsets.zero,
@@ -1312,7 +1361,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (!tieneTutorActual || !_usarFamiliaActual) ...<Widget>[
+                if (!desdeSuApp && (!tieneTutorActual || !_usarFamiliaActual)) ...<Widget>[
                   TextField(
                     key: const Key('input-inscripcion-tutor'),
                     controller: _regTutorCtrl,
@@ -1402,6 +1451,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   onChanged: (v) => setState(() => _regGradoId = v),
                 ),
                 const SizedBox(height: 8),
+                if (!desdeSuApp)
                 TextField(
                   key: const Key('input-inscripcion-grupo'),
                   controller: _regGrupoCtrl,
@@ -1464,7 +1514,20 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                   key: const Key('btn-registrar-nuevo-ingreso-padre'),
                   onPressed: () {
                     final usarActual = tieneTutorActual && _usarFamiliaActual;
-                    final ok = ctrl.registrarFamiliaYAlumno(
+                    final ok = desdeSuApp
+                        ? ctrl.solicitarInscripcion(
+                            nombre: _regNombreAlumnoCtrl.text,
+                            apellidos: _regApellidosAlumnoCtrl.text,
+                            fechaNacimiento: _regNacimientoCtrl.text,
+                            rama: _regRama,
+                            gradoId: gradoSeleccionado,
+                            patriaPotestad: _regPatriaPotestad,
+                            aceptoAviso: _regAvisoPrivacidad,
+                            consentimientoSalud: _regConsentimientoSalud,
+                            tipoSangre: _regSangreCtrl.text,
+                            alergias: _regAlergiasCtrl.text,
+                          )
+                        : ctrl.registrarFamiliaYAlumno(
                       tutorExistenteId: usarActual ? tutor.id : null,
                       nombreTutor:
                           usarActual ? tutor.nombreCompleto : _regTutorCtrl.text,
@@ -1499,11 +1562,16 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                       _regNacimientoCtrl.clear();
                       _regSangreCtrl.clear();
                       _regAlergiasCtrl.clear();
-                      ctrl.cambiarPestanaPadre(0);
+                      setState(() {
+                        _regPatriaPotestad = false;
+                        _regAvisoPrivacidad = false;
+                        _regConsentimientoSalud = false;
+                      });
+                      if (!desdeSuApp) ctrl.cambiarPestanaPadre(0);
                     }
                   },
                   icon: const Icon(Icons.how_to_reg_rounded),
-                  label: const Text('Registrar nuevo ingreso'),
+                  label: Text(desdeSuApp ? 'Mandar solicitud' : 'Registrar nuevo ingreso'),
                 ),
                 const SizedBox(
                   key: Key('fin-inscripcion-padre'),

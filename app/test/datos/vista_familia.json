@@ -1,0 +1,453 @@
+{
+ "academia": {
+  "id": "acad-leones-tkd",
+  "nombre": "Doyang Leones TKD",
+  "lema": "Disciplina, Honor y Perseverancia",
+  "telefono": "55 4123 8910",
+  "direccion": "Av. Universidad 1420, Col. Del Valle, CDMX",
+  "colorPrimarioHex": "#1644AD",
+  "prefijoCaja": "CAJA1",
+  "diaLimitePago": 5,
+  "mensualidadBaseCentavos": 80000,
+  "inscripcionCentavos": 60000,
+  "recargoMoraCentavos": 8000,
+  "descuentoSegundoHermanoPct": 10,
+  "descuentoTercerHermanoPct": 20,
+  "leyendaTicket": "Comprobante interno de control escolar — Este documento no es un comprobante fiscal CFDI.",
+  "logoBase64Opcional": null
+ },
+ "grados": [
+  {
+   "id": "grado-10-kup",
+   "orden": 1,
+   "codigo": "10.º Kup",
+   "nombre": "Cinta Blanca",
+   "colorBaseHex": "#F4F2ED",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 0,
+   "asistenciasMinimas": 0,
+   "porcentajeAsistenciaMinimo": 0,
+   "costoExamenCentavos": 0
+  },
+  {
+   "id": "grado-10-kup-av",
+   "orden": 2,
+   "codigo": "10.º Kup Av.",
+   "nombre": "Cinta Blanca Avanzada",
+   "colorBaseHex": "#F4F2ED",
+   "colorPuntaHex": "#EA580C",
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 20,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 50000
+  },
+  {
+   "id": "grado-9-kup",
+   "orden": 3,
+   "codigo": "9.º Kup",
+   "nombre": "Cinta Naranja",
+   "colorBaseHex": "#EA580C",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 20,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 50000
+  },
+  {
+   "id": "grado-8-kup",
+   "orden": 4,
+   "codigo": "8.º Kup",
+   "nombre": "Cinta Amarilla",
+   "colorBaseHex": "#EAB308",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 20,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 55000
+  },
+  {
+   "id": "grado-7-kup",
+   "orden": 5,
+   "codigo": "7.º Kup",
+   "nombre": "Cinta Amarilla Avanzada",
+   "colorBaseHex": "#EAB308",
+   "colorPuntaHex": "#16803C",
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 22,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 55000
+  },
+  {
+   "id": "grado-6-kup",
+   "orden": 6,
+   "codigo": "6.º Kup",
+   "nombre": "Cinta Verde",
+   "colorBaseHex": "#16803C",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 24,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 60000
+  },
+  {
+   "id": "grado-5-kup",
+   "orden": 7,
+   "codigo": "5.º Kup",
+   "nombre": "Cinta Verde Avanzada",
+   "colorBaseHex": "#16803C",
+   "colorPuntaHex": "#1D4ED8",
+   "esPoom": false,
+   "mesesMinimos": 3,
+   "asistenciasMinimas": 24,
+   "porcentajeAsistenciaMinimo": 80,
+   "costoExamenCentavos": 65000
+  },
+  {
+   "id": "grado-4-kup",
+   "orden": 8,
+   "codigo": "4.º Kup",
+   "nombre": "Cinta Azul",
+   "colorBaseHex": "#1D4ED8",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 4,
+   "asistenciasMinimas": 26,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 70000
+  },
+  {
+   "id": "grado-3-kup",
+   "orden": 9,
+   "codigo": "3.º Kup",
+   "nombre": "Cinta Azul Avanzada",
+   "colorBaseHex": "#1D4ED8",
+   "colorPuntaHex": "#78350F",
+   "esPoom": false,
+   "mesesMinimos": 4,
+   "asistenciasMinimas": 26,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 70000
+  },
+  {
+   "id": "grado-2-kup",
+   "orden": 10,
+   "codigo": "2.º Kup",
+   "nombre": "Cinta Marrón",
+   "colorBaseHex": "#78350F",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 4,
+   "asistenciasMinimas": 28,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 75000
+  },
+  {
+   "id": "grado-2-kup-av",
+   "orden": 11,
+   "codigo": "2.º Kup Av.",
+   "nombre": "Cinta Marrón Avanzada",
+   "colorBaseHex": "#78350F",
+   "colorPuntaHex": "#BC2220",
+   "esPoom": false,
+   "mesesMinimos": 4,
+   "asistenciasMinimas": 28,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 80000
+  },
+  {
+   "id": "grado-1-kup",
+   "orden": 12,
+   "codigo": "1.º Kup",
+   "nombre": "Cinta Roja",
+   "colorBaseHex": "#BC2220",
+   "colorPuntaHex": null,
+   "esPoom": false,
+   "mesesMinimos": 6,
+   "asistenciasMinimas": 36,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 90000
+  },
+  {
+   "id": "grado-1-poom",
+   "orden": 13,
+   "codigo": "1.º Poom",
+   "nombre": "Negra 1er Poom (Menores de 15 años)",
+   "colorBaseHex": "#BC2220",
+   "colorPuntaHex": "#14181F",
+   "esPoom": true,
+   "mesesMinimos": 6,
+   "asistenciasMinimas": 48,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 250000
+  },
+  {
+   "id": "grado-1-dan",
+   "orden": 14,
+   "codigo": "1.º Dan",
+   "nombre": "Negra 1er Dan (Mayores de 15 años)",
+   "colorBaseHex": "#14181F",
+   "colorPuntaHex": "#D4AF37",
+   "esPoom": false,
+   "mesesMinimos": 6,
+   "asistenciasMinimas": 48,
+   "porcentajeAsistenciaMinimo": 85,
+   "costoExamenCentavos": 250000
+  }
+ ],
+ "tutores": [
+  {
+   "id": "tutor-laura",
+   "academiaId": "acad-leones-tkd",
+   "nombreCompleto": "Laura López de Hernández",
+   "telefonoWhatsapp": "5541238910",
+   "correo": "laura.lopez@familia.mx",
+   "parentesco": "Madre",
+   "consentimiento": {
+    "tutorId": "tutor-laura",
+    "declaracionPatriaPotestad": true,
+    "aceptoAvisoIntegral": true,
+    "consentimientoSaludExpreso": true,
+    "consentimientoFotoInterna": true,
+    "consentimientoPromociones": false,
+    "versionAviso": "v2026.1-LFPDPPP",
+    "registradoEnIso": "2026-01-10T17:00:00Z"
+   },
+   "bloqueadoArco": false
+  }
+ ],
+ "alumnos": [
+  {
+   "id": "alumno-mateo",
+   "academiaId": "acad-leones-tkd",
+   "tutorId": "tutor-laura",
+   "nombre": "Mateo",
+   "apellidos": "Hernández López",
+   "fechaNacimientoIso": "2015-04-12",
+   "sexoRama": "varonil",
+   "pesoKgOpcional": 36.5,
+   "gradoActualId": "grado-6-kup",
+   "fechaUltimoGradoIso": "2026-06-15",
+   "asistenciasEnGradoActual": 25,
+   "horarioGrupo": "Infantil Avanzados L-M-V 18:00",
+   "activo": true,
+   "bloqueadoArco": false,
+   "tipoSangreOpcional": "O+",
+   "alergiasCuidadosOpcional": null,
+   "tipoSeguroOpcional": null,
+   "numeroSeguroOpcional": null,
+   "diagnosticoOpcional": null,
+   "infoMedicaImportanteOpcional": null,
+   "telefonoEmergenciaOpcional": "5541238910",
+   "codigoQr": "DOYANG-QR-MATEO-001"
+  },
+  {
+   "id": "alumno-sofia",
+   "academiaId": "acad-leones-tkd",
+   "tutorId": "tutor-laura",
+   "nombre": "Sofía",
+   "apellidos": "Hernández López",
+   "fechaNacimientoIso": "2018-09-03",
+   "sexoRama": "femenil",
+   "pesoKgOpcional": 26,
+   "gradoActualId": "grado-8-kup",
+   "fechaUltimoGradoIso": "2026-09-10",
+   "asistenciasEnGradoActual": 18,
+   "horarioGrupo": "Infantil Principiantes M-J 17:00",
+   "activo": true,
+   "bloqueadoArco": false,
+   "tipoSangreOpcional": "O+",
+   "alergiasCuidadosOpcional": null,
+   "tipoSeguroOpcional": null,
+   "numeroSeguroOpcional": null,
+   "diagnosticoOpcional": null,
+   "infoMedicaImportanteOpcional": null,
+   "telefonoEmergenciaOpcional": "5541238910",
+   "codigoQr": "DOYANG-QR-SOFIA-002"
+  }
+ ],
+ "asistencias": [
+  {
+   "id": "asist-demo-1",
+   "academiaId": "acad-leones-tkd",
+   "alumnoId": "alumno-mateo",
+   "fechaDiaIso": "2026-11-20",
+   "registradaEnIso": "2026-11-20T18:02:00Z",
+   "metodo": "qr",
+   "estado": "presente"
+  }
+ ],
+ "cargos": [
+  {
+   "id": "cargo-mens-mateo-2026-11",
+   "academiaId": "acad-leones-tkd",
+   "tutorId": "tutor-laura",
+   "alumnoId": "alumno-mateo",
+   "tipo": "mensualidad",
+   "concepto": "Mensualidad 2026-11 · Mateo",
+   "periodoOpcional": "2026-11",
+   "subtotalCentavos": 80000,
+   "descuentoCentavos": 0,
+   "recargoCentavos": 0,
+   "totalCentavos": 80000,
+   "pagadoCentavos": 80000,
+   "saldoCentavos": 0,
+   "fechaVencimientoIso": "2026-11-05",
+   "referenciaOrigenId": null,
+   "estado": "pagado"
+  },
+  {
+   "id": "cargo-mens-sofia-2026-11",
+   "academiaId": "acad-leones-tkd",
+   "tutorId": "tutor-laura",
+   "alumnoId": "alumno-sofia",
+   "tipo": "mensualidad",
+   "concepto": "Mensualidad 2026-11 · Sofía (Desc. hermano 10%)",
+   "periodoOpcional": "2026-11",
+   "subtotalCentavos": 80000,
+   "descuentoCentavos": 8000,
+   "recargoCentavos": 0,
+   "totalCentavos": 72000,
+   "pagadoCentavos": 0,
+   "saldoCentavos": 72000,
+   "fechaVencimientoIso": "2026-11-05",
+   "referenciaOrigenId": null,
+   "estado": "pendiente"
+  }
+ ],
+ "tickets": [
+  {
+   "id": "tkt-demo-1",
+   "folio": "CAJA1-2026-00001",
+   "academiaId": "acad-leones-tkd",
+   "tutorId": "tutor-laura",
+   "emitidoEnIso": "2026-11-03T18:14:00Z",
+   "metodoPago": "efectivo",
+   "referenciaPagoOpcional": null,
+   "lineas": [
+    {
+     "cargoId": "cargo-mens-mateo-2026-11",
+     "alumnoNombre": "Mateo Hernández López",
+     "concepto": "Mensualidad 2026-11 · Mateo",
+     "montoAbonadoCentavos": 80000,
+     "saldoRestanteCargoCentavos": 0
+    }
+   ],
+   "totalPagadoCentavos": 80000,
+   "cancelado": false,
+   "motivoCancelacionOpcional": null,
+   "folioReversoOpcional": null,
+   "codigoVerificacionQr": "dojang://verify/acad-leones-tkd/CAJA1-2026-00001/F8122095"
+  }
+ ],
+ "gastos": [],
+ "convocatoriasExamen": [
+  {
+   "id": "conv-invierno-2026",
+   "academiaId": "acad-leones-tkd",
+   "titulo": "Examen de Grados Invierno 2026",
+   "fechaIso": "2026-12-12",
+   "sinodal": "Sabonim Kim Tae-Hyun (7.º Dan)",
+   "cerrada": false,
+   "bloques": [
+    {
+     "numero": 1,
+     "horaInicio": "09:00",
+     "horaFin": "10:30",
+     "modo": "por_fila",
+     "firmadoPorOpcional": null,
+     "firmadoEnIsoOpcional": null
+    },
+    {
+     "numero": 2,
+     "horaInicio": "10:45",
+     "horaFin": "12:15",
+     "modo": "por_fila",
+     "firmadoPorOpcional": null,
+     "firmadoEnIsoOpcional": null
+    }
+   ],
+   "calificacionMinima": 7,
+   "numerosFijos": false
+  }
+ ],
+ "inscripcionesExamen": [],
+ "historialGrados": [
+  {
+   "id": "hist-mateo-6kup",
+   "alumnoId": "alumno-mateo",
+   "gradoId": "grado-6-kup",
+   "obtenidoEnIso": "2026-06-15",
+   "sinodal": "Sabonim Kim Tae-Hyun (7.º Dan)",
+   "convocatoriaIdOpcional": null
+  }
+ ],
+ "productosEquipo": [
+  {
+   "id": "prod-dobok-140",
+   "academiaId": "acad-leones-tkd",
+   "nombre": "Dobok Oficial Cuello Blanco/Negro",
+   "categoria": "dobok",
+   "talla": "140 cm",
+   "precioCentavos": 95000,
+   "existencias": 8,
+   "activo": true
+  },
+  {
+   "id": "prod-peto-ch",
+   "academiaId": "acad-leones-tkd",
+   "nombre": "Peto Reversible Reglamentario WT",
+   "categoria": "peto",
+   "talla": "CH (#2)",
+   "precioCentavos": 85000,
+   "existencias": 5,
+   "activo": true
+  },
+  {
+   "id": "prod-casco-m",
+   "academiaId": "acad-leones-tkd",
+   "nombre": "Casco de Combate Espuma Alta Densidad",
+   "categoria": "casco",
+   "talla": "M",
+   "precioCentavos": 78000,
+   "existencias": 4,
+   "activo": true
+  },
+  {
+   "id": "prod-bucal-jr",
+   "academiaId": "acad-leones-tkd",
+   "nombre": "Protector Bucal Termoformable con Estuche",
+   "categoria": "bucal",
+   "talla": "Infantil/Jr",
+   "precioCentavos": 18000,
+   "existencias": 15,
+   "activo": true
+  }
+ ],
+ "pedidosEquipo": [],
+ "torneos": [
+  {
+   "id": "torneo-copa-primavera",
+   "academiaId": "acad-leones-tkd",
+   "nombre": "Torneo Copa Primavera TKD",
+   "sede": "Gimnasio Olímpico Juan de la Barrera",
+   "fechaEventoIso": "2027-03-20",
+   "fechaLimiteInscripcionIso": "2027-03-10",
+   "cuotaCentavos": 75000,
+   "abierto": true
+  }
+ ],
+ "inscripcionesTorneo": [],
+ "puestosPersonal": [],
+ "personalAcademia": [],
+ "pagosSueldo": [],
+ "gruposAcademia": [],
+ "eventosCalendario": [],
+ "colaOutbox": [],
+ "bitacoraAuditoria": []
+}

@@ -215,6 +215,11 @@
       <!-- PASO 4: SALUD Y EMERGENCIA -->
       <div id="paso4" class="hidden">
         <h2>4. Salud y emergencia</h2>
+        <label style="display:flex;align-items:flex-start;gap:10px;font-weight:500;cursor:pointer">
+          <input id="fConSalud" type="checkbox" style="width:22px;height:22px;min-height:22px;margin:0;flex-shrink:0" />
+          <span>Autorizo a la academia a guardar los datos médicos y de emergencia de mi hijo (opcional).</span>
+        </label>
+        <div id="boxSalud" class="hidden">
         <label>Alergias (opcional)</label>
         <input id="fAlergias" placeholder="Ninguna" />
         <label>Enfermedades o lesiones (opcional)</label>
@@ -226,6 +231,7 @@
         <label>Teléfono de emergencia (10 dígitos)</label>
         <input id="fEmergTel" type="tel" maxlength="10" placeholder="5598765432" />
         <div class="note-box">Solo lo ven los instructores de la academia, para cuidar a tu hijo en clase.</div>
+        </div>
       </div>
 
       <!-- PASO 5: REVISAR -->
@@ -234,7 +240,11 @@
         <div id="resumenInsc"></div>
         <label style="display:flex;align-items:flex-start;gap:10px;margin-top:12px;font-weight:500;cursor:pointer">
           <input id="fPrivacidad" type="checkbox" style="width:22px;height:22px;min-height:22px;margin:0;flex-shrink:0" />
-          <span>He leído y acepto el Aviso de Privacidad de la academia para el tratamiento de los datos del alumno.</span>
+          <span>He leído y acepto el <a href="https://www.ovrcupa.com/legal" target="_blank" rel="noopener">Aviso de Privacidad</a> para el tratamiento de los datos del alumno.</span>
+        </label>
+        <label style="display:flex;align-items:flex-start;gap:10px;margin-top:12px;font-weight:500;cursor:pointer">
+          <input id="fPatria" type="checkbox" style="width:22px;height:22px;min-height:22px;margin:0;flex-shrink:0" />
+          <span>Declaro que tengo la patria potestad o la tutela legal del alumno.</span>
         </label>
       </div>
 
@@ -247,7 +257,7 @@
           <div style="font-weight:700;margin-bottom:6px">Lo que sigue</div>
           <div class="muted">1. La academia revisa la solicitud en recepción.</div>
           <div class="muted">2. Te confirmamos por WhatsApp cuando quede activo.</div>
-          <div class="muted">3. Podrás entrar con tu WhatsApp para ver pagos y calendario.</div>
+          <div class="muted">3. Recepción te da un QR para ver pagos y calendario.</div>
         </div>
         <button class="btn" id="btnOtroHijo" type="button">+ Inscribir a otro hijo</button>
       </div>
@@ -260,17 +270,10 @@
     </section>
 
     <section id="secLogin" class="card">
-      <h2>Entrar con WhatsApp</h2>
-      <p class="muted">Escribe tu número de WhatsApp de 10 dígitos para recibir tu código.</p>
-      <label>WhatsApp</label>
-      <input id="lWa" type="tel" maxlength="10" placeholder="5512345678" />
-      <div id="boxOtp" class="hidden">
-        <label>Código de 6 dígitos</label>
-        <input id="lOtp" type="number" placeholder="123456" />
-      </div>
+      <h2>Portal de familias</h2>
+      <p class="muted">Pide en recepción el QR de tu familia y ábrelo con la cámara de tu celular. Es personal y sirve una sola vez.</p>
       <p id="loginErr" class="err hidden"></p>
-      <button class="btn" id="btnLogin">Recibir código</button>
-      <button class="btn btn-sec" id="btnAbrirLectorQr">Escanear QR de academia (inscribirme)</button>
+      <button class="btn btn-sec" id="btnAbrirLectorQr">Escanear QR</button>
       <div id="boxLectorQr" class="hidden" style="margin-top:12px">
         <video id="qrVideo" playsinline style="width:100%;border-radius:12px;background:#000"></video>
         <label style="margin-top:8px">O sube/toma una foto del QR</label>
@@ -304,9 +307,11 @@
     const params = new URLSearchParams(location.search);
     const codigoQr = params.get('codigo');
     const academiaId = params.get('academiaId') || 'academia-1';
-    let esperandoOtp = false;
 
     const $ = (id) => document.getElementById(id);
+    // Nombres y textos los escribe la gente: nunca se meten como HTML.
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    $('fConSalud').onchange = () => $('boxSalud').classList.toggle('hidden', !$('fConSalud').checked);
     const mxn = (c) => '$' + (Number(c || 0) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     function aplicarAcademia(acad) {
@@ -398,7 +403,7 @@
         if (!grupoSelId && sug) grupoSelId = g.id;
         return `<div class="grp-card ${grupoSelId===g.id?'on':''}" data-gid="${g.id}">
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong>${g.nombre || 'Grupo'}</strong>
+            <strong>${esc(g.nombre || 'Grupo')}</strong>
             ${sug ? '<span class="pill">Sugerido</span>' : ''}
           </div>
           <div class="muted">${g.diasTexto || ''} · ${g.horaInicio || ''} - ${g.horaFin || ''}</div>
@@ -422,7 +427,7 @@
       $('gridCintas').innerHTML = lista.map(gr => `
         <div class="belt-item ${gradoSelId===gr.id?'on':''}" data-grid="${gr.id}">
           <span class="belt-dot" style="background:${gr.colorHex || '#fff'}"></span>
-          <span>${gr.nombre}</span>
+          <span>${esc(gr.nombre)}</span>
         </div>`).join('');
       document.querySelectorAll('[data-grid]').forEach(el => el.onclick = () => {
         gradoSelId = el.dataset.grid;
@@ -449,10 +454,10 @@
       const grp = gruposCat.find(g => g.id === grupoSelId);
       const gr = gradosCat.find(g => g.id === gradoSelId);
       $('resumenInsc').innerHTML = `
-        <div class="sum-card"><div class="sum-head"><span>Tutor (${parentescoSel})</span><button type="button" class="edit-link" data-go="1">Editar</button></div><div class="muted">${$('fTutor').value} · ${$('fWa').value}</div></div>
-        <div class="sum-card"><div class="sum-head"><span>Alumno</span><button type="button" class="edit-link" data-go="2">Editar</button></div><div class="muted">${$('fNombres').value} ${$('fApellidos').value} · ${calcularEdadAnios()} años · ${ramaSel}${grp ? ' · ' + grp.nombre : ''}</div></div>
-        <div class="sum-card"><div class="sum-head"><span>Cinta</span><button type="button" class="edit-link" data-go="3">Editar</button></div><div class="muted">${yaPracticaba ? (gr?.nombre || gradoSelId) : 'Nuevo ingreso (Cinta Blanca)'}</div></div>
-        <div class="sum-card"><div class="sum-head"><span>Salud y emergencia</span><button type="button" class="edit-link" data-go="4">Editar</button></div><div class="muted">Alergias: ${$('fAlergias').value || 'Ninguna'} · Emergencia: ${$('fEmergNombre').value || '—'} ${$('fEmergTel').value || ''}</div></div>`;
+        <div class="sum-card"><div class="sum-head"><span>Tutor (${parentescoSel})</span><button type="button" class="edit-link" data-go="1">Editar</button></div><div class="muted">${esc($('fTutor').value)} · ${esc($('fWa').value)}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Alumno</span><button type="button" class="edit-link" data-go="2">Editar</button></div><div class="muted">${esc($('fNombres').value)} ${esc($('fApellidos').value)} · ${calcularEdadAnios()} años · ${ramaSel}${grp ? ' · ' + esc(grp.nombre) : ''}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Cinta</span><button type="button" class="edit-link" data-go="3">Editar</button></div><div class="muted">${yaPracticaba ? esc(gr?.nombre || gradoSelId) : 'Nuevo ingreso (Cinta Blanca)'}</div></div>
+        <div class="sum-card"><div class="sum-head"><span>Salud y emergencia</span><button type="button" class="edit-link" data-go="4">Editar</button></div><div class="muted">Alergias: ${esc($('fAlergias').value || 'Ninguna')} · Emergencia: ${esc($('fEmergNombre').value || '—')} ${esc($('fEmergTel').value || '')}</div></div>`;
       document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => mostrarPaso(Number(b.dataset.go)));
     }
 
@@ -484,6 +489,9 @@
       $('fEnfermedades').value = '';
       $('fMedicamentos').value = '';
       $('fPrivacidad').checked = false;
+      $('fPatria').checked = false;
+      $('fConSalud').checked = false;
+      $('boxSalud').classList.add('hidden');
       mostrarPaso(2);
     };
     $('btnPasoSig').onclick = async () => {
@@ -516,8 +524,8 @@
         return mostrarPaso(5);
       }
       if (pasoActual === 5) {
-        if (!$('fPrivacidad').checked) {
-          $('inscErr').textContent = 'Acepta el Aviso de Privacidad para enviar la inscripción.';
+        if (!$('fPrivacidad').checked || !$('fPatria').checked) {
+          $('inscErr').textContent = 'Marca las dos casillas para enviar la inscripción.';
           $('inscErr').classList.remove('hidden');
           return;
         }
@@ -539,11 +547,16 @@
               grupoIdOpcional: grupoSelId || null,
               gradoActualId: gradoSelId,
               academiaAnteriorOpcional: $('fAcadAnt').value.trim() || null,
+              aceptoAviso: $('fPrivacidad').checked,
+              declaracionPatriaPotestad: $('fPatria').checked,
+              consentimientoSalud: $('fConSalud').checked,
+              ...($('fConSalud').checked ? {
               alergiasCuidadosOpcional: $('fAlergias').value.trim() || null,
               enfermedadesLesionesOpcional: $('fEnfermedades').value.trim() || null,
               medicamentosOpcional: $('fMedicamentos').value.trim() || null,
               contactoEmergenciaNombreOpcional: $('fEmergNombre').value.trim() || null,
               contactoEmergenciaTelefonoOpcional: $('fEmergTel').value.replace(/\D/g, '') || null,
+              } : {}),
             }),
           });
           const data = await res.json();
@@ -556,46 +569,44 @@
       }
     };
 
-    $('btnLogin').onclick = async () => {
-      $('loginErr').classList.add('hidden');
-      const tel = $('lWa').value.replace(/\D/g, '');
+    async function entrarConInvitacion(codigo) {
+      // Se quita de la barra para que no quede en el historial.
+      history.replaceState(null, '', location.pathname);
       try {
-        if (!esperandoOtp) {
-          const r = await fetch(`${API_URL}/api/v1/familia/otp/solicitar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ telefonoWhatsapp: tel }),
-          });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || 'No pudimos enviar el código');
-          esperandoOtp = true;
-          $('boxOtp').classList.remove('hidden');
-          $('btnLogin').textContent = 'Entrar';
-        } else {
-          const r = await fetch(`${API_URL}/api/v1/familia/otp/verificar`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ telefonoWhatsapp: tel, codigo: $('lOtp').value.trim() }),
-          });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || 'Código incorrecto');
-          localStorage.setItem('mi_doyang_jwt', d.token);
-          await cargarPortal();
-        }
+        const r = await fetch(`${API_URL}/api/v1/dispositivos/vincular`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ codigo, nombreDispositivo: 'Portal de familia' }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'No se pudo entrar');
+        if (d.usuario?.rol !== 'tutor') throw new Error('Ese QR no es de una familia.');
+        localStorage.setItem('mi_doyang_jwt', d.token);
       } catch (e) {
         $('loginErr').textContent = e.message;
         $('loginErr').classList.remove('hidden');
       }
-    };
+      await cargarPortal();
+    }
 
     async function cargarPortal() {
       const jwt = localStorage.getItem('mi_doyang_jwt');
       if (!jwt) return;
+      const avisar = (texto) => {
+        $('loginErr').textContent = texto;
+        $('loginErr').classList.remove('hidden');
+      };
       const r = await fetch(`${API_URL}/api/v1/sync/mi-vista`, {
         headers: { Authorization: `Bearer ${jwt}` },
-      });
-      if (!r.ok) {
+      }).catch(() => null);
+      // El QR sirve una sola vez: una falla pasajera no debe sacar a la familia.
+      if (r && (r.status === 401 || r.status === 403)) {
         localStorage.removeItem('mi_doyang_jwt');
+        avisar('Tu acceso venció. Pide otro QR en recepción.');
+        return;
+      }
+      if (!r || !r.ok) {
+        avisar('No se pudieron bajar los datos. Revisa tu internet y vuelve a abrir esta página.');
         return;
       }
       const vista = await r.json();
@@ -605,19 +616,24 @@
       const grados = Object.fromEntries((vista.grados || []).map((g) => [g.id, g.nombre]));
       $('listaHijos').innerHTML = (vista.alumnos || []).map((a) => `
         <div style="padding:10px 0;border-bottom:1px solid var(--border)">
-          <strong>${a.nombres} ${a.apellidos}</strong>
-          <div class="muted">Cinta: ${grados[a.gradoActualId] || a.gradoActualId}</div>
-          <div class="muted">Sangre: ${a.tipoSangreOpcional || 'No registrada'} · Seguro: ${a.tipoSeguroOpcional || 'Sin seguro'}</div>
-          <div class="muted">Alergias: ${a.alergiasCuidadosOpcional || 'Ninguna'}</div>
+          <strong>${esc(a.nombre)} ${esc(a.apellidos)}</strong>
+          <div class="muted">Cinta: ${esc(grados[a.gradoActualId] || a.gradoActualId)}</div>
+          <div class="muted">Sangre: ${esc(a.tipoSangreOpcional || 'No registrada')} · Seguro: ${esc(a.tipoSeguroOpcional || 'No registrado')}</div>
+          <div class="muted">Alergias: ${esc(a.alergiasCuidadosOpcional || 'No registradas')}</div>
         </div>
       `).join('') || '<p class="muted">Sin alumnos registrados.</p>';
-      $('listaPagos').innerHTML = (vista.tickets || []).map((t) => `
+      const debe = (vista.cargos || []).filter((c) => Number(c.saldoCentavos) > 0);
+      $('listaPagos').innerHTML = debe.map((c) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between">
+          <div><strong>${esc(c.concepto)}</strong><div class="muted">Por pagar</div></div>
+          <div class="money">${mxn(c.saldoCentavos)}</div>
+        </div>`).join('') + (vista.tickets || []).slice().reverse().map((t) => `
         <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between">
           <div>
-            <div><strong>${t.folio || t.id}</strong></div>
-            <div class="muted">${t.fechaIso || ''} · ${t.metodoPago || 'Efectivo'}</div>
+            <div><strong>${esc(t.folio || t.id)}</strong></div>
+            <div class="muted">${esc((t.emitidoEnIso || '').slice(0, 10))} · ${t.cancelado ? 'Cancelado' : esc(t.metodoPago)}</div>
           </div>
-          <div class="money">${mxn(t.montoPagadoCentavos)}</div>
+          <div class="money">${mxn(t.totalPagadoCentavos)}</div>
         </div>
       `).join('') || '<p class="muted">Aún no hay comprobantes.</p>';
 
@@ -625,9 +641,9 @@
       window._eventosFamilia = eventos;
       $('listaEventos').innerHTML = eventos.map((e, i) => `
         <div style="padding:10px 0;border-bottom:1px solid var(--border)">
-          <div style="font-weight:700">${e.titulo}</div>
+          <div style="font-weight:700">${esc(e.titulo)}</div>
           <div class="muted">${e.fechaInicioIso}${e.fechaFinIso && e.fechaFinIso !== e.fechaInicioIso ? ' al ' + e.fechaFinIso : ''} · ${e.todoElDia ? 'Todo el día' : ((e.horaInicioOpcional || '') + ' - ' + (e.horaFinOpcional || ''))}</div>
-          ${e.lugarOpcional ? `<div class="muted">Lugar: ${e.lugarOpcional}</div>` : ''}
+          ${e.lugarOpcional ? `<div class="muted">Lugar: ${esc(e.lugarOpcional)}</div>` : ''}
           <button class="btn btn-sec" style="margin-top:8px" onclick="descargarIcs(${i})">Agregar a mi calendario (.ics)</button>
         </div>
       `).join('') || '<p class="muted">Sin eventos próximos.</p>';
@@ -664,7 +680,9 @@
       location.reload();
     };
 
-    if (codigoQr) iniciarInscripcionQr();
+    const entrada = new URLSearchParams(location.hash.slice(1)).get('entrada');
+    if (entrada) entrarConInvitacion(entrada);
+    else if (codigoQr) iniciarInscripcionQr();
     else cargarPortal();
 
     let camStream = null;
@@ -672,6 +690,8 @@
       if (!texto) return;
       try {
         const u = new URL(texto);
+        const invitacion = new URLSearchParams(u.hash.slice(1)).get('entrada');
+        if (invitacion) { entrarConInvitacion(invitacion); return; }
         if (u.searchParams.get('codigo')) {
           location.href = '?codigo=' + encodeURIComponent(u.searchParams.get('codigo')) + '&academiaId=' + encodeURIComponent(u.searchParams.get('academiaId') || 'academia-1');
           return;

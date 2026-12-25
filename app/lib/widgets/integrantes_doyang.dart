@@ -10,6 +10,7 @@ import 'asistente_nuevo_alumno.dart';
 import 'campo_fecha_calendario.dart';
 import 'cobranza_doyang.dart' show pedirMotivo;
 import 'editar_atleta_doyang.dart';
+import 'familias_recepcion.dart';
 import 'historial_examenes_doyang.dart';
 
 /// Parte 2 · Integrantes (PDF páginas 9-12):
@@ -128,6 +129,18 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
           ],
         ),
         const SizedBox(height: 12),
+        if (motor.solicitudesInscripcion.isNotEmpty) ...<Widget>[
+          FilledButton.icon(
+            key: const Key('btn-solicitudes-inscripcion'),
+            onPressed: () => mostrarSolicitudesInscripcion(context),
+            icon: const Icon(Icons.how_to_reg_outlined, size: 20),
+            label: Text(
+              'Solicitudes de inscripción por revisar: '
+              '${motor.solicitudesInscripcion.length}',
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (conRevision.isNotEmpty) ...<Widget>[
           Container(
             key: const Key('aviso-revision-necesaria'),
@@ -845,6 +858,19 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                   label: const Text('Editar atleta'),
                 ),
                 const SizedBox(height: 10),
+                if (tutor != null && !tutor.bloqueadoArco) ...<Widget>[
+                  OutlinedButton.icon(
+                    key: Key('btn-acceso-familia-${alumno.id}'),
+                    onPressed: () => mostrarInvitacionFamilia(ctx, tutor),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 48),
+                      backgroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.family_restroom_outlined, size: 18),
+                    label: const Text('Dar acceso a la familia'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
               ],
               Row(
                 children: <Widget>[

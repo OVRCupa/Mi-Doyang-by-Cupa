@@ -263,9 +263,18 @@ void main() {
         final cargosTrasPrimeraInscripcion =
             container.read(controladorDoyangProvider).motor.cargos.length;
 
-        // Segundo toque para inscribir al mismo alumno en el mismo torneo
-        await tester.ensureVisible(btnInscribirTorneo);
-        await tester.tap(btnInscribirTorneo);
+        // Ya inscrito, el botón desaparece; un segundo toque que alcance a
+        // entrar antes tampoco duplica.
+        expect(btnInscribirTorneo, findsNothing);
+        final motor = container.read(controladorDoyangProvider).motor;
+        container.read(controladorDoyangProvider.notifier).inscribirATorneo(
+              torneoId: motor.inscripcionesTorneo.last.torneoId,
+              alumnoId: 'alumno-mateo',
+              modalidad: ModalidadTorneo.kyorugi,
+              pesoKg: 34,
+              categoriaDivision: 'Por definir',
+              responsivaTutorAceptada: true,
+            );
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);

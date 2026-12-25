@@ -4,7 +4,7 @@
  */
 // @ts-ignore - dependencia instalada en backend
 import { neon } from '@neondatabase/serverless';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { validarPermisoRolOperacion } from './permisos.ts';
 import { candidatosPrefijo, PATRON_PREFIJO_APARATO } from './prefijos.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
@@ -48,14 +48,6 @@ function json(data: unknown, status: number, env: Env, origin: string | null): R
   });
 }
 
-function otpStateless(secret: string, academiaId: string, tel: string, ventana: number): string {
-  const h = createHmac('sha256', secret)
-    .update(`otp:${academiaId}:${tel}:${ventana}`)
-    .digest();
-  const num = h.readUInt32BE(0) % 1000000;
-  return num.toString().padStart(6, '0');
-}
-
 /** Consulta SQL con plantilla, como la de Neon: regresa las filas. */
 export type ConsultaSql = (
   partes: TemplateStringsArray,
@@ -66,6 +58,7 @@ export type ConsultaSql = (
 const GRACIA_ENVIO_SINODAL_MS = 7 * 24 * 60 * 60 * 1000;
 const VIGENCIA_QR_DISPOSITIVO_MS = 15 * 60 * 1000;
 const VIGENCIA_QR_INSTRUCTOR_MS = 5 * 60 * 1000;
+const MAX_SOLICITUDES_POR_DIA = 100;
 const VIGENCIA_INVITACION_FAMILIA_MS = 72 * 60 * 60 * 1000;
 const DURACION_SESION_CELULAR_S = 60 * 60 * 24 * 180;
 /** Sesión con correo y contraseña: 30 días (decisión del 19 dic 2026). */
@@ -278,81 +271,12 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
       }
 
       // OTP WhatsApp para Mi Doyang Familia y Mini Web App iPhone
-      if (request.method === 'POST' && ruta === '/api/v1/familia/otp/solicitar') {
-        const body = (await request.json()) as Record<string, unknown>;
-        const academiaId = String(body.academiaId ?? 'academia-1').trim() || 'academia-1';
-        const digitos = String(body.telefonoWhatsapp ?? '').replace(/\D/g, '');
-        if (digitos.length !== 10) {
-          return json({ error: 'Ingresa un número de WhatsApp de 10 dígitos.' }, 400, env, origin);
-        }
-        const rows = await sql`SELECT estado_json FROM snapshots_academia WHERE academia_id = ${academiaId} LIMIT 1`;
-        const estado = (rows[0]?.estado_json ?? {}) as Record<string, unknown>;
-        const tutores = Array.isArray(estado.tutores) ? (estado.tutores as Record<string, unknown>[]) : [];
-        const tutor = tutores.find((t) => String(t.whatsapp ?? '').replace(/\D/g, '') === digitos);
-        if (!tutor) {
-          return json({ error: 'No encontramos ese WhatsApp registrado en la academia.' }, 404, env, origin);
-        }
-        const ventana = Math.floor(Date.now() / 600000);
-        const codigo = otpStateless(env.JWT_SECRET, academiaId, digitos, ventana);
+      // Nadie manda los códigos por WhatsApp todavía. Antes esta ruta regresaba el
+      // código a quien lo pidiera: bastaba saber un teléfono para entrar.
+      if (request.method === 'POST' && ruta.startsWith('/api/v1/familia/otp/')) {
         return json(
-          {
-            ok: true,
-            tutorNombre: tutor.nombreCompleto ?? 'Familia',
-            expiraEnSegundos: 600,
-            codigoDemo: codigo,
-          },
-          200,
-          env,
-          origin,
-        );
-      }
-
-      if (request.method === 'POST' && ruta === '/api/v1/familia/otp/verificar') {
-        const body = (await request.json()) as Record<string, unknown>;
-        const academiaId = String(body.academiaId ?? 'academia-1').trim() || 'academia-1';
-        const digitos = String(body.telefonoWhatsapp ?? '').replace(/\D/g, '');
-        const codigo = String(body.codigo ?? '').replace(/\D/g, '');
-        if (digitos.length !== 10 || codigo.length !== 6) {
-          return json({ error: 'WhatsApp o código inválido.' }, 400, env, origin);
-        }
-        const ventana = Math.floor(Date.now() / 600000);
-        const valido =
-          codigo === otpStateless(env.JWT_SECRET, academiaId, digitos, ventana) ||
-          codigo === otpStateless(env.JWT_SECRET, academiaId, digitos, ventana - 1);
-        if (!valido) {
-          return json({ error: 'Código incorrecto o expirado.' }, 401, env, origin);
-        }
-        const rows = await sql`SELECT estado_json FROM snapshots_academia WHERE academia_id = ${academiaId} LIMIT 1`;
-        const estado = (rows[0]?.estado_json ?? {}) as Record<string, unknown>;
-        const tutores = Array.isArray(estado.tutores) ? (estado.tutores as Record<string, unknown>[]) : [];
-        const tutor = tutores.find((t) => String(t.whatsapp ?? '').replace(/\D/g, '') === digitos);
-        if (!tutor) {
-          return json({ error: 'Tutor no encontrado.' }, 404, env, origin);
-        }
-        const tutorId = String(tutor.id);
-        const nombreTutor = String(tutor.nombreCompleto ?? 'Familia');
-        const token = firmarJwtDoyang(
-          {
-            sub: tutorId,
-            academiaId,
-            rol: 'tutor',
-            nombre: nombreTutor,
-            tutorId,
-          },
-          env.JWT_SECRET,
-        );
-        return json(
-          {
-            token,
-            usuario: {
-              id: tutorId,
-              nombre: nombreTutor,
-              rol: 'tutor',
-              tutorIdOpcional: tutorId,
-              academiaId,
-            },
-          },
-          200,
+          { error: 'Pide en recepción el QR o enlace de tu familia para entrar.' },
+          410,
           env,
           origin,
         );
@@ -378,11 +302,19 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
               logoBase64Opcional: acad.logoBase64Opcional ?? null,
             },
             grados: Array.isArray(estado.grados) ? estado.grados : [],
-            grupos: Array.isArray(estado.gruposAcademia)
-              ? estado.gruposAcademia
-              : Array.isArray(estado.grupos)
-                ? estado.grupos
-                : [],
+            // Solo nombre y horario: quién va en cada grupo no es público.
+            grupos: (Array.isArray(estado.gruposAcademia)
+              ? (estado.gruposAcademia as Record<string, unknown>[])
+              : []
+            )
+              .filter((g) => g && g.activo !== false)
+              .map((g) => ({
+                id: g.id,
+                nombre: g.nombre,
+                diasTexto: g.diasTexto,
+                horaInicio: g.horaInicio,
+                horaFin: g.horaFin,
+              })),
           },
           200,
           env,
@@ -406,39 +338,65 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
         if (!nombreTutor || !nombresAlumno || !apellidosAlumno || whatsapp.length !== 10) {
           return json({ error: 'Faltan datos obligatorios o el WhatsApp no tiene 10 dígitos.' }, 400, env, origin);
         }
-        const pendientes = Array.isArray(estado.inscripcionesPendientes)
-          ? [...(estado.inscripcionesPendientes as Record<string, unknown>[])]
-          : [];
+        if (body.aceptoAviso !== true || body.declaracionPatriaPotestad !== true) {
+          return json({ error: 'Falta la autorización del papá, mamá o tutor.' }, 400, env, origin);
+        }
+        const recientes = await sql`
+          SELECT COUNT(*) AS n FROM cambios_para_computadora
+          WHERE academia_id = ${academiaId} AND rol_origen = 'publico'
+            AND recibido_en > NOW() - INTERVAL '1 day'
+        `;
+        if (Number(recientes[0]?.n ?? 0) >= MAX_SOLICITUDES_POR_DIA) {
+          return json({ error: 'Hoy ya llegaron muchas solicitudes. Avisa en recepción.' }, 429, env, origin);
+        }
+        const corto = (v: unknown, max = 200) =>
+          typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+        // Los datos de salud solo se guardan con el permiso expreso del tutor.
+        const conSalud = body.consentimientoSalud === true;
+        const contacto = [corto(body.contactoEmergenciaNombreOpcional), corto(body.contactoEmergenciaTelefonoOpcional, 20)]
+          .filter(Boolean)
+          .join(' ');
+        const importante = [
+          corto(body.infoMedicaImportanteOpcional),
+          corto(body.medicamentosOpcional) && `Medicamentos: ${corto(body.medicamentosOpcional)}`,
+          contacto && `Emergencia: ${contacto}`,
+        ]
+          .filter(Boolean)
+          .join('. ');
         const solicitud = {
-          id: `sol-${crypto.randomUUID().slice(0, 8)}`,
-          creadoEnIso: new Date().toISOString(),
-          estado: 'pendiente',
-          nombreTutor,
-          parentesco: String(body.parentesco ?? 'Mamá'),
+          id: `sol-${crypto.randomUUID()}`,
+          nombreTutor: corto(nombreTutor),
           whatsappTutor: whatsapp,
-          correoTutorOpcional: body.correoTutorOpcional ?? null,
-          nombresAlumno,
-          apellidosAlumno,
-          fechaNacimientoIso: String(body.fechaNacimientoIso ?? '2016-01-01'),
+          correoTutor: corto(body.correoTutorOpcional) ?? '',
+          parentesco: corto(body.parentesco, 40) ?? 'Tutor legal',
+          nombre: corto(nombresAlumno),
+          apellidos: corto(apellidosAlumno),
+          fechaNacimientoIso: corto(body.fechaNacimientoIso, 10),
           rama: body.rama === 'femenil' ? 'femenil' : 'varonil',
-          grupoIdOpcional: body.grupoIdOpcional ?? null,
-          gradoActualId: String(body.gradoActualId ?? 'kup-10'),
-          academiaAnteriorOpcional: body.academiaAnteriorOpcional ?? null,
-          tipoSangreOpcional: body.tipoSangreOpcional ?? null,
-          tipoSeguroOpcional: body.tipoSeguroOpcional ?? null,
-          alergiasCuidadosOpcional: body.alergiasCuidadosOpcional ?? null,
-          enfermedadesLesionesOpcional: body.enfermedadesLesionesOpcional ?? null,
-          medicamentosOpcional: body.medicamentosOpcional ?? null,
-          contactoEmergenciaNombreOpcional: body.contactoEmergenciaNombreOpcional ?? null,
-          contactoEmergenciaTelefonoOpcional: body.contactoEmergenciaTelefonoOpcional ?? null,
-          infoMedicaImportanteOpcional: body.infoMedicaImportanteOpcional ?? null,
+          gradoIdOpcional: corto(body.gradoActualId),
+          grupoIdOpcional: corto(body.grupoIdOpcional),
+          declaracionPatriaPotestad: true,
+          aceptoAviso: true,
+          consentimientoSalud: conSalud,
+          ...(conSalud
+            ? {
+                alergiasOpcional: corto(body.alergiasCuidadosOpcional, 500),
+                diagnosticoOpcional: corto(body.enfermedadesLesionesOpcional, 500),
+                infoImportanteOpcional: importante.slice(0, 500) || null,
+              }
+            : {}),
         };
-        pendientes.push(solicitud);
-        const actualizado = { ...estado, inscripcionesPendientes: pendientes };
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(solicitud.fechaNacimientoIso ?? '')) {
+          return json({ error: 'Escribe la fecha de nacimiento del alumno.' }, 400, env, origin);
+        }
+        // Va por la misma fila que los demás cambios: antes se escribía sobre el
+        // estado de la academia y la siguiente sincronización la borraba.
         await sql`
-          UPDATE snapshots_academia
-          SET estado_json = ${JSON.stringify(actualizado)}::jsonb, actualizado_en = NOW()
-          WHERE academia_id = ${academiaId}
+          INSERT INTO cambios_para_computadora
+            (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso)
+          VALUES
+            (${academiaId}, ${`publico-${solicitud.id}`}, 'SOLICITAR_INSCRIPCION', ${solicitud.id},
+             ${JSON.stringify(solicitud)}::jsonb, 'publico', 'qr-inscripcion', ${new Date().toISOString()})
         `;
         return json({ ok: true, solicitudId: solicitud.id }, 201, env, origin);
       }
@@ -1019,59 +977,37 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
               INSERT INTO snapshots_academia (academia_id, estado_json, actualizado_en)
               VALUES (${sesion.academiaId}, ${JSON.stringify(body.snapshot)}::jsonb, NOW())
               ON CONFLICT (academia_id) DO UPDATE
-              SET estado_json = EXCLUDED.estado_json, actualizado_en = NOW()
+              SET estado_json = EXCLUDED.estado_json || jsonb_strip_nulls(
+                    jsonb_build_object('codigoQrInscripcion', snapshots_academia.estado_json->'codigoQrInscripcion')
+                  ),
+                  actualizado_en = NOW()
             `;
           }
         }
         return json({ ok: true, aceptados, rechazados }, 200, env, origin);
       }
 
-      if (request.method === 'PATCH' && ruta === '/api/v1/familia/alumnos/salud') {
-        if (sesion.rol !== 'tutor' || !sesion.tutorId) {
-          return json({ error: 'Solo el tutor puede editar la salud de su hijo.' }, 403, env, origin);
-        }
-        const body = (await request.json()) as Record<string, unknown>;
-        const alumnoId = String(body.alumnoId ?? '').trim();
-        const rows = await sql`
-          SELECT estado_json FROM snapshots_academia WHERE academia_id = ${sesion.academiaId} LIMIT 1
-        `;
-        const estado = (rows[0]?.estado_json ?? {}) as Record<string, unknown>;
-        const alumnos = Array.isArray(estado.alumnos) ? [...(estado.alumnos as Record<string, unknown>[])] : [];
-        const idx = alumnos.findIndex((a) => a.id === alumnoId);
-        if (idx < 0 || alumnos[idx].tutorId !== sesion.tutorId) {
-          return json({ error: 'No puedes editar datos médicos de otro alumno.' }, 403, env, origin);
-        }
-        alumnos[idx] = {
-          ...alumnos[idx],
-          ...(body.tipoSangreOpcional !== undefined ? { tipoSangreOpcional: body.tipoSangreOpcional } : {}),
-          ...(body.tipoSeguroOpcional !== undefined ? { tipoSeguroOpcional: body.tipoSeguroOpcional } : {}),
-          ...(body.numeroSeguroOpcional !== undefined ? { numeroSeguroOpcional: body.numeroSeguroOpcional } : {}),
-          ...(body.alergiasCuidadosOpcional !== undefined ? { alergiasCuidadosOpcional: body.alergiasCuidadosOpcional } : {}),
-          ...(body.diagnosticoOpcional !== undefined ? { diagnosticoOpcional: body.diagnosticoOpcional } : {}),
-          ...(body.infoMedicaImportanteOpcional !== undefined ? { infoMedicaImportanteOpcional: body.infoMedicaImportanteOpcional } : {}),
-        };
-        const actualizado = { ...estado, alumnos };
-        await sql`
-          UPDATE snapshots_academia
-          SET estado_json = ${JSON.stringify(actualizado)}::jsonb, actualizado_en = NOW()
-          WHERE academia_id = ${sesion.academiaId}
-        `;
-        return json({ ok: true, alumno: alumnos[idx] }, 200, env, origin);
-      }
-
       if (request.method === 'POST' && ruta === '/api/v1/familia/qr-inscripcion') {
         if (sesion.rol !== 'dueno' && sesion.rol !== 'recepcion') {
           return json({ error: 'Acceso denegado.' }, 403, env, origin);
         }
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const rows = await sql`
-          SELECT estado_json FROM snapshots_academia WHERE academia_id = ${sesion.academiaId} LIMIT 1
+          SELECT estado_json->>'codigoQrInscripcion' AS codigo FROM snapshots_academia
+          WHERE academia_id = ${sesion.academiaId} LIMIT 1
         `;
-        const estado = (rows[0]?.estado_json ?? {}) as Record<string, unknown>;
+        if (!rows[0]) {
+          return json({ error: 'Sincroniza primero los datos de la academia.' }, 409, env, origin);
+        }
+        // Volver a abrir la ventana no cambia el código: el cartel ya impreso sirve.
+        const vigente = rows[0].codigo;
+        if (vigente && body.renovar !== true) {
+          return json({ ok: true, codigo: vigente, academiaId: sesion.academiaId }, 200, env, origin);
+        }
         const nuevoCodigo = `INS-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
-        const actualizado = { ...estado, codigoQrInscripcion: nuevoCodigo };
         await sql`
           UPDATE snapshots_academia
-          SET estado_json = ${JSON.stringify(actualizado)}::jsonb, actualizado_en = NOW()
+          SET estado_json = estado_json || jsonb_build_object('codigoQrInscripcion', ${nuevoCodigo}::text)
           WHERE academia_id = ${sesion.academiaId}
         `;
         return json({ ok: true, codigo: nuevoCodigo, academiaId: sesion.academiaId }, 200, env, origin);

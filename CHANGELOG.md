@@ -1,5 +1,15 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Familias con datos reales (24 dic)
+- **Acceso de la familia:** en la ficha del alumno, "Dar acceso a la familia" muestra un QR o enlace personal (una vez, 3 días). Abre el portal web o la app Mi Doyang Familia. Ya no se entra con el código por teléfono.
+- **App de la familia:** baja solo los datos de sus hijos, manda pedidos, torneos, datos médicos (con permiso) y solicitudes de inscripción, y al cerrar sesión borra todo del celular.
+- **Solicitudes de inscripción:** llegan a Integrantes, desde el QR público o desde la app. Recepción las revisa ya llenas e inscribe, o las descarta. Antes se perdían al sincronizar.
+- **QR de inscripción:** el cartel impreso sigue sirviendo al volver a abrir la ventana; solo cambia si se pide renovar.
+- **Torneos:** la familia escribe el peso; ya no se inventa ni el peso ni la categoría.
+- **Salud:** quitar el permiso borra los seis datos médicos; antes solo borraba dos.
+- **Falta publicar** el servidor y el portal web para que esto funcione.
+- Pruebas: core 152, app 213, app de familia 1, backend 63.
+
 ## [Sin publicar] · Recibos, Nómina y cuenta de instructor (24 dic)
 - **Recibos:** en Windows el comprobante ya abre (salía en blanco) y trae el botón "Imprimir o guardar PDF"; en Android se abre el menú para imprimir, guardar o mandar el PDF. El archivo para impresora térmica ya se descarga.
 - **Recibo por WhatsApp:** ya no abre además la ventana de impresión, y avisa si la familia no tiene WhatsApp.

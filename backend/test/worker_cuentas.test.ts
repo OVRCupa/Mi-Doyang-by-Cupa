@@ -147,3 +147,44 @@ test('C7 · Dos cambios distintos con el mismo id se guardan los dos; un reenví
   }
   assert.deepEqual(cambios.map((c) => c.entidad_id), ['g1', 'g2']);
 });
+
+test('F1 · La inscripción pública llega como cambio, con permiso y sin salud no autorizada', async () => {
+  const insertados: Fila[] = [];
+  const sql: ConsultaSql = async (partes, ...v) => {
+    const t = partes.join('?').replace(/\s+/g, ' ').trim();
+    if (t.startsWith('SELECT estado_json FROM')) {
+      return [{ estado_json: { codigoQrInscripcion: 'INS-1', gruposAcademia: [{ id: 'g', nombre: 'Kids', alumnosIds: ['secreto'] }] } }];
+    }
+    if (t.startsWith('INSERT INTO cambios_para_computadora')) insertados.push({ id: v[1], payload: JSON.parse(String(v[3])) });
+    return [];
+  };
+  const worker = crearWorker(() => sql);
+  const pedir = async (ruta: string, cuerpo?: unknown) => {
+    const r = await worker.fetch(
+      new Request(`https://api.prueba/api/v1${ruta}`, {
+        method: cuerpo ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+      }),
+      env,
+    );
+    return { estado: r.status, texto: await r.text() };
+  };
+  const base = {
+    academiaId: 'A', codigo: 'INS-1', nombreTutor: 'Eva', whatsappTutor: '6621234567', nombresAlumno: 'Leo',
+    apellidosAlumno: 'Paz', fechaNacimientoIso: '2017-02-03', alergiasCuidadosOpcional: 'Nueces',
+  };
+  const permiso = { aceptoAviso: true, declaracionPatriaPotestad: true };
+  assert.equal((await pedir('/publico/inscripcion', base)).estado, 400);
+  assert.equal((await pedir('/publico/inscripcion', { ...base, ...permiso, codigo: 'INS-2' })).estado, 403);
+  assert.equal((await pedir('/publico/inscripcion', { ...base, ...permiso })).estado, 201);
+  assert.equal(insertados.length, 1);
+  assert.ok(!JSON.stringify(insertados[0]).includes('Nueces'));
+  await pedir('/publico/inscripcion', { ...base, ...permiso, consentimientoSalud: true });
+  assert.ok(JSON.stringify(insertados[1]).includes('Nueces'));
+
+  assert.ok(!(await pedir('/publico/inscripcion?codigo=INS-1&academiaId=A')).texto.includes('secreto'));
+  const otp = await pedir('/familia/otp/solicitar', { telefonoWhatsapp: '6621234567' });
+  assert.equal(otp.estado, 410);
+  assert.ok(!/\d{6}/.test(otp.texto));
+});

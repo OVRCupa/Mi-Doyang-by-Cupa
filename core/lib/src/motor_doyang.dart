@@ -9,6 +9,7 @@ import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
 import 'cobranza.dart';
+import 'solicitudes.dart';
 import 'gastos.dart';
 import 'grupos.dart';
 import 'nomina.dart';
@@ -202,6 +203,9 @@ class MotorDoyang {
   final List<TicketPago> tickets;
   final List<GastoAcademia> gastos;
   final List<CierreCaja> cierresCaja;
+
+  /// Inscripciones que mandaron las familias y recepción no ha revisado.
+  final List<SolicitudInscripcion> solicitudesInscripcion;
   final List<ConvocatoriaExamen> convocatoriasExamen;
   final List<InscripcionExamen> inscripcionesExamen;
   final List<RegistroHistorialGrado> historialGrados;
@@ -275,6 +279,7 @@ class MotorDoyang {
     List<TicketPago>? tickets,
     List<GastoAcademia>? gastos,
     List<CierreCaja>? cierresCaja,
+    List<SolicitudInscripcion>? solicitudesInscripcion,
     List<ConvocatoriaExamen>? convocatoriasExamen,
     List<InscripcionExamen>? inscripcionesExamen,
     List<RegistroHistorialGrado>? historialGrados,
@@ -315,6 +320,9 @@ class MotorDoyang {
         tickets = List<TicketPago>.from(tickets ?? const <TicketPago>[]),
         gastos = List<GastoAcademia>.from(gastos ?? const <GastoAcademia>[]),
         cierresCaja = List<CierreCaja>.from(cierresCaja ?? const <CierreCaja>[]),
+        solicitudesInscripcion = List<SolicitudInscripcion>.from(
+          solicitudesInscripcion ?? const <SolicitudInscripcion>[],
+        ),
         convocatoriasExamen = List<ConvocatoriaExamen>.from(
           convocatoriasExamen ?? const <ConvocatoriaExamen>[],
         ),
@@ -508,6 +516,102 @@ class MotorDoyang {
     );
   }
 
+  /// Una familia pide inscribir a un alumno desde su app. Recepción decide.
+  SolicitudInscripcion solicitarInscripcion(
+    SolicitudInscripcion Function(String id) armar,
+  ) {
+    final s = armar(nuevoIdDeFamilia('sol'));
+    _revisarSolicitud(s);
+    solicitudesInscripcion.add(s);
+    _encolarOutbox(
+      tipoOperacion: 'SOLICITAR_INSCRIPCION',
+      entidadId: s.id,
+      payload: s.toJson(),
+    );
+    return s;
+  }
+
+  static void _revisarSolicitud(SolicitudInscripcion s) {
+    if (s.nombre.isEmpty || s.apellidos.isEmpty || s.nombreTutor.isEmpty) {
+      throw ArgumentError('Escribe el nombre del tutor y el nombre y apellidos del alumno.');
+    }
+    if (diaDeTexto(s.fechaNacimientoIso) == null) {
+      throw ArgumentError('Escribe la fecha de nacimiento del alumno.');
+    }
+    if (!s.declaracionPatriaPotestad || !s.aceptoAviso) {
+      throw ViolacionPrivacidadException(
+        'Falta la autorización del tutor para inscribir al alumno.',
+      );
+    }
+  }
+
+  /// Recepción ya inscribió o descartó la solicitud: sus datos se borran.
+  void atenderSolicitud(String id, {required bool inscrita}) {
+    if (!solicitudesInscripcion.any((s) => s.id == id)) return;
+    solicitudesInscripcion.removeWhere((s) => s.id == id);
+    _encolarOutbox(
+      tipoOperacion: 'ATENDER_SOLICITUD_INSCRIPCION',
+      entidadId: id,
+      payload: <String, dynamic>{'id': id, 'inscrita': inscrita},
+    );
+  }
+
+  static const _camposSaludFamilia = <String>[
+    'tipoSangreOpcional',
+    'tipoSeguroOpcional',
+    'numeroSeguroOpcional',
+    'alergiasCuidadosOpcional',
+    'diagnosticoOpcional',
+    'infoMedicaImportanteOpcional',
+  ];
+
+  /// El tutor actualiza los datos médicos de su hijo desde su app. Solo con su
+  /// permiso expreso.
+  void actualizarSaludDesdeFamilia({
+    required String alumnoId,
+    required Map<String, String?> salud,
+    required bool autoriza,
+  }) {
+    final payload = <String, dynamic>{
+      'alumnoId': alumnoId,
+      'consentimientoSaludExpreso': autoriza,
+      for (final k in _camposSaludFamilia)
+        k: (salud[k] ?? '').trim().isEmpty ? null : salud[k]!.trim(),
+    };
+    final fecha = ahoraIso();
+    _ponerSaludDeFamilia(payload, fecha);
+    _encolarOutbox(
+      tipoOperacion: 'ACTUALIZAR_SALUD_ALUMNO',
+      entidadId: alumnoId,
+      payload: payload,
+      fechaIso: fecha,
+    );
+  }
+
+  void _ponerSaludDeFamilia(Map<String, dynamic> payload, String fechaIso) {
+    if (payload['consentimientoSaludExpreso'] != true) {
+      throw ViolacionPrivacidadException(
+        'Falta el permiso expreso del tutor para guardar datos de salud.',
+      );
+    }
+    final alumno = obtenerAlumnoPorId(payload['alumnoId'] as String);
+    final t = tutores.indexWhere((x) => x.id == alumno.tutorId);
+    if (t < 0) throw StateError('la familia de ese alumno no está aquí');
+    if (!tutores[t].consentimiento.consentimientoSaludExpreso) {
+      tutores[t] = tutores[t].copyWith(
+        consentimiento: tutores[t].consentimiento.copyWith(
+              consentimientoSaludExpreso: true,
+              registradoEnIso: fechaIso,
+            ),
+      );
+    }
+    alumnos[alumnos.indexWhere((a) => a.id == alumno.id)] =
+        Alumno.fromJson(<String, dynamic>{
+      ...alumno.toJson(),
+      for (final k in _camposSaludFamilia) k: payload[k],
+    });
+  }
+
   /// `true` mientras sigan los alumnos inventados con los que se abre la app.
   bool get tieneDatosDeEjemplo => alumnos.any((a) => _alumnosDeEjemplo.contains(a.id));
 
@@ -547,6 +651,7 @@ class MotorDoyang {
       tickets,
       gastos,
       cierresCaja,
+      solicitudesInscripcion,
       convocatoriasExamen,
       inscripcionesExamen,
       historialGrados,
@@ -865,11 +970,8 @@ class MotorDoyang {
           idsHijosTutor.contains(ev.payload['id']) ||
           ev.payload['tutorId'] == tutorId) {
         final nuevoPayload = Map<String, dynamic>.from(ev.payload);
-        if (nuevoPayload.containsKey('tipoSangreOpcional')) {
-          nuevoPayload['tipoSangreOpcional'] = null;
-        }
-        if (nuevoPayload.containsKey('alergiasCuidadosOpcional')) {
-          nuevoPayload['alergiasCuidadosOpcional'] = null;
+        for (final k in _camposSaludFamilia) {
+          if (nuevoPayload.containsKey(k)) nuevoPayload[k] = null;
         }
         colaOutbox[i] = EventoOutbox(
           id: ev.id,
@@ -4556,6 +4658,16 @@ class MotorDoyang {
           case 'CREAR_PEDIDO_EQUIPO':
             final aviso = _aplicarPedidoRemoto(cambio);
             if (aviso != null) avisos.add(aviso);
+          case 'SOLICITAR_INSCRIPCION':
+            final aviso = _aplicarSolicitudRemota(cambio);
+            if (aviso != null) avisos.add(aviso);
+          case 'ATENDER_SOLICITUD_INSCRIPCION':
+            _soloDeRecepcion(cambio);
+            solicitudesInscripcion.removeWhere((s) => s.id == cambio.entidadId);
+          case 'ACTUALIZAR_SALUD_ALUMNO':
+            final alumno = obtenerAlumnoPorId(cambio.payload['alumnoId'] as String);
+            _esDeFamilia(cambio, alumno);
+            _ponerSaludDeFamilia(cambio.payload, cambio.creadoEnIso);
           case 'ENTREGAR_PEDIDO_EQUIPO':
             _soloDeRecepcion(cambio);
             final i = pedidosEquipo.indexWhere((p) => p.id == cambio.entidadId);
@@ -4844,6 +4956,36 @@ class MotorDoyang {
     );
   }
 
+  static const _maxSolicitudes = 300;
+
+  String? _aplicarSolicitudRemota(CambioRemoto c) {
+    final propia = c.rolOrigen == 'tutor' ? _tutorDe(c) : null;
+    if (propia == null && c.rolOrigen != 'publico') _soloDeRecepcion(c);
+    final s = SolicitudInscripcion.fromJson(<String, dynamic>{
+      ...c.payload,
+      // De qué familia es lo dice la sesión, no lo que venga escrito.
+      'tutorIdOpcional': propia,
+      'id': c.entidadId,
+      'creadaEnIso': c.creadoEnIso,
+    });
+    if (solicitudesInscripcion.any((x) => x.id == s.id)) return null;
+    if (propia != null &&
+        !tutores.any((t) => t.id == propia && !t.bloqueadoArco)) {
+      throw StateError('la familia que pidió la inscripción no está aquí');
+    }
+    _revisarSolicitud(s);
+    if (solicitudesInscripcion.length >= _maxSolicitudes) {
+      throw StateError('hay demasiadas solicitudes de inscripción sin revisar');
+    }
+    solicitudesInscripcion.add(s);
+    return 'Llegó una solicitud para inscribir a ${s.nombreCompleto}. '
+        'Revísala en Integrantes.';
+  }
+
+  static String _tutorDe(CambioRemoto c) => c.usuarioOrigen.startsWith('tutor:')
+      ? c.usuarioOrigen.substring('tutor:'.length)
+      : c.usuarioOrigen;
+
   /// Lo que pide una familia desde su app vale solo para sus hijos. `true` si
   /// viene de una familia.
   bool _esDeFamilia(CambioRemoto c, Alumno alumno) {
@@ -4851,10 +4993,7 @@ class MotorDoyang {
       _soloDeRecepcion(c);
       return false;
     }
-    final tutorId = c.usuarioOrigen.startsWith('tutor:')
-        ? c.usuarioOrigen.substring('tutor:'.length)
-        : c.usuarioOrigen;
-    if (alumno.tutorId != tutorId) {
+    if (alumno.tutorId != _tutorDe(c)) {
       throw StateError('el alumno no es de esa familia');
     }
     if (!alumno.activo || alumno.bloqueadoArco) {
@@ -5146,10 +5285,21 @@ class MotorDoyang {
   /// Con un prefijo que dio el servidor nadie más lo usa, así que basta el
   /// prefijo (la cola solo guarda los últimos enviados). Con el de la academia
   /// otro aparato podría usar el mismo, y se revisa la cola.
-  bool _esCambioPropio(CambioRemoto c) =>
-      colaOutbox.any((e) => e.id == c.id) ||
-      (prefijoAparatoOpcional != null &&
-          c.id.startsWith('outbox-$prefijoAparato-'));
+  ///
+  /// Si dos aparatos llegaron a usar el mismo id para cosas distintas, el
+  /// servidor guarda el segundo como `id~huella`: se compara el contenido.
+  bool _esCambioPropio(CambioRemoto c) {
+    final base = c.id.split('~').first;
+    final mio = colaOutbox.where((e) => e.id == base).firstOrNull;
+    if (mio != null) {
+      return mio.tipoOperacion == c.tipoOperacion &&
+          mio.entidadId == c.entidadId &&
+          mio.creadoEnIso == c.creadoEnIso;
+    }
+    return base == c.id &&
+        prefijoAparatoOpcional != null &&
+        c.id.startsWith('outbox-$prefijoAparato-');
+  }
 
   static const Set<String> _rolesDeRecepcion = <String>{'dueno', 'recepcion'};
 
@@ -6630,6 +6780,9 @@ class MotorDoyang {
         'tickets': tickets.map((t) => t.toJson()).toList(),
         'gastos': gastos.map((g) => g.toJson()).toList(),
         'cierresCaja': cierresCaja.map((c) => c.toJson()).toList(),
+        if (solicitudesInscripcion.isNotEmpty)
+          'solicitudesInscripcion':
+              solicitudesInscripcion.map((s) => s.toJson()).toList(),
         'convocatoriasExamen':
             convocatoriasExamen.map((c) => c.toJson()).toList(),
         'inscripcionesExamen':
@@ -6708,6 +6861,13 @@ class MotorDoyang {
           ?.map(
             (item) =>
                 TicketPago.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      solicitudesInscripcion: (json['solicitudesInscripcion'] as List<dynamic>?)
+          ?.map(
+            (e) => SolicitudInscripcion.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
           )
           .toList(),
       cierresCaja: (json['cierresCaja'] as List<dynamic>?)

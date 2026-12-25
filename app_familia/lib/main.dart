@@ -1,19 +1,21 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_app/estado/controlador_doyang.dart';
 import 'package:mi_doyang_app/pantallas/vista_padre_android.dart';
-import 'package:mi_doyang_app/servicios/servicio_tickets_y_sync.dart';
+import 'package:mi_doyang_app/estado/vista_familia.dart';
 import 'package:mi_doyang_app/theme/logo_mi_doyang.dart';
 import 'package:mi_doyang_app/theme/tema_doyang.dart';
-import 'package:mi_doyang_app/widgets/dialogos_servidor.dart';
+import 'package:mi_doyang_app/widgets/lector_qr.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: MiDoyangFamiliaApp()));
+  runApp(
+    ProviderScope(
+      overrides: [esAppFamiliaProvider.overrideWithValue(true)],
+      child: const MiDoyangFamiliaApp(),
+    ),
+  );
 }
 
 /// Aplicación exclusiva para padres y tutores (Android e iOS).
@@ -23,27 +25,28 @@ class MiDoyangFamiliaApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final estado = ref.watch(controladorDoyangProvider);
-    final conexion = ref.watch(conexionServidorProvider);
-    final sesionActiva =
-        conexion.estaConfigurado || estado.rolDeSesion == RolUsuario.tutor;
+    final conDatos = esVistaFamilia(estado.motor);
 
     return MaterialApp(
       title: 'Mi Doyang Familia',
       debugShowCheckedModeBanner: false,
       theme: construirTemaDoyang(
-        colorPrimarioHex: estado.motor.academia.colorPrimarioHex,
+        colorPrimarioHex:
+            conDatos ? estado.motor.academia.colorPrimarioHex : '#1644AD',
       ),
-      home: sesionActiva
-          ? _PantallaPrincipalFamilia(
+      home: estado.rolDeSesion != RolUsuario.tutor
+          ? const _PantallaEntradaFamilia()
+          : !conDatos
+          ? const _PantallaBajandoDatos()
+          : _PantallaPrincipalFamilia(
               academia: estado.motor.academia,
               tutor: estado.tutorActual,
-            )
-          : const _PantallaEntradaWhatsappFamilia(),
+            ),
     );
   }
 }
 
-class _PantallaPrincipalFamilia extends StatelessWidget {
+class _PantallaPrincipalFamilia extends ConsumerWidget {
   final AcademiaConfig academia;
   final TutorFamilia? tutor;
 
@@ -53,7 +56,7 @@ class _PantallaPrincipalFamilia extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final primerNombre = (tutor?.nombreCompleto ?? 'Familia')
         .trim()
         .split(' ')
@@ -116,9 +119,19 @@ class _PantallaPrincipalFamilia extends StatelessWidget {
                       color: ColoresDoyang.superficieTatami,
                     ),
                   ),
+                  IconButton(
+                    key: const Key('familia-btn-salir'),
+                    tooltip: 'Cerrar sesión',
+                    onPressed: () => _cerrarSesion(context, ref),
+                    icon: const Icon(
+                      Icons.logout_rounded,
+                      color: ColoresDoyang.superficieTatami,
+                    ),
+                  ),
                 ],
               ),
             ),
+            const _AvisoFamilia(),
             const Expanded(child: VistaPadreAndroid()),
           ],
         ),
@@ -127,266 +140,234 @@ class _PantallaPrincipalFamilia extends StatelessWidget {
   }
 }
 
-class _PantallaEntradaWhatsappFamilia extends ConsumerStatefulWidget {
-  const _PantallaEntradaWhatsappFamilia();
+/// La familia entra con el QR o enlace personal que le da recepción.
+class _PantallaEntradaFamilia extends ConsumerStatefulWidget {
+  const _PantallaEntradaFamilia();
 
   @override
-  ConsumerState<_PantallaEntradaWhatsappFamilia> createState() =>
-      _PantallaEntradaWhatsappFamiliaState();
+  ConsumerState<_PantallaEntradaFamilia> createState() =>
+      _PantallaEntradaFamiliaState();
 }
 
-class _PantallaEntradaWhatsappFamiliaState
-    extends ConsumerState<_PantallaEntradaWhatsappFamilia> {
-  final _whatsappCtrl = TextEditingController();
-  final _codigoCtrl = TextEditingController();
-  bool _esperandoCodigo = false;
+class _PantallaEntradaFamiliaState
+    extends ConsumerState<_PantallaEntradaFamilia> {
+  final _enlace = TextEditingController();
   bool _cargando = false;
   String? _error;
-  String? _aviso;
 
   @override
   void dispose() {
-    _whatsappCtrl.dispose();
-    _codigoCtrl.dispose();
+    _enlace.dispose();
     super.dispose();
   }
 
-  Future<Map<String, dynamic>> _postJson(
-    String ruta,
-    Map<String, dynamic> cuerpo,
-  ) async {
-    final base = ConfigBackendDoyang.servidorFijoPorDefecto;
-    final cliente = HttpClient();
-    cliente.connectionTimeout = const Duration(seconds: 65);
-    try {
-      final req = await cliente.postUrl(Uri.parse('$base$ruta'));
-      req.headers.contentType = ContentType.json;
-      req.write(jsonEncode(cuerpo));
-      final res = await req.close().timeout(const Duration(seconds: 65));
-      final texto = await utf8.decoder.bind(res).join();
-      final json = jsonDecode(texto) as Map<String, dynamic>;
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw Exception(json['error'] ?? 'Error (${res.statusCode})');
-      }
-      return json;
-    } finally {
-      cliente.close(force: true);
-    }
-  }
-
-  Future<void> _solicitarCodigo() async {
-    final digitos = normalizarWhatsapp10Digitos(_whatsappCtrl.text);
-    if (digitos == null) {
-      setState(() => _error = 'Escribe tu WhatsApp a 10 dígitos.');
-      return;
-    }
-    setState(() {
-      _cargando = true;
-      _error = null;
-      _aviso = null;
-    });
-    try {
-      final res = await _postJson('/api/v1/familia/otp/solicitar', <String, dynamic>{
-        'telefonoWhatsapp': digitos,
-      });
-      if (!mounted) return;
-      setState(() {
-        _esperandoCodigo = true;
-        _cargando = false;
-        _aviso =
-            'Código enviado para ${res['tutorNombre'] ?? 'tu cuenta'}. Ingrésalo abajo.';
-      });
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _error = e.toString().replaceFirst('Exception: ', '');
-      });
-    }
-  }
-
-  Future<void> _verificarCodigo() async {
-    final digitos = normalizarWhatsapp10Digitos(_whatsappCtrl.text);
-    final codigo = _codigoCtrl.text.replaceAll(RegExp(r'\D'), '');
-    if (digitos == null || codigo.length != 6) {
-      setState(() => _error = 'Ingresa el código de 6 dígitos.');
-      return;
-    }
+  Future<void> _entrar([String? leido]) async {
+    if (_cargando) return;
     setState(() {
       _cargando = true;
       _error = null;
     });
-    try {
-      final res = await _postJson('/api/v1/familia/otp/verificar', <String, dynamic>{
-        'telefonoWhatsapp': digitos,
-        'codigo': codigo,
-      });
-      final usuario = res['usuario'] as Map<String, dynamic>?;
-      final tutorId = usuario?['tutorIdOpcional'] as String?;
-      if (!mounted) return;
-      ref
-          .read(controladorDoyangProvider.notifier)
-          .entrarConRolDeSesion(RolUsuario.tutor, tutorId: tutorId);
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _error = e.toString().replaceFirst('Exception: ', '');
-      });
-    }
+    final error = await ref
+        .read(controladorDoyangProvider.notifier)
+        .conectarConQr(leido ?? _enlace.text, nombreDispositivo: 'Celular de familia');
+    if (!mounted) return;
+    setState(() {
+      _cargando = false;
+      _error = error;
+    });
+  }
+
+  Future<void> _escanear() async {
+    final texto = await leerQrConCamara(context);
+    if (texto != null && mounted) await _entrar(texto);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: ColoresDoyang.papelDobok,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Container(
+                color: ColoresDoyang.tintaCinturonNegro,
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'MI DOYANG FAMILIA',
+                  style: TipografiaDoyang.encabezadoPantalla(
+                    color: ColoresDoyang.superficieTatami,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      Text(
+                        'Entra con el QR de tu familia',
+                        style: TipografiaDoyang.tituloSeccion(),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Pídelo en recepción. Es personal y sirve una sola vez.',
+                        style: TipografiaDoyang.cuerpo(),
+                      ),
+                      const SizedBox(height: 20),
+                      if (hayLectorQr) ...<Widget>[
+                        FilledButton(
+                          key: const Key('familia-escanear-qr'),
+                          onPressed: _cargando ? null : _escanear,
+                          child: const Text('Escanear QR'),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                      TextField(
+                        key: const Key('familia-enlace-input'),
+                        controller: _enlace,
+                        decoration: InputDecoration(
+                          labelText: 'O pega aquí el enlace que te mandaron',
+                          errorText: _error,
+                          errorMaxLines: 4,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        key: const Key('familia-entrar'),
+                        onPressed: _cargando ? null : _entrar,
+                        child: Text(_cargando ? 'Entrando…' : 'Entrar con el enlace'),
+                      ),
+                      const SizedBox(height: 28),
+                      Text(
+                        '¿Tu hijo todavía no está inscrito? Abre la cámara de tu '
+                        'celular y escanea el QR de inscripción de la academia.',
+                        style: TipografiaDoyang.metadato(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Mientras llegan los datos: nunca se enseñan los de ejemplo.
+class _PantallaBajandoDatos extends ConsumerStatefulWidget {
+  const _PantallaBajandoDatos();
+
+  @override
+  ConsumerState<_PantallaBajandoDatos> createState() =>
+      _PantallaBajandoDatosState();
+}
+
+class _PantallaBajandoDatosState extends ConsumerState<_PantallaBajandoDatos> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bajar());
+  }
+
+  void _bajar() {
+    if (!mounted) return;
+    ref.read(controladorDoyangProvider.notifier).sincronizarConServidorDoyang();
   }
 
   @override
   Widget build(BuildContext context) {
+    final estado = ref.watch(controladorDoyangProvider);
+    final error = estado.sincronizando ? null : estado.avisoError;
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Container(
-              color: ColoresDoyang.tintaCinturonNegro,
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'MI DOYANG FAMILIA',
-                    style: TipografiaDoyang.encabezadoPantalla(
-                      color: ColoresDoyang.superficieTatami,
-                    ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (error == null) const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                Text(
+                  error ?? 'Bajando los datos de tu familia…',
+                  textAlign: TextAlign.center,
+                  style: TipografiaDoyang.cuerpo(),
+                ),
+                if (error != null) ...<Widget>[
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _bajar,
+                    child: const Text('Intentar otra vez'),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Para papás y tutores · iPhone y Android',
-                    style: TipografiaDoyang.metadato(
-                      color: ColoresDoyang.papelDobok,
-                    ),
+                  TextButton(
+                    onPressed: ref
+                        .read(controladorDoyangProvider.notifier)
+                        .cerrarSesion,
+                    child: const Text('Entrar con otro QR'),
                   ),
                 ],
-              ),
+              ],
             ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Text(
-                      'ENTRA CON TU WHATSAPP',
-                      style: TipografiaDoyang.tituloSeccion(),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('familia-whatsapp-input'),
-                      controller: _whatsappCtrl,
-                      keyboardType: TextInputType.phone,
-                      enabled: !_esperandoCodigo,
-                      decoration: const InputDecoration(
-                        labelText: 'Tu número de WhatsApp',
-                        prefixText: '+52  ',
-                        hintText: '662 123 4567',
-                        helperText:
-                            'El mismo que diste en la inscripción. Te mandamos un código de 6 dígitos.',
-                      ),
-                    ),
-                    if (_esperandoCodigo) ...<Widget>[
-                      const SizedBox(height: 14),
-                      TextField(
-                        key: const Key('familia-codigo-otp-input'),
-                        controller: _codigoCtrl,
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        decoration: const InputDecoration(
-                          labelText: 'Código de 6 dígitos',
-                          hintText: '123456',
-                        ),
-                      ),
-                    ],
-                    if (_aviso != null) ...<Widget>[
-                      const SizedBox(height: 10),
-                      Text(
-                        _aviso!,
-                        style: TipografiaDoyang.celda(
-                          color: ColoresDoyang.jadeAprobado,
-                        ),
-                      ),
-                    ],
-                    if (_error != null) ...<Widget>[
-                      const SizedBox(height: 10),
-                      Text(
-                        _error!,
-                        style: TipografiaDoyang.celda(
-                          color: ColoresDoyang.selloHong,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: <Widget>[
-                            const Icon(Icons.groups_outlined),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Aquí ves a tus hijos, sus pagos y comprobantes, su avance de cinta y la credencial para pasar lista.',
-                                style: TipografiaDoyang.celda(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextButton.icon(
-                      key: const Key('familia-abrir-login'),
-                      onPressed: () => mostrarDialogoConexion(context),
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                      label: const Text('Entrar con código QR o enlace'),
-                    ),
-                    TextButton.icon(
-                      key: const Key('familia-inscribir-qr'),
-                      onPressed: () {
-                        showDialog<void>(
-                          context: context,
-                          builder: (_) => const _DialogoInscripcionPorQr(),
-                        );
-                      },
-                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                      label: const Text('Inscribirme con QR de academia'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: FilledButton(
-                key: const Key('familia-recibir-codigo'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(
-                    double.infinity,
-                    DimensionesDoyang.altoBotonPrincipal,
-                  ),
-                  backgroundColor: ColoresDoyang.tintaCinturonNegro,
-                ),
-                onPressed: _cargando
-                    ? null
-                    : (_esperandoCodigo ? _verificarCodigo : _solicitarCodigo),
-                child: Text(
-                  _cargando
-                      ? 'Conectando...'
-                      : (_esperandoCodigo ? 'Entrar' : 'Recibir código'),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Lo último que pasó: solicitud enviada, sin conexión, etc.
+class _AvisoFamilia extends ConsumerWidget {
+  const _AvisoFamilia();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final estado = ref.watch(controladorDoyangProvider);
+    final texto = estado.avisoError ?? estado.avisoExito;
+    if (texto == null) return const SizedBox.shrink();
+    final mal = estado.avisoError != null;
+    return Container(
+      key: const Key('familia-aviso'),
+      color: mal ? ColoresDoyang.fondoAmbarSuave : ColoresDoyang.fondoJadeSuave,
+      padding: const EdgeInsets.only(left: 16),
+      child: Row(
+        children: <Widget>[
+          Expanded(child: Text(texto, style: TipografiaDoyang.celda())),
+          IconButton(
+            tooltip: 'Cerrar aviso',
+            onPressed:
+                ref.read(controladorDoyangProvider.notifier).limpiarAvisos,
+            icon: const Icon(Icons.close, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> _cerrarSesion(BuildContext context, WidgetRef ref) async {
+  final si = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Cerrar sesión'),
+      content: const Text(
+        'Se borran de este celular los datos de tu familia. Para volver a entrar '
+        'necesitas otro QR de recepción.',
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Cerrar sesión'),
+        ),
+      ],
+    ),
+  );
+  if (si == true) ref.read(controladorDoyangProvider.notifier).cerrarSesion();
 }
 
 class _DialogoDatosMedicosHijo extends ConsumerStatefulWidget {
@@ -425,8 +406,7 @@ class _DialogoDatosMedicosHijoState
   final _alergiasCtrl = TextEditingController();
   final _diagnosticoCtrl = TextEditingController();
   final _infoCtrl = TextEditingController();
-  bool _guardando = false;
-  String? _mensaje;
+  bool _autoriza = false;
 
   @override
   void dispose() {
@@ -449,61 +429,27 @@ class _DialogoDatosMedicosHijoState
     _alergiasCtrl.text = al.alergiasCuidadosOpcional ?? '';
     _diagnosticoCtrl.text = al.diagnosticoOpcional ?? '';
     _infoCtrl.text = al.infoMedicaImportanteOpcional ?? '';
+    _autoriza = ref
+        .read(controladorDoyangProvider)
+        .tutorActual
+        .consentimiento
+        .consentimientoSaludExpreso;
   }
 
-  Future<void> _guardar() async {
-    if (_alumnoId == null) return;
-    setState(() {
-      _guardando = true;
-      _mensaje = null;
-    });
-    final conexion = ref.read(conexionServidorProvider);
-    if (conexion.estaConfigurado && (conexion.tokenJwt?.isNotEmpty ?? false)) {
-      try {
-        final client = HttpClient();
-        final uri = Uri.parse(
-          '${conexion.apiUrl}/api/v1/familia/alumnos/salud',
-        );
-        final req = await client.patchUrl(uri);
-        req.headers.contentType = ContentType.json;
-        req.headers.set('Authorization', 'Bearer ${conexion.tokenJwt}');
-        req.write(
-          jsonEncode(<String, dynamic>{
-            'alumnoId': _alumnoId,
-            'tipoSangreOpcional': _tipoSangre,
-            'tipoSeguroOpcional': _tipoSeguro,
-            'numeroSeguroOpcional':
-                _numSeguroCtrl.text.trim().isEmpty ? null : _numSeguroCtrl.text.trim(),
-            'alergiasCuidadosOpcional':
-                _alergiasCtrl.text.trim().isEmpty ? null : _alergiasCtrl.text.trim(),
-            'diagnosticoOpcional':
-                _diagnosticoCtrl.text.trim().isEmpty ? null : _diagnosticoCtrl.text.trim(),
-            'infoMedicaImportanteOpcional':
-                _infoCtrl.text.trim().isEmpty ? null : _infoCtrl.text.trim(),
-          }),
-        );
-        final res = await req.close();
-        await res.drain<void>();
-        client.close();
-        if (res.statusCode >= 400) {
-          throw Exception('No se pudo actualizar en el servidor.');
-        }
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _guardando = false;
-            _mensaje = e.toString();
-          });
-        }
-        return;
-      }
-    }
-    if (mounted) {
-      setState(() {
-        _guardando = false;
-        _mensaje = 'Datos médicos actualizados.';
-      });
-    }
+  void _guardar() {
+    final ok = ref.read(controladorDoyangProvider.notifier).guardarSaludFamilia(
+      alumnoId: _alumnoId!,
+      autoriza: _autoriza,
+      salud: <String, String?>{
+        'tipoSangreOpcional': _tipoSangre,
+        'tipoSeguroOpcional': _tipoSeguro,
+        'numeroSeguroOpcional': _numSeguroCtrl.text,
+        'alergiasCuidadosOpcional': _alergiasCtrl.text,
+        'diagnosticoOpcional': _diagnosticoCtrl.text,
+        'infoMedicaImportanteOpcional': _infoCtrl.text,
+      },
+    );
+    if (ok) Navigator.of(context).pop();
   }
 
   @override
@@ -527,6 +473,7 @@ class _DialogoDatosMedicosHijoState
             const SizedBox(height: 10),
             if (alumnos.length > 1) ...<Widget>[
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: _alumnoId,
                 decoration: const InputDecoration(labelText: 'Hijo'),
                 items: alumnos
@@ -547,6 +494,7 @@ class _DialogoDatosMedicosHijoState
               const SizedBox(height: 10),
             ],
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _tipoSangre,
               decoration: const InputDecoration(labelText: 'Tipo de sangre'),
               items: _tiposSangre
@@ -556,6 +504,7 @@ class _DialogoDatosMedicosHijoState
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _tipoSeguro,
               decoration: const InputDecoration(labelText: 'Tipo de seguro'),
               items: _tiposSeguro
@@ -584,13 +533,17 @@ class _DialogoDatosMedicosHijoState
               maxLines: 2,
               decoration: const InputDecoration(labelText: 'Información importante (opcional)'),
             ),
-            if (_mensaje != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(
-                _mensaje!,
-                style: TipografiaDoyang.celda(color: ColoresDoyang.jadeAprobado),
+            CheckboxListTile(
+              key: const Key('familia-autoriza-salud'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _autoriza,
+              onChanged: (v) => setState(() => _autoriza = v ?? false),
+              title: const Text(
+                'Autorizo a la academia a guardar estos datos médicos para atender '
+                'a mi hijo en una emergencia.',
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -600,188 +553,10 @@ class _DialogoDatosMedicosHijoState
           child: const Text('Cerrar'),
         ),
         FilledButton(
-          onPressed: _guardando ? null : _guardar,
-          child: Text(_guardando ? 'Guardando...' : 'Guardar'),
+          key: const Key('familia-guardar-salud'),
+          onPressed: _autoriza && _alumnoId != null ? _guardar : null,
+          child: const Text('Guardar'),
         ),
-      ],
-    );
-  }
-}
-
-class _DialogoInscripcionPorQr extends StatefulWidget {
-  const _DialogoInscripcionPorQr();
-
-  @override
-  State<_DialogoInscripcionPorQr> createState() =>
-      _DialogoInscripcionPorQrState();
-}
-
-class _DialogoInscripcionPorQrState extends State<_DialogoInscripcionPorQr> {
-  final _codigoCtrl = TextEditingController();
-  final _tutorCtrl = TextEditingController();
-  final _whatsappCtrl = TextEditingController();
-  final _nombresCtrl = TextEditingController();
-  final _apellidosCtrl = TextEditingController();
-  String? _academiaNombre;
-  String? _error;
-  bool _enviado = false;
-  bool _cargando = false;
-
-  @override
-  void dispose() {
-    _codigoCtrl.dispose();
-    _tutorCtrl.dispose();
-    _whatsappCtrl.dispose();
-    _nombresCtrl.dispose();
-    _apellidosCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _validarQr() async {
-    final codigo = _codigoCtrl.text.trim();
-    if (codigo.isEmpty) return;
-    setState(() {
-      _cargando = true;
-      _error = null;
-    });
-    final client = HttpClient();
-    try {
-      final uri = Uri.parse(
-        '${ConfigBackendDoyang.servidorFijoPorDefecto}/api/v1/publico/inscripcion?codigo=${Uri.encodeQueryComponent(codigo)}',
-      );
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 15));
-      final res = await req.close().timeout(const Duration(seconds: 15));
-      final body = await res.transform(utf8.decoder).join();
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      if (res.statusCode >= 400) {
-        throw Exception(json['error'] ?? 'QR inválido');
-      }
-      if (!mounted) return;
-      setState(() {
-        _academiaNombre = (json['academia'] as Map<String, dynamic>)['nombre'] as String?;
-        _cargando = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _error = e.toString();
-      });
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  Future<void> _enviar() async {
-    setState(() {
-      _cargando = true;
-      _error = null;
-    });
-    final client = HttpClient();
-    try {
-      final uri = Uri.parse(
-        '${ConfigBackendDoyang.servidorFijoPorDefecto}/api/v1/publico/inscripcion',
-      );
-      final req = await client.postUrl(uri).timeout(const Duration(seconds: 15));
-      req.headers.contentType = ContentType.json;
-      req.write(
-        jsonEncode(<String, dynamic>{
-          'codigo': _codigoCtrl.text.trim(),
-          'nombreTutor': _tutorCtrl.text.trim(),
-          'whatsappTutor': _whatsappCtrl.text.trim(),
-          'nombresAlumno': _nombresCtrl.text.trim(),
-          'apellidosAlumno': _apellidosCtrl.text.trim(),
-        }),
-      );
-      final res = await req.close().timeout(const Duration(seconds: 15));
-      final body = await res.transform(utf8.decoder).join();
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      if (res.statusCode >= 400) {
-        throw Exception(json['error'] ?? 'No se pudo enviar');
-      }
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _enviado = true;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _cargando = false;
-        _error = e.toString();
-      });
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(_academiaNombre == null ? 'Inscribir con QR' : 'Inscripción · $_academiaNombre'),
-      content: SingleChildScrollView(
-        child: _enviado
-            ? const Text(
-                '¡Listo! Tu inscripción quedó pendiente de aprobar en la academia. En cuanto la aprueben podrás entrar con tu WhatsApp.',
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (_academiaNombre == null) ...<Widget>[
-                    TextField(
-                      controller: _codigoCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Código QR de la academia (ej. INS-...)',
-                      ),
-                    ),
-                  ] else ...<Widget>[
-                    TextField(
-                      controller: _tutorCtrl,
-                      decoration: const InputDecoration(labelText: 'Nombre del tutor'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _whatsappCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(labelText: 'WhatsApp (10 dígitos)'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _nombresCtrl,
-                      decoration: const InputDecoration(labelText: 'Nombre(s) del alumno'),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _apellidosCtrl,
-                      decoration: const InputDecoration(labelText: 'Apellidos del alumno'),
-                    ),
-                  ],
-                  if (_error != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(
-                      _error!,
-                      style: TipografiaDoyang.celda(color: ColoresDoyang.selloHong),
-                    ),
-                  ],
-                ],
-              ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cerrar'),
-        ),
-        if (!_enviado)
-          FilledButton(
-            onPressed: _cargando
-                ? null
-                : (_academiaNombre == null ? _validarQr : _enviar),
-            child: Text(
-              _cargando
-                  ? 'Procesando...'
-                  : (_academiaNombre == null ? 'Continuar' : 'Enviar solicitud'),
-            ),
-          ),
       ],
     );
   }

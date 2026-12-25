@@ -525,6 +525,10 @@ Alumno limpiarDatosSaludSinConsentimiento({
   return alumno.copyWith(
     limpiarTipoSangre: true,
     limpiarAlergias: true,
+    limpiarTipoSeguro: true,
+    limpiarNumeroSeguro: true,
+    limpiarDiagnostico: true,
+    limpiarInfoMedica: true,
   );
 }
 

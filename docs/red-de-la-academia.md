@@ -81,7 +81,8 @@ vaya, toca el ícono de salir (Terminar en esta tablet).
 - Una vez permitidas las tablets, no hay botón para volver a cerrar el servidor.
 - `usesCleartextTraffic="true"` en Android: la tablet habla por `http` dentro
   del Wi-Fi. Regresarlo a `false` cuando el servidor tenga HTTPS.
-- iPhone: todavía no hay app de iOS.
+- iPhone: todavía no hay app de iOS. Las familias sí pueden usar el portal web.
+- Una sesión de familia dura 180 días y no se puede retirar una por una.
 - Celulares de instructores: el pase de lista desde el celular aún no se manda
   por este camino. Antes de activarlo hay que darle a cada celular su propio
   prefijo de ids (como `sin-<dispositivo>-N` del sinodal) para que no choque

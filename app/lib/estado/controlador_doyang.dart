@@ -11,6 +11,7 @@ import '../servicios/cliente_red_doyang.dart';
 import '../servicios/servicio_tickets_y_sync.dart';
 import 'almacen_doyang.dart';
 import 'conexion_servidor.dart';
+import 'vista_familia.dart';
 import 'vista_instructor.dart';
 
 export 'conexion_servidor.dart';
@@ -264,6 +265,9 @@ class EstadoAppDoyang {
   }
 }
 
+/// `true` en Mi Doyang Familia: solo acepta el QR de una familia.
+final esAppFamiliaProvider = Provider<bool>((ref) => false);
+
 class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   late Future<void> _cargado;
   Future<void>? _sincronizacionEnCurso;
@@ -290,7 +294,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           // mientras hace de recepción.
           final siempre =
               kIsWeb || defaultTargetPlatform == TargetPlatform.windows;
-          if (siempre || _esRecepcion(state.rolActivo)) {
+          if (siempre ||
+              _esRecepcion(state.rolActivo) ||
+              state.rolDeSesion == RolUsuario.tutor) {
             unawaited(sincronizarConServidorDoyang(silencioso: true));
           }
         },
@@ -546,6 +552,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// "Cambiar de usuario": cierra la sesión y vuelve a la entrada.
   void cerrarSesion() {
     ref.read(conexionServidorProvider.notifier).limpiarSesion();
+    // El celular de una familia no se queda con los datos de sus hijos.
+    final deFamilia = esVistaFamilia(state.motor);
+    if (deFamilia) _ponerMotor(MotorDoyang.demo());
     state = state.copyWith(
       mostrarInicio: true,
       rolActivo: RolUsuario.dueno,
@@ -763,6 +772,76 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   // ── M2 · Alta de Familias, Alumnos, Privacidad LFPDPPP 2025 y Asistencia ─
+
+  /// En la app de la familia, lo que pide sale en ese momento.
+  void _mandarSiEsFamilia() {
+    if (state.rolDeSesion == RolUsuario.tutor) {
+      unawaited(sincronizarConServidorDoyang(silencioso: true));
+    }
+  }
+
+  bool solicitarInscripcion({
+    required String nombre,
+    required String apellidos,
+    required String fechaNacimiento,
+    required SexoRama rama,
+    required String gradoId,
+    required bool patriaPotestad,
+    required bool aceptoAviso,
+    required bool consentimientoSalud,
+    String? tipoSangre,
+    String? alergias,
+  }) {
+    final tutor = state.tutorActual;
+    final ok = _hacer(() {
+      final s = state.motor.solicitarInscripcion(
+        (id) => SolicitudInscripcion(
+          id: id,
+          creadaEnIso: ahoraIso(),
+          tutorIdOpcional: tutor.id,
+          nombreTutor: tutor.nombreCompleto,
+          whatsappTutor: tutor.telefonoWhatsapp,
+          correoTutor: tutor.correo,
+          parentesco: tutor.parentesco,
+          nombre: nombre.trim(),
+          apellidos: apellidos.trim(),
+          fechaNacimientoIso: diaDeTexto(fechaNacimiento) ?? '',
+          rama: rama,
+          gradoIdOpcional: gradoId,
+          declaracionPatriaPotestad: patriaPotestad,
+          aceptoAviso: aceptoAviso,
+          consentimientoSalud: consentimientoSalud,
+          tipoSangreOpcional: consentimientoSalud ? tipoSangre : null,
+          alergiasOpcional: consentimientoSalud ? alergias : null,
+        ),
+      );
+      return 'Se mandó la solicitud de ${s.nombreCompleto}. La academia te confirma.';
+    });
+    if (ok) _mandarSiEsFamilia();
+    return ok;
+  }
+
+  void atenderSolicitud(String id, {required bool inscrita}) {
+    state.motor.atenderSolicitud(id, inscrita: inscrita);
+    _persistir(exito: inscrita ? null : 'Solicitud descartada.');
+  }
+
+  bool guardarSaludFamilia({
+    required String alumnoId,
+    required Map<String, String?> salud,
+    required bool autoriza,
+  }) {
+    final ok = _hacer(() {
+      state.motor.actualizarSaludDesdeFamilia(
+        alumnoId: alumnoId,
+        salud: salud,
+        autoriza: autoriza,
+      );
+      return 'Datos médicos guardados. Se mandan a la academia.';
+    });
+    if (ok) _mandarSiEsFamilia();
+    return ok;
+  }
 
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
@@ -1252,6 +1331,10 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     if (limpio.isEmpty) {
       return 'Escanea el código QR o pega el enlace de vinculación.';
     }
+    final appFamilia = ref.read(esAppFamiliaProvider);
+    const noEsAqui = 'Ese QR es de una familia: ábrelo en Mi Doyang Familia.';
+    // Se revisa antes de canjearlo, porque solo sirve una vez.
+    if (!appFamilia && EnlaceEntrada.esDeFamilia(limpio)) return noEsAqui;
     final enlace = EnlaceEntrada.leer(limpio) ??
         EnlaceEntrada(
           servidor: ConfigBackendDoyang.servidorFijoPorDefecto,
@@ -1265,6 +1348,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             enlace,
             nombreDispositivo: nombreDispositivo,
           );
+      if (appFamilia != (res.rol == 'tutor')) {
+        return appFamilia
+            ? 'Ese QR no es de una familia. Pide el tuyo en recepción.'
+            : noEsAqui;
+      }
       final mal = ref
           .read(conexionServidorProvider.notifier)
           .establecerSesionPorQr(
@@ -1281,13 +1369,19 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         'dueno' => RolUsuario.dueno,
         'instructor' => RolUsuario.instructor,
         'recepcion' => RolUsuario.recepcion,
+        'tutor' => RolUsuario.tutor,
         _ => null,
       };
       if (rolQr != null) {
         ref
             .read(conexionServidorProvider.notifier)
             .guardarTokenSesion(res.token, rolDeSesion: rolQr);
-        entrarConRolDeSesion(rolQr);
+        entrarConRolDeSesion(
+          rolQr,
+          tutorId: rolQr == RolUsuario.tutor
+              ? datosDeSesion(res.token).usuarioId.replaceFirst('tutor:', '')
+              : null,
+        );
       }
       _automaticaEnPausa = null;
       unawaited(sincronizarConServidorDoyang());
@@ -1304,6 +1398,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       generarQrDispositivo({
     String rolDestino = 'recepcion',
     String? instructorUsuarioId,
+    String? tutorId,
   }) =>
           _conSesion(
             (cliente, config, token) => cliente.pedirQrDispositivo(
@@ -1311,6 +1406,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
               token,
               rolDestino: rolDestino,
               instructorUsuarioId: instructorUsuarioId,
+              tutorId: tutorId,
             ),
           );
 
@@ -1423,8 +1519,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       return;
     }
     final cliente = ref.read(clienteRedDoyangProvider);
-    if (state.rolDeSesion == RolUsuario.instructor) {
-      return _sincronizarInstructor(cliente, config, silencioso);
+    if (state.rolDeSesion == RolUsuario.instructor ||
+        state.rolDeSesion == RolUsuario.tutor) {
+      return _sincronizarRecortado(
+        cliente,
+        config,
+        silencioso,
+        familia: state.rolDeSesion == RolUsuario.tutor,
+      );
     }
     final pendientes =
         state.motor.colaOutbox.where((e) => !e.sincronizado).length;
@@ -1507,14 +1609,15 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
 
   static const _eventosInstructorPorEnvio = 200;
 
-  /// El instructor manda su pase de lista y sus calificaciones, y baja lo que le
-  /// toca ver. Nunca sube el estado completo: su copia no trae dinero ni todos
-  /// los datos de las familias.
-  Future<void> _sincronizarInstructor(
+  /// El instructor manda su pase de lista y sus calificaciones; la familia, sus
+  /// solicitudes. Los dos bajan lo que les toca ver y nunca suben el estado
+  /// completo: su copia está recortada.
+  Future<void> _sincronizarRecortado(
     ClienteRedDoyang cliente,
     ConfigBackendDoyang config,
-    bool silencioso,
-  ) async {
+    bool silencioso, {
+    required bool familia,
+  }) async {
     var enviados = 0;
     final rechazos = <RechazoEnvio>[];
     String? falla;
@@ -1526,18 +1629,21 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         servidor: config.apiUrl,
         token: token,
         dispositivoId: '',
-        rol: 'instructor',
+        rol: familia ? 'tutor' : 'instructor',
         nombre: '',
         academiaId: datos.academiaId,
       );
-      final propia = identidadVistaInstructor(datos.academiaId, datos.usuarioId);
+      final propia = (familia ? identidadVistaFamilia : identidadVistaInstructor)(
+        datos.academiaId,
+        datos.usuarioId,
+      );
       final esSuya = state.motor.identidadServidorOpcional == propia;
       if (!esSuya &&
           !_sinEstrenar(state.motor) &&
           state.motor.colaOutbox.any((e) => !e.sincronizado)) {
         throw const ErrorRedDoyang(
           'Este aparato tiene datos de otra cuenta sin enviar. Entra con esa '
-          'cuenta y sincroniza antes de usarlo como instructor.',
+          'cuenta y sincroniza antes de usarlo con esta.',
           estado: 409,
         );
       }
@@ -1565,11 +1671,17 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       final actual = state.motor;
       // Lo marcado mientras llegaba la respuesta se manda en la siguiente vuelta.
       if (!esSuya || !actual.colaOutbox.any((e) => !e.sincronizado)) {
-        final nuevo = motorDesdeVistaInstructor(
+        if (familia && (vista['tutores'] as List<dynamic>? ?? const <dynamic>[]).isEmpty) {
+          throw const ErrorRedDoyang(
+            'Tu familia ya no aparece en la academia. Pregunta en recepción.',
+            estado: 404,
+          );
+        }
+        final nuevo = (familia ? motorDesdeVistaFamilia : motorDesdeVistaInstructor)(
           vista,
           academiaId: datos.academiaId,
           usuarioId: datos.usuarioId,
-          prefijo: esSuya ? actual.prefijoAparato : _prefijoInstructor(),
+          prefijo: esSuya ? actual.prefijoAparato : _prefijoAlAzar(familia ? 'FAM' : 'INS'),
           secuenciaInterna: esSuya ? actual.secuenciaInterna : 100,
           enviados: esSuya ? actual.colaOutbox : const <EventoOutbox>[],
         );
@@ -1581,7 +1693,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             throw StateError('se registró algo mientras llegaban los datos');
           }
         }
+        final hijo = state.hijoSeleccionadoId;
         _ponerMotor(nuevo);
+        if (familia && nuevo.alumnos.any((a) => a.id == hijo)) {
+          state = state.copyWith(hijoSeleccionadoId: hijo);
+        }
       }
     } on ErrorRedDoyang catch (e) {
       if (e.estado == 401) _automaticaEnPausa = config;
@@ -1613,11 +1729,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
-  /// Al azar: los ids de dos celulares de instructores no pueden repetirse.
-  static String _prefijoInstructor() {
+  /// Al azar: los ids de dos celulares no pueden repetirse.
+  static String _prefijoAlAzar(String inicio) {
     const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final azar = math.Random.secure();
-    return 'INS${List<String>.generate(8, (_) => letras[azar.nextInt(letras.length)]).join()}';
+    return '$inicio${List<String>.generate(8, (_) => letras[azar.nextInt(letras.length)]).join()}';
   }
 
   static bool _esRecepcion(RolUsuario rol) =>
@@ -1686,7 +1802,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       desde: motor.ultimaSecuenciaCambiosRemotos,
     );
     final identidad = paquete.identidadServidor;
-    if (esVistaInstructor(motor)) {
+    if (esVistaInstructor(motor) || esVistaFamilia(motor)) {
       // Aquí entró antes un instructor: su copia está recortada y nunca debe
       // reemplazar los datos completos del servidor.
       if (motor.colaOutbox.any((e) => !e.sincronizado)) {
@@ -2695,6 +2811,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         exito:
             'Pedido de ${pedido.nombreProductoSnapshot} registrado. Cargo enviado a caja.',
       );
+      _mandarSiEsFamilia();
       return pedido;
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));
@@ -2739,6 +2856,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         exito:
             'Alumno inscrito al torneo con responsiva digital firmada. Cuota enviada a caja.',
       );
+      _mandarSiEsFamilia();
       return insc;
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));

@@ -76,10 +76,7 @@ typedef QrSinodal = ({
 /// Sesión de la tablet y, junto con ella, lo que le toca ver.
 typedef EntradaSinodal = ({SesionDispositivo sesion, Map<String, dynamic>? vista});
 
-/// Habla con el servidor de la academia, que corre en la computadora.
-///
-/// - La tablet del sinodal (y luego los celulares) usan su [SesionDispositivo].
-/// - La computadora de recepción usa usuario y contraseña de [ConfigBackendDoyang].
+/// Una cuenta con correo de la academia.
 class CuentaAcademia {
   final String id;
   final String nombre;
@@ -110,6 +107,10 @@ class CuentaAcademia {
       };
 }
 
+/// Habla con el servidor de la academia, que corre en la computadora.
+///
+/// - La tablet del sinodal (y luego los celulares) usan su [SesionDispositivo].
+/// - La computadora de recepción usa usuario y contraseña de [ConfigBackendDoyang].
 class ClienteRedDoyang {
   const ClienteRedDoyang();
 
@@ -484,6 +485,7 @@ class ClienteRedDoyang {
     String token, {
     String rolDestino = 'recepcion',
     String? instructorUsuarioId,
+    String? tutorId,
   }) async {
     final json = await _pedir(
       'POST',
@@ -494,6 +496,7 @@ class ClienteRedDoyang {
         'tipo': 'dispositivo',
         'rolDestino': rolDestino,
         'instructorUsuarioId': ?instructorUsuarioId,
+        'tutorId': ?tutorId,
       },
     );
     final codigo = '${json['codigo'] ?? ''}';
@@ -563,13 +566,18 @@ class ClienteRedDoyang {
   }
 
   /// Genera o renueva el código QR público de inscripción de la academia.
-  Future<String> pedirQrInscripcion(String apiUrl, String token) async {
+  /// El mismo código sigue sirviendo hasta que se pide [renovar].
+  Future<String> pedirQrInscripcion(
+    String apiUrl,
+    String token, {
+    bool renovar = false,
+  }) async {
     final json = await _pedir(
       'POST',
       '${_base(apiUrl)}/api/v1/familia/qr-inscripcion',
       token: token,
       debeTraer: 'codigo',
-      cuerpo: const <String, dynamic>{},
+      cuerpo: <String, dynamic>{'renovar': renovar},
     );
     return '${json['codigo'] ?? ''}';
   }

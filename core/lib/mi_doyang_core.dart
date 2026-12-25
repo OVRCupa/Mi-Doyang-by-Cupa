@@ -9,6 +9,7 @@ export 'src/academia.dart';
 export 'src/caja_tickets.dart';
 export 'src/calendario.dart';
 export 'src/cobranza.dart';
+export 'src/solicitudes.dart';
 export 'src/dia_examen.dart';
 export 'src/equipo.dart';
 export 'src/escpos_ticket.dart';
