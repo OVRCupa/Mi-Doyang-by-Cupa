@@ -7,7 +7,7 @@
 - **Descuento por hermanos:** en Ajustes › Mensualidad y descuentos se elige porcentaje o cantidad fija para el 2.° hermano y para el 3.° y los demás. El cobro dice cuánto se descontó.
 - **Corregido:** el ingreso mensual estimado ya cuenta becas y cuotas especiales, y ya no suma a los alumnos inactivos.
 - **Corregido:** un torneo sin costo dejaba un cargo pendiente de $0.00.
-- **Servidor (falta publicarlo):** la familia ve en su app la cuota de sus hijos; el instructor no.
+- **Servidor (publicado el 25 dic):** la familia ve en su app la cuota de sus hijos; el instructor no.
 - Pruebas: core 160, app 217, app de familia 1, backend 64.
 
 ## [Sin publicar] · Familias con datos reales (24 dic)
