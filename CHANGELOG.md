@@ -1,6 +1,6 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
-## [Sin publicar] · Becas y cuotas especiales (25 dic)
+## [1.14.0] · Becas y cuotas especiales (25 dic)
 - **Beca o cuota especial:** por alumno y por separado en mensualidad, examen y torneo: paga lo normal, está becado (no paga) u otro monto. Se cambia en la ficha del alumno o en Recepción › Caja › "Becas y cuotas", que también dice quiénes la tienen. Solo el dueño la cambia y queda en la bitácora.
 - **Cobros anteriores:** no cambian solos. Si el alumno ya debía algo, el dueño puede marcar que también se ajuste. Lo que ya tiene pagos nunca se toca.
 - **Examen y torneo:** el becado queda inscrito sin deber nada y el cargo dice "(Becado)". Antes de inscribir se ve cuánto va a pagar.
@@ -10,7 +10,7 @@
 - **Servidor (publicado el 25 dic):** la familia ve en su app la cuota de sus hijos; el instructor no.
 - Pruebas: core 160, app 217, app de familia 1, backend 64.
 
-## [Sin publicar] · Familias con datos reales (24 dic)
+## [1.14.0] · Familias con datos reales (24 dic)
 - **Acceso de la familia:** en la ficha del alumno, "Dar acceso a la familia" muestra un QR o enlace personal (una vez, 3 días). Abre el portal web o la app Mi Doyang Familia. Ya no se entra con el código por teléfono.
 - **App de la familia:** baja solo los datos de sus hijos, manda pedidos, torneos, datos médicos (con permiso) y solicitudes de inscripción, y al cerrar sesión borra todo del celular.
 - **Solicitudes de inscripción:** llegan a Integrantes, desde el QR público o desde la app. Recepción las revisa ya llenas e inscribe, o las descarta. Antes se perdían al sincronizar.
@@ -20,17 +20,17 @@
 - **Publicado el 25 dic:** el servidor y el portal web de familias.
 - Pruebas: core 152, app 213, app de familia 1, backend 63.
 
-## [Sin publicar] · Recibos, Nómina y cuenta de instructor (24 dic)
+## [1.14.0] · Recibos, Nómina y cuenta de instructor (24 dic)
 - **Recibos:** en Windows el comprobante ya abre (salía en blanco) y trae el botón "Imprimir o guardar PDF"; en Android se abre el menú para imprimir, guardar o mandar el PDF. El archivo para impresora térmica ya se descarga.
 - **Recibo por WhatsApp:** ya no abre además la ventana de impresión, y avisa si la familia no tiene WhatsApp.
 - **Nómina:** tocar un puesto abre "Editar puesto" para cambiar el nombre o desactivarlo; antes se desactivaba al primer toque y la pantalla fallaba. Agregar puesto o personal dice qué dato falta.
 - **Formato de examen:** guardar ya no marca error al cerrar.
 - **Cuenta de instructor:** entra con su correo, baja los datos reales sin dinero y manda su pase de lista y sus calificaciones. Su copia recortada nunca reemplaza los datos del servidor.
 - **Cuentas con correo:** recepción e instructor ya no quedan con las funciones del dueño. Una cuenta de familia no abre la app de la academia.
-- **Servidor (falta publicarlo):** solo dueño y recepción traen los cambios de la academia, y cada rol solo puede mandar lo suyo.
+- **Servidor (publicado el 24 dic):** solo dueño y recepción traen los cambios de la academia, y cada rol solo puede mandar lo suyo.
 - Pruebas: core 144, app 204, backend 55.
 
-## [Sin publicar] · Autorización del tutor y aviso de privacidad (21 dic)
+## [1.14.0] · Autorización del tutor y aviso de privacidad (21 dic)
 - **Aviso de privacidad:** enlace a ovrcupa.com/legal en el alta de alumnos, el registro de familias y Ajustes.
 - **Alta de alumnos:** el tutor marca la patria potestad y el aviso; nada viene marcado. Los datos médicos solo se piden y guardan si el tutor da su permiso.
 - **Registro de familias:** las casillas obligatorias y la carta responsiva del torneo ya no vienen marcadas; sin la responsiva no se puede inscribir.
