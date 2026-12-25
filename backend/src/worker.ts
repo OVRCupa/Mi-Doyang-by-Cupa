@@ -5,7 +5,8 @@
 // @ts-ignore - dependencia instalada en backend
 import { neon } from '@neondatabase/serverless';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
+import { validarPermisoRolOperacion } from './permisos.ts';
+import { esRolAdministrativo, filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
 import {
   buscarConvocatoria,
   ponerCambiosRecientes,
@@ -586,6 +587,10 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
       }
 
       if (request.method === 'GET' && ruta === '/api/v1/sync/cambios') {
+        // Trae cobros, sueldos y expedientes de todas las familias.
+        if (!esRolAdministrativo(sesion.rol)) {
+          return json({ error: 'Acceso denegado: solo la computadora de la academia trae los cambios.' }, 403, env, origin);
+        }
         const desde = Number(url.searchParams.get('desde') ?? '0') || 0;
         const rows = await sql`
           SELECT secuencia, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso
@@ -790,6 +795,16 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
           const creadoEnIso = String(ev.creadoEnIso ?? new Date().toISOString());
           if (!evId || !tipo) {
             if (evId) rechazados.push({ id: evId, codigo: 'DATOS_INVALIDOS', motivo: 'Evento inválido.' });
+            continue;
+          }
+          try {
+            validarPermisoRolOperacion(sesion.rol, tipo);
+          } catch {
+            rechazados.push({
+              id: evId,
+              codigo: 'PERMISO_DENEGADO',
+              motivo: 'tu cuenta no tiene permiso para ese cambio',
+            });
             continue;
           }
           const yaExiste = await sql`

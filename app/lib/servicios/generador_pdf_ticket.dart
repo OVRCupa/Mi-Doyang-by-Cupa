@@ -209,6 +209,21 @@ class GeneradorPdfTicket {
     required String nombreTutor,
     required String nombreAlumno,
     required String mensaje,
+  }) =>
+      compartirPdf(
+        ticket: ticket,
+        academia: academia,
+        nombreTutor: nombreTutor,
+        nombreAlumno: nombreAlumno,
+        mensaje: mensaje,
+      );
+
+  static Future<void> compartirPdf({
+    required TicketPago ticket,
+    required AcademiaConfig academia,
+    required String nombreTutor,
+    required String nombreAlumno,
+    String? mensaje,
   }) async {
     final ruta = await guardarArchivo(
       ticket: ticket,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import 'cliente_red_doyang_web.dart'
@@ -21,6 +23,24 @@ class ErrorRedDoyang implements Exception {
 
   @override
   String toString() => mensaje;
+}
+
+/// Quién entró, según el token que dio el servidor. Solo sirve para elegir la
+/// pantalla: los permisos los revisa el servidor.
+({String rol, String usuarioId, String academiaId}) datosDeSesion(String token) {
+  try {
+    final partes = token.split('.');
+    final json = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(partes[1]))),
+    ) as Map<String, dynamic>;
+    return (
+      rol: '${json['rol'] ?? ''}',
+      usuarioId: '${json['sub'] ?? ''}',
+      academiaId: '${json['academiaId'] ?? ''}',
+    );
+  } on Object {
+    return (rol: '', usuarioId: '', academiaId: '');
+  }
 }
 
 /// Lo que regresa `GET /api/v1/sync/cambios`.

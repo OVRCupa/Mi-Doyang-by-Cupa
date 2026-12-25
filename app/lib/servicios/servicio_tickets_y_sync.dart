@@ -40,6 +40,7 @@ class ConfigBackendDoyang {
           (correo.trim().isNotEmpty && password.isNotEmpty));
 }
 
+/// Los dos métodos regresan el aviso para la pantalla: qué se hizo y dónde quedó.
 class ExportadorComprobantesLocal {
   static Future<String> guardarComprobanteHtml({
     required TicketPago ticket,

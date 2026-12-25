@@ -349,6 +349,14 @@ const GRUPO_ACADEMIA = [
   'id',
   'academiaId',
   'nombre',
+  'nivel',
+  'ramaOpcional',
+  'diasTexto',
+  'horarioPorDia',
+  'instructorId',
+  'instructoresIds',
+  'alumnosIds',
+  // Nombres de versiones anteriores de la app.
   'rama',
   'dias',
   'horaInicio',
@@ -370,9 +378,11 @@ function vistaInstructor(snapshot: Fila, instructorUsuarioId?: string): Fila {
   );
 
   const gruposTodos = lista(snapshot.gruposAcademia);
-  const gruposDelInstructor = instructorUsuarioId
-    ? gruposTodos.filter((g) => texto(g.instructorId) === instructorUsuarioId)
-    : gruposTodos;
+  const loDa = (g: Fila) =>
+    texto(g.instructorId) === instructorUsuarioId ||
+    texto(g.instructorIdOpcional) === instructorUsuarioId ||
+    (Array.isArray(g.instructoresIds) && g.instructoresIds.includes(instructorUsuarioId));
+  const gruposDelInstructor = instructorUsuarioId ? gruposTodos.filter(loDa) : gruposTodos;
   const idsAlumnosEnMisGrupos = new Set<string>();
   for (const g of gruposDelInstructor) {
     const ids = Array.isArray(g.alumnosIds) ? g.alumnosIds : [];
@@ -394,10 +404,12 @@ function vistaInstructor(snapshot: Fila, instructorUsuarioId?: string): Fila {
   });
   const idsAlumnos = new Set(alumnos.map((a) => texto(a.id)));
   const visible = (f: Fila) => idsAlumnos.has(texto(f.alumnoId));
+  // La app todavía no liga los grupos con la cuenta del instructor. Si ninguno
+  // es suyo ve todos, para poder pasar lista; los datos de salud siguen ocultos.
   const gruposAcademia = recortarTodos(
     snapshot.gruposAcademia,
     GRUPO_ACADEMIA,
-    (g) => !instructorUsuarioId || texto(g.instructorIdOpcional) === instructorUsuarioId,
+    (g) => gruposDelInstructor.length === 0 || gruposDelInstructor.includes(g),
   );
   const misGruposIds = new Set(gruposAcademia.map((g) => texto(g.id)).filter(Boolean));
   const eventosCalendario = lista(snapshot.eventosCalendario).filter((e) => {

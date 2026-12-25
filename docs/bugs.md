@@ -735,3 +735,37 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 - Qué pasaba: el aviso "Bloque 1 firmado" empujaba las tarjetas y desaparecía con la primera nota del bloque 2. Todo subía un renglón y el siguiente toque podía poner otra calificación. El aviso de cambio de fila también movía los botones.
 - Prueba que lo demuestra: `app/test/sinodal_test.dart` y `app/test/calificar_por_fila_test.dart`
 
+---
+
+### BUG-079 · [RESUELTO] · [Severidad: Alta] · El comprobante de pago abría en blanco
+- Qué pasaba: en Windows se abría con una dirección `data:` que Electron no carga, y el archivo térmico se armaba pero no se guardaba. En Android quedaba en una carpeta temporal que el usuario no ve.
+- Cómo se comprobó: con la versión web dentro de Electron 45.5.0, abre la ventana, genera el PDF y descarga el archivo térmico. En Android falta probarlo en un celular.
+
+---
+
+### BUG-080 · [RESUELTO] · [Severidad: Media] · Desactivar un puesto rompía la pantalla de Nómina
+- Qué pasaba: el puesto elegido seguía siendo uno inactivo y la lista fallaba. Además un toque lo desactivaba sin preguntar.
+- Prueba que lo demuestra: `app/test/nomina_y_recibo_test.dart`
+
+---
+
+### BUG-081 · [RESUELTO] · [Severidad: Baja] · Error al cerrar "Formato de examen"
+- Qué pasaba: el campo de texto se destruía mientras el diálogo todavía se cerraba.
+- Prueba que lo demuestra: `app/test/nomina_y_recibo_test.dart`
+
+---
+
+### BUG-082 · [RESUELTO] · [Severidad: Alta] · El instructor no podía sincronizar y quedaba como dueño
+- Qué pasaba: al entrar con correo la app no leía el rol, y la primera sincronización fallaba antes de mandar nada. Lo mismo dejaba a recepción con funciones de dueño.
+- Prueba que lo demuestra: `app/test/instructor_sincroniza_test.dart` y `core/test/evaluacion_de_tatami_test.dart`
+
+---
+
+### BUG-083 · [CORREGIDO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Crítica] · Cualquier cuenta podía leer los cambios de toda la academia
+- Qué pasa: en el servidor de la nube, `GET /sync/cambios` no revisaba el rol: una cuenta de familia, instructor o sinodal podía leer cobros, sueldos y expedientes, y mandar cambios que no le tocan. El servidor local sí lo revisaba.
+- Prueba que lo demuestra: `backend/test/worker_permisos.test.ts`
+
+---
+
+### BUG-084 · [ABIERTO] · [Severidad: Alta] · El servidor de la nube da el mismo prefijo a dos aparatos
+- Qué pasa: `/aparatos/prefijo` regresa siempre el sugerido. Dos cajas pueden quedar como `CAJA1` y repetir folios o ids; el segundo cambio con el mismo id se da por recibido sin guardarse. El servidor local sí reparte prefijos distintos.

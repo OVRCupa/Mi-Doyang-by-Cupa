@@ -98,10 +98,12 @@ String generarComprobanteHtmlImprimible({
   .sello { border: 2px solid $colorSello; color: $colorSello; font-weight: bold; padding: 2px 8px; font-size: 13px; }
   pre { margin: 0; font-size: 12px; line-height: 1.4; white-space: pre-wrap; }
   .qr { margin-top: 14px; padding-top: 10px; border-top: 1px dashed #4A5260; font-size: 11px; color: #4A5260; word-break: break-all; }
-  @media print { body { background: #FFFFFF; padding: 0; } .ticket { border: none; max-width: 80mm; } }
+  .imprimir { display: block; margin: 0 auto 16px; min-height: 48px; padding: 0 24px; font: bold 15px sans-serif; color: #FFFFFF; background: #14181F; border: 0; border-radius: 8px; cursor: pointer; }
+  @media print { body { background: #FFFFFF; padding: 0; } .ticket { border: none; max-width: 80mm; } .imprimir { display: none; } }
 </style>
 </head>
 <body>
+  <button class="imprimir" onclick="window.print()">Imprimir o guardar PDF</button>
   <div class="ticket">
     <div class="brand">$logoHtml</div>
     <div class="academy-name">${_escaparHtml(academia.nombre)}</div>

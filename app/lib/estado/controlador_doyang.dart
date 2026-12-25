@@ -11,6 +11,7 @@ import '../servicios/cliente_red_doyang.dart';
 import '../servicios/servicio_tickets_y_sync.dart';
 import 'almacen_doyang.dart';
 import 'conexion_servidor.dart';
+import 'vista_instructor.dart';
 
 export 'conexion_servidor.dart';
 
@@ -1126,7 +1127,22 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       final token = await ref
           .read(clienteRedDoyangProvider)
           .iniciarSesionComputadora(ref.read(conexionServidorProvider));
-      ref.read(conexionServidorProvider.notifier).guardarTokenSesion(token);
+      final rol = datosDeSesion(token).rol;
+      if (rol == 'tutor') {
+        return 'Esa cuenta es de una familia: entra desde la app Mi Doyang Familia.';
+      }
+      // Antes, una cuenta de recepción o de instructor quedaba como dueño.
+      final rolLimitado = switch (rol) {
+        'instructor' => RolUsuario.instructor,
+        'recepcion' => RolUsuario.recepcion,
+        _ => null,
+      };
+      ref.read(conexionServidorProvider.notifier).guardarTokenSesion(
+            token,
+            rolDeSesion:
+                rolLimitado ?? (rol == 'dueno' ? RolUsuario.dueno : null),
+          );
+      if (rolLimitado != null) entrarConRolDeSesion(rolLimitado);
       return null;
     } on Object catch (e) {
       return mensajeDeError(e);
@@ -1267,6 +1283,9 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       return;
     }
     final cliente = ref.read(clienteRedDoyangProvider);
+    if (state.rolDeSesion == RolUsuario.instructor) {
+      return _sincronizarInstructor(cliente, config, silencioso);
+    }
     final pendientes =
         state.motor.colaOutbox.where((e) => !e.sincronizado).length;
     var resultado = const ResultadoCambiosRemotos(
@@ -1346,6 +1365,121 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     }
   }
 
+  static const _eventosInstructorPorEnvio = 200;
+
+  /// El instructor manda su pase de lista y sus calificaciones, y baja lo que le
+  /// toca ver. Nunca sube el estado completo: su copia no trae dinero ni todos
+  /// los datos de las familias.
+  Future<void> _sincronizarInstructor(
+    ClienteRedDoyang cliente,
+    ConfigBackendDoyang config,
+    bool silencioso,
+  ) async {
+    var enviados = 0;
+    final rechazos = <RechazoEnvio>[];
+    String? falla;
+    try {
+      final token = await cliente.iniciarSesionComputadora(config);
+      _automaticaEnPausa = null;
+      final datos = datosDeSesion(token);
+      final sesion = SesionDispositivo(
+        servidor: config.apiUrl,
+        token: token,
+        dispositivoId: '',
+        rol: 'instructor',
+        nombre: '',
+        academiaId: datos.academiaId,
+      );
+      final propia = identidadVistaInstructor(datos.academiaId, datos.usuarioId);
+      final esSuya = state.motor.identidadServidorOpcional == propia;
+      if (!esSuya &&
+          !_sinEstrenar(state.motor) &&
+          state.motor.colaOutbox.any((e) => !e.sincronizado)) {
+        throw const ErrorRedDoyang(
+          'Este aparato tiene datos de otra cuenta sin enviar. Entra con esa '
+          'cuenta y sincroniza antes de usarlo como instructor.',
+          estado: 409,
+        );
+      }
+      if (esSuya) {
+        final motor = state.motor;
+        while (true) {
+          final lote = motor.colaOutbox
+              .where((e) => !e.sincronizado)
+              .take(_eventosInstructorPorEnvio)
+              .toList();
+          if (lote.isEmpty) break;
+          final r = await cliente.enviarEventos(sesion, lote);
+          motor.marcarOutboxSincronizado(idsEventos: r.aceptados);
+          for (final x in r.rechazados) {
+            motor.apartarEventoRechazado(x.id, x.motivo);
+          }
+          enviados += r.aceptados.length;
+          rechazos.addAll(r.rechazados);
+          if (r.aceptados.isEmpty && r.rechazados.isEmpty) break;
+        }
+        motor.limpiarOutboxConfirmado();
+      }
+      final vista = await cliente.miVista(sesion);
+      if (!ref.mounted) return;
+      final actual = state.motor;
+      // Lo marcado mientras llegaba la respuesta se manda en la siguiente vuelta.
+      if (!esSuya || !actual.colaOutbox.any((e) => !e.sincronizado)) {
+        final nuevo = motorDesdeVistaInstructor(
+          vista,
+          academiaId: datos.academiaId,
+          usuarioId: datos.usuarioId,
+          prefijo: esSuya ? actual.prefijoAparato : _prefijoInstructor(),
+          secuenciaInterna: esSuya ? actual.secuenciaInterna : 100,
+          enviados: esSuya ? actual.colaOutbox : const <EventoOutbox>[],
+        );
+        if (!esSuya) {
+          final aqui = jsonEncode(actual.toJson());
+          await ref.read(almacenDoyangProvider).apartarCopia();
+          if (!ref.mounted) return;
+          if (jsonEncode(state.motor.toJson()) != aqui) {
+            throw StateError('se registró algo mientras llegaban los datos');
+          }
+        }
+        _ponerMotor(nuevo);
+      }
+    } on ErrorRedDoyang catch (e) {
+      if (e.estado == 401) _automaticaEnPausa = config;
+      if (!(silencioso && e.sinConexion)) {
+        falla = e.sinConexion ? 'Sin conexión con el servidor.' : e.mensaje;
+      }
+    } on Object catch (e) {
+      falla = 'No se pudo sincronizar: ${mensajeDeError(e)}';
+    }
+    if (!ref.mounted) return;
+    if (falla != null || rechazos.isNotEmpty) {
+      _persistir(
+        error: <String>[
+          if (rechazos.isNotEmpty)
+            'El servidor no aceptó ${rechazos.length} cambio(s): '
+                '${rechazos.first.motivo}.',
+          if (falla != null) '$falla Lo registrado sigue guardado en este aparato.',
+        ].join(' '),
+      );
+    } else if (!silencioso) {
+      _persistir(
+        exito: enviados == 0
+            ? 'Todo está al día con la academia.'
+            : 'Se enviaron $enviados cambio(s) a la academia.',
+      );
+    } else {
+      await _guardarEnDisco();
+      if (ref.mounted) state = state.copyWith();
+    }
+  }
+
+  /// Al azar: los ids de dos celulares de instructores no pueden repetirse.
+  static String _prefijoInstructor() {
+    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final azar = math.Random.secure();
+    return 'INS${List<String>.generate(8, (_) => letras[azar.nextInt(letras.length)]).join()}';
+  }
+
   static bool _esRecepcion(RolUsuario rol) =>
       rol == RolUsuario.dueno || rol == RolUsuario.recepcion;
 
@@ -1407,6 +1541,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       desde: motor.ultimaSecuenciaCambiosRemotos,
     );
     final identidad = paquete.identidadServidor;
+    if (esVistaInstructor(motor)) {
+      // Aquí entró antes un instructor: su copia está recortada y nunca debe
+      // reemplazar los datos completos del servidor.
+      if (motor.colaOutbox.any((e) => !e.sincronizado)) {
+        await cliente.subirEstado(config, token, motor, conEstado: false);
+      }
+      final completo =
+          await cliente.traerEstado(config, token, motor.academia.id);
+      if (!ref.mounted) return false;
+      if (completo == null) {
+        throw const ErrorRedDoyang(
+          'El servidor todavía no tiene los datos de la academia. Sincroniza '
+          'primero la computadora de recepción.',
+          estado: 409,
+        );
+      }
+      await _adoptar(completo, identidad);
+      return ref.mounted;
+    }
     // La identidad cambia cuando alguien empieza sin datos de ejemplo. Si fue
     // este equipo, sigue siendo su servidor; los demás tienen que elegir.
     final esElMismo = identidad == motor.identidadServidorOpcional ||
@@ -2535,34 +2688,29 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           .where((a) => alumnoIds.contains(a.id))
           .map((a) => a.nombreCompleto)
           .toList();
-      final ruta = await ExportadorComprobantesLocal.guardarComprobanteHtml(
+      final aviso = await ExportadorComprobantesLocal.guardarComprobanteHtml(
         ticket: ticket,
         academia: motor.academia,
         nombreTutor: tutor?.nombreCompleto,
         nombreAlumno: nombresAlumnos.isEmpty ? null : nombresAlumnos.join(', '),
         nombreCajero: state.rolActivo.name,
       );
-      _persistir(
-        exito: 'Comprobante HTML/PDF guardado: $ruta',
-      );
+      _persistir(exito: aviso);
     } on Object catch (e) {
-      _persistir(error: 'No se pudo exportar el comprobante: $e');
+      _persistir(error: 'No se pudo abrir el comprobante: ${mensajeDeError(e)}');
     }
   }
 
   Future<void> exportarTicketEscPos(TicketPago ticket) async {
     try {
-      final ruta = await ExportadorComprobantesLocal.guardarComprobanteEscPos(
+      final aviso = await ExportadorComprobantesLocal.guardarComprobanteEscPos(
         ticket: ticket,
         academia: state.motor.academia,
         anchoColumnas: state.anchoTicketColumnas,
       );
-      _persistir(
-        exito:
-            'Archivo térmico ESC/POS (${state.anchoTicketColumnas} col) listo: $ruta',
-      );
+      _persistir(exito: aviso);
     } on Object catch (e) {
-      _persistir(error: 'No se pudo generar el ticket ESC/POS: $e');
+      _persistir(error: 'No se pudo generar el ticket ESC/POS: ${mensajeDeError(e)}');
     }
   }
 

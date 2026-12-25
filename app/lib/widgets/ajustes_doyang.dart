@@ -1107,8 +1107,7 @@ void _abrirModalFormatoExamen(
   AcademiaConfig acad,
   ControladorDoyang ctrl,
 ) {
-  final afiliacionCtrl =
-      TextEditingController(text: acad.afiliacionTextoOpcional ?? '');
+  var afiliacion = acad.afiliacionTextoOpcional ?? '';
   var logo1 = acad.afiliacionLogo1Base64Opcional;
   var logo2 = acad.afiliacionLogo2Base64Opcional;
   var plantilla = acad.plantillaFormatoBase64Opcional;
@@ -1137,9 +1136,10 @@ void _abrirModalFormatoExamen(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                TextField(
+                TextFormField(
                   key: const Key('input-afiliacion-texto'),
-                  controller: afiliacionCtrl,
+                  initialValue: afiliacion,
+                  onChanged: (v) => afiliacion = v,
                   maxLines: 2,
                   decoration: const InputDecoration(
                     labelText: 'Afiliación o asociación (opcional)',
@@ -1229,7 +1229,7 @@ void _abrirModalFormatoExamen(
             key: const Key('btn-guardar-formato-examen'),
             onPressed: () {
               ctrl.guardarAfiliacionYPlantilla(
-                afiliacionTextoOpcional: afiliacionCtrl.text.trim(),
+                afiliacionTextoOpcional: afiliacion.trim(),
                 afiliacionLogo1Base64Opcional: logo1,
                 afiliacionLogo2Base64Opcional: logo2,
                 plantillaFormatoBase64Opcional: plantilla,
@@ -1242,7 +1242,7 @@ void _abrirModalFormatoExamen(
         ],
       ),
     ),
-  ).whenComplete(afiliacionCtrl.dispose);
+  );
 }
 
 void _abrirPantallaEscalafon(

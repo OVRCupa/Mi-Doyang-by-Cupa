@@ -217,6 +217,9 @@ class MotorDoyang {
 
   int _secuenciaInterna;
 
+  /// Último consecutivo de ids que usó este aparato.
+  int get secuenciaInterna => _secuenciaInterna;
+
   /// Última secuencia de cambios de tablets y celulares que esta computadora
   /// ya trajo del servidor. La siguiente vez pide solo lo que llegó después.
   int ultimaSecuenciaCambiosRemotos;
@@ -4365,13 +4368,44 @@ class MotorDoyang {
       throw StateError('la calificación era de otro alumno');
     }
     final cambioJson = cambio.payload['cambio'];
-    if (cambioJson is! Map) {
+    final completa = cambio.payload['evaluacionOpcional'];
+    if (cambioJson is! Map && completa is! Map) {
       throw StateError('la calificación llegó vacía');
     }
     if (insc.falto) {
       throw StateError('${obtenerAlumnoPorId(insc.alumnoId).nombreCompleto} está marcado como ausente');
     }
     final fecha = cambio.creadoEnIso;
+    if (cambioJson is! Map) {
+      // Desde Tatami llega la hoja completa del alumno, no solo un rubro.
+      final hoja =
+          EvaluacionExamen.fromJson(Map<String, dynamic>.from(completa as Map));
+      final previa = insc.evaluacionOpcional;
+      _guardarEvaluacionParcial(
+        idx,
+        EvaluacionExamen(
+          calificaciones: <SeccionExamen, double>{
+            ...?previa?.calificaciones,
+            ...hoja.calificaciones,
+          },
+          notasPorSeccion: <SeccionExamen, String>{
+            ...?previa?.notasPorSeccion,
+            ...hoja.notasPorSeccion,
+          },
+          observaciones: hoja.observaciones.trim().isEmpty
+              ? (previa?.observaciones ?? '')
+              : hoja.observaciones,
+          trazosSPenJsonOpcional:
+              hoja.trazosSPenJsonOpcional ?? previa?.trazosSPenJsonOpcional,
+          // Aprobar sin calificar es solo del dueño.
+          dictamenManualOpcional: cambio.rolOrigen == 'dueno'
+              ? hoja.dictamenManualOpcional
+              : previa?.dictamenManualOpcional,
+          evaluadoEnIso: fecha,
+        ),
+      );
+      return;
+    }
     // Se suma a lo que ya había: otra tablet o esta computadora pudieron
     // calificar otras secciones del mismo alumno.
     _guardarEvaluacionParcial(

@@ -2001,7 +2001,15 @@ $conceptos
 Total pagado: ${formatearMxn(ticket.totalPagadoCentavos)}''';
 
     await Clipboard.setData(ClipboardData(text: mensaje));
-    await ctrl.exportarTicketImprimible(ticket);
+    if (tel10 == null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'La familia no tiene WhatsApp registrado. El recibo se copió para que lo pegues.',
+          ),
+        ),
+      );
+    }
     if (tutor != null) {
       await GeneradorPdfTicket.compartirPdfWhatsApp(
         ticket: ticket,
@@ -2878,6 +2886,84 @@ String _etiquetaEstadoEquipo(EstadoEntregaEquipo estado) {
   }
 }
 
+class _DialogoPuesto extends StatefulWidget {
+  final PuestoPersonal puesto;
+
+  /// Personas activas con este puesto.
+  final int personas;
+
+  const _DialogoPuesto({required this.puesto, required this.personas});
+
+  @override
+  State<_DialogoPuesto> createState() => _DialogoPuestoState();
+}
+
+class _DialogoPuestoState extends State<_DialogoPuesto> {
+  late final _nombre = TextEditingController(text: widget.puesto.nombre);
+  String? _error;
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activo = widget.puesto.activo;
+    return AlertDialog(
+      title: const Text('Editar puesto'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              key: const Key('input-editar-puesto'),
+              controller: _nombre,
+              decoration: InputDecoration(labelText: 'Nombre', errorText: _error),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              !activo
+                  ? 'Está inactivo: no aparece al agregar personal.'
+                  : widget.personas == 0
+                      ? 'Si lo desactivas, ya no aparece al agregar personal.'
+                      : 'Lo tienen ${widget.personas} persona(s). Si lo desactivas, '
+                          'conservan su puesto, pero ya no aparece al agregar personal.',
+              style: TipografiaDoyang.metadato(),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        TextButton(
+          key: const Key('btn-alternar-puesto'),
+          onPressed: () => Navigator.of(context)
+              .pop((nombre: widget.puesto.nombre, activo: !activo)),
+          child: Text(activo ? 'Desactivar' : 'Activar'),
+        ),
+        FilledButton(
+          key: const Key('btn-guardar-nombre-puesto'),
+          onPressed: () {
+            final nombre = _nombre.text.trim();
+            if (nombre.isEmpty) {
+              setState(() => _error = 'Escribe el nombre del puesto.');
+              return;
+            }
+            Navigator.of(context).pop((nombre: nombre, activo: activo));
+          },
+          child: const Text('Guardar nombre'),
+        ),
+      ],
+    );
+  }
+}
+
 class _SeccionNominaYPuestos extends StatefulWidget {
   final EstadoAppDoyang estado;
   final ControladorDoyang ctrl;
@@ -2894,6 +2980,27 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
   final _sueldoCtrl = TextEditingController();
   String? _puestoId;
   PeriodoSueldo _periodo = PeriodoSueldo.semanal;
+  String? _errorPuesto;
+  String? _errorPersona;
+  String? _errorSueldo;
+
+  Future<void> _editarPuesto(PuestoPersonal puesto) async {
+    final cambio = await showDialog<({String nombre, bool activo})>(
+      context: context,
+      builder: (_) => _DialogoPuesto(
+        puesto: puesto,
+        personas: widget.estado.motor.personalAcademia
+            .where((p) => p.activo && p.puestoId == puesto.id)
+            .length,
+      ),
+    );
+    if (cambio == null || !mounted) return;
+    widget.ctrl.guardarPuestoPersonal(
+      id: puesto.id,
+      nombre: cambio.nombre,
+      activo: cambio.activo,
+    );
+  }
 
   @override
   void dispose() {
@@ -2908,7 +3015,11 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
     final motor = widget.estado.motor;
     final puestos = motor.puestosPersonal;
     final personal = motor.personalAcademia;
-    final puestoSeleccionado = _puestoId ?? (puestos.isNotEmpty ? puestos.first.id : null);
+    final activos = puestos.where((p) => p.activo).toList();
+    // El elegido pudo quedar inactivo: se pasa al primero que siga activo.
+    final puestoSeleccionado = activos.any((p) => p.id == _puestoId)
+        ? _puestoId
+        : activos.firstOrNull?.id;
 
     return SingleChildScrollView(
       child: Column(
@@ -2916,7 +3027,7 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
         children: <Widget>[
           _TarjetaSeccion(
             titulo: 'Puestos configurables (${puestos.length})',
-            subtitulo: 'Crea, renombra o desactiva puestos (Instructor, Recepción, Limpieza, etc.).',
+            subtitulo: 'Agrega puestos. Toca uno para cambiarle el nombre o desactivarlo.',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -2925,8 +3036,10 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                     final campo = TextField(
                       key: const Key('input-nomina-puesto'),
                       controller: _puestoCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Nuevo puesto'),
+                      decoration: InputDecoration(
+                        labelText: 'Nuevo puesto',
+                        errorText: _errorPuesto,
+                      ),
                     );
                     final boton = FilledButton(
                       key: const Key('btn-crear-puesto'),
@@ -2936,7 +3049,12 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                             )
                           : null,
                       onPressed: () {
-                        if (_puestoCtrl.text.trim().isEmpty) return;
+                        final vacio = _puestoCtrl.text.trim().isEmpty;
+                        setState(
+                          () => _errorPuesto =
+                              vacio ? 'Escribe el nombre del puesto.' : null,
+                        );
+                        if (vacio) return;
                         if (widget.ctrl
                             .guardarPuestoPersonal(nombre: _puestoCtrl.text)) {
                           _puestoCtrl.clear();
@@ -2970,13 +3088,10 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                   children: <Widget>[
                     for (final p in puestos)
                       InputChip(
+                        key: Key('puesto-${p.id}'),
                         label: Text(p.activo ? p.nombre : '${p.nombre} (Inactivo)'),
                         selected: p.activo,
-                        onPressed: () => widget.ctrl.guardarPuestoPersonal(
-                          id: p.id,
-                          nombre: p.nombre,
-                          activo: !p.activo,
-                        ),
+                        onPressed: () => _editarPuesto(p),
                       ),
                   ],
                 ),
@@ -2999,17 +3114,25 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                       child: TextField(
                         key: const Key('input-personal-nombre'),
                         controller: _personaNombreCtrl,
-                        decoration: const InputDecoration(labelText: 'Nombre completo'),
+                        decoration: InputDecoration(
+                          labelText: 'Nombre completo',
+                          errorText: _errorPersona,
+                          errorMaxLines: 2,
+                        ),
                       ),
                     ),
                     SizedBox(
                       width: 190,
                       child: DropdownButtonFormField<String>(
+                        // Con otra lista de puestos se arma de nuevo.
+                        key: ValueKey<String>(
+                          'puesto-personal-${activos.map((p) => p.id).join('|')}',
+                        ),
                         initialValue: puestoSeleccionado,
                         isExpanded: true,
                         decoration: const InputDecoration(labelText: 'Puesto'),
                         items: <DropdownMenuItem<String>>[
-                          for (final p in puestos.where((x) => x.activo))
+                          for (final p in activos)
                             DropdownMenuItem(value: p.id, child: Text(p.nombre)),
                         ],
                         onChanged: (v) => setState(() => _puestoId = v),
@@ -3021,7 +3144,11 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                         key: const Key('input-personal-sueldo'),
                         controller: _sueldoCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Sueldo (MXN)'),
+                        decoration: InputDecoration(
+                          labelText: 'Sueldo (MXN)',
+                          errorText: _errorSueldo,
+                          errorMaxLines: 3,
+                        ),
                       ),
                     ),
                     SizedBox(
@@ -3048,7 +3175,14 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                         ? null
                         : () {
                             final centavos = parsearMontoMxnACentavosSeguro(_sueldoCtrl.text);
-                            if (centavos == null || centavos <= 0) return;
+                            final sinNombre = _personaNombreCtrl.text.trim().isEmpty;
+                            final sinSueldo = centavos == null || centavos <= 0;
+                            setState(() {
+                              _errorPersona = sinNombre ? 'Escribe el nombre.' : null;
+                              _errorSueldo =
+                                  sinSueldo ? 'Escribe un sueldo mayor a cero.' : null;
+                            });
+                            if (sinNombre || sinSueldo) return;
                             final ok = widget.ctrl.guardarPersonalAcademia(
                               nombre: _personaNombreCtrl.text,
                               puestoId: puestoSeleccionado,

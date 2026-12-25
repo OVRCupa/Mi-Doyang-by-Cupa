@@ -1,5 +1,15 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Recibos, Nómina y cuenta de instructor (24 dic)
+- **Recibos:** en Windows el comprobante ya abre (salía en blanco) y trae el botón "Imprimir o guardar PDF"; en Android se abre el menú para imprimir, guardar o mandar el PDF. El archivo para impresora térmica ya se descarga.
+- **Recibo por WhatsApp:** ya no abre además la ventana de impresión, y avisa si la familia no tiene WhatsApp.
+- **Nómina:** tocar un puesto abre "Editar puesto" para cambiar el nombre o desactivarlo; antes se desactivaba al primer toque y la pantalla fallaba. Agregar puesto o personal dice qué dato falta.
+- **Formato de examen:** guardar ya no marca error al cerrar.
+- **Cuenta de instructor:** entra con su correo, baja los datos reales sin dinero y manda su pase de lista y sus calificaciones. Su copia recortada nunca reemplaza los datos del servidor.
+- **Cuentas con correo:** recepción e instructor ya no quedan con las funciones del dueño. Una cuenta de familia no abre la app de la academia.
+- **Servidor (falta publicarlo):** solo dueño y recepción traen los cambios de la academia, y cada rol solo puede mandar lo suyo.
+- Pruebas: core 144, app 204, backend 55.
+
 ## [Sin publicar] · Autorización del tutor y aviso de privacidad (21 dic)
 - **Aviso de privacidad:** enlace a ovrcupa.com/legal en el alta de alumnos, el registro de familias y Ajustes.
 - **Alta de alumnos:** el tutor marca la patria potestad y el aviso; nada viene marcado. Los datos médicos solo se piden y guardan si el tutor da su permiso.
