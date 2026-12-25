@@ -15,6 +15,7 @@ import '../widgets/ajustes_doyang.dart';
 import '../widgets/alta_masiva_doyang.dart';
 import '../widgets/aviso_privacidad.dart';
 import '../widgets/buscador_alumno.dart';
+import '../widgets/cobranza_doyang.dart';
 import '../widgets/dialogos_equipo_torneo.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
@@ -450,6 +451,11 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _TarjetaSeccion(
+          titulo: 'Cobranza de la academia',
+          hijo: AccionesCobranza(estado: estado, ctrl: ctrl),
+        ),
+        const SizedBox(height: 12),
+        _TarjetaSeccion(
           titulo: 'Familia y estado de cuenta en mostrador',
           subtitulo: tutoresActivos.isEmpty
               ? 'No hay familias activas registradas'
@@ -590,10 +596,16 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           ctrl.generarMensualidadesFamiliaSeleccionada(),
                       child: const Text('+ Mensualidades del mes [F4]'),
                     ),
-                    OutlinedButton(
-                      onPressed: () => ctrl.aplicarMoraVencidos(),
-                      child: const Text('Aplicar mora'),
-                    ),
+                    if (tutoresActivos.isNotEmpty)
+                      OutlinedButton(
+                        key: const Key('btn-otro-cargo'),
+                        onPressed: () => mostrarNuevoCargo(
+                          context,
+                          estado: estado,
+                          ctrl: ctrl,
+                        ),
+                        child: const Text('+ Otro cargo'),
+                      ),
                   ],
                 ),
           hijo: Column(
@@ -663,6 +675,13 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                 peso: FontWeight.w700,
                               ),
                             ),
+                            if (estado.esDueno && MotorDoyang.sePuedeAnular(cargo))
+                              TextButton(
+                                key: Key('btn-anular-cargo-${cargo.id}'),
+                                onPressed: () =>
+                                    anularCargoConMotivo(context, ctrl, cargo),
+                                child: const Text('Anular'),
+                              ),
                             FilledButton(
                               key: Key('btn-cobrar-cargo-${cargo.id}'),
                               onPressed: () {
@@ -885,6 +904,11 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
         const SizedBox(height: 12),
         _TarjetaSeccion(
           titulo: 'Corte de caja del día',
+          accionEncabezado: OutlinedButton(
+            key: const Key('btn-cerrar-caja'),
+            onPressed: () => mostrarCierreCaja(context),
+            child: const Text('Cerrar caja'),
+          ),
           hijo: Wrap(
             spacing: 24,
             runSpacing: 10,

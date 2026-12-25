@@ -8,6 +8,7 @@ import '../theme/tema_doyang.dart';
 import 'alta_masiva_doyang.dart';
 import 'asistente_nuevo_alumno.dart';
 import 'campo_fecha_calendario.dart';
+import 'cobranza_doyang.dart' show pedirMotivo;
 import 'editar_atleta_doyang.dart';
 import 'historial_examenes_doyang.dart';
 
@@ -69,13 +70,19 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
       return a.faltantesRevision(tutor);
     }
 
+    final inactivos = motor.alumnos
+        .where((a) => !a.activo && !a.bloqueadoArco)
+        .toList()
+      ..sort((a, b) => a.nombreCompleto.compareTo(b.nombreCompleto));
+    final viendoInactivos = _grupoFiltroId == 'inactivos';
+
     final query = _busquedaCtrl.text.trim().toLowerCase();
-    final filtrados = todosActivos.where((a) {
+    final filtrados = (viendoInactivos ? inactivos : todosActivos).where((a) {
       if (_grupoFiltroId == 'revision_necesaria') {
         if (!a.revisionNecesaria) return false;
       } else if (_grupoFiltroId == 'sin_grupo') {
         if (!sinGrupoIds.contains(a.id)) return false;
-      } else if (_grupoFiltroId != 'todos') {
+      } else if (_grupoFiltroId != 'todos' && !viendoInactivos) {
         final grp = grupos.where((g) => g.id == _grupoFiltroId).firstOrNull;
         if (grp == null || !grp.alumnosIds.contains(a.id)) return false;
       }
@@ -231,6 +238,18 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                   }),
                 ),
               ],
+              if (inactivos.isNotEmpty || viendoInactivos) ...<Widget>[
+                const SizedBox(width: 8),
+                _ChipGrupoFiltro(
+                  key: const Key('chip-filtro-inactivos'),
+                  etiqueta: 'Inactivos · ${inactivos.length}',
+                  activo: viendoInactivos,
+                  onTap: () => setState(() {
+                    _grupoFiltroId = 'inactivos';
+                    _limite = 8;
+                  }),
+                ),
+              ],
               for (final g in grupos) ...<Widget>[
                 const SizedBox(width: 8),
                 _ChipGrupoFiltro(
@@ -256,7 +275,9 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
               border: Border.all(color: ColoresDoyang.bordePiedra),
             ),
             child: Text(
-              todosActivos.isEmpty
+              viendoInactivos && query.isEmpty
+                  ? 'No hay alumnos inactivos.'
+                  : todosActivos.isEmpty
                   ? 'Aún no hay alumnos registrados. Toca "+ Nuevo alumno" para inscribir al primero.'
                   : 'Ningún alumno coincide con tu búsqueda.',
               style: TipografiaDoyang.metadato(
@@ -788,6 +809,21 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                   );
                 },
               ),
+              if (!alumno.activo) ...<Widget>[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ColoresDoyang.fondoAmbarSuave,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Inactivo${alumno.fechaBajaIsoOpcional == null ? "" : " desde el ${fechaLegible(alumno.fechaBajaIsoOpcional!)}"}'
+                    '${(alumno.motivoBajaOpcional ?? "").isEmpty ? "" : ". Motivo: ${alumno.motivoBajaOpcional}"}',
+                    style: TipografiaDoyang.cuerpo(color: ColoresDoyang.ambarTatami),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               if (widget.estado.rolActivo == RolUsuario.dueno ||
                   widget.estado.rolActivo == RolUsuario.recepcion) ...<Widget>[
                 OutlinedButton.icon(
@@ -832,44 +868,84 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
+                      key: Key('btn-cambiar-activo-${alumno.id}'),
                       onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: ctx,
-                          builder: (dCtx) => AlertDialog(
-                            title: const Text('Dar de baja'),
-                            content: Text(
-                              '¿Confirmas la baja ARCO de ${alumno.nombreCompleto}?',
-                            ),
-                            actions: <Widget>[
-                              TextButton(
-                                onPressed: () => Navigator.of(dCtx).pop(false),
-                                child: const Text('Cancelar'),
-                              ),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: ColoresDoyang.selloHong,
-                                ),
-                                onPressed: () => Navigator.of(dCtx).pop(true),
-                                child: const Text('Dar de baja'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (ok == true && ctx.mounted) {
-                          widget.ctrl.ejecutarBajaArco(alumnoId: alumno.id);
+                        if (!alumno.activo) {
+                          widget.ctrl.reactivarAlumno(alumno.id);
                           Navigator.of(ctx).pop();
+                          return;
                         }
+                        final motivo = await pedirMotivo(
+                          ctx,
+                          titulo: 'Dar de baja a ${alumno.nombreCompleto}',
+                          explicacion: 'Deja de aparecer en listas y no se le cargan '
+                              'mensualidades. Su historial y lo que debe se conservan, '
+                              'y lo puedes reactivar desde Inactivos.',
+                          etiqueta: 'Motivo de la baja',
+                          accion: 'Dar de baja',
+                        );
+                        if (motivo == null || !ctx.mounted) return;
+                        widget.ctrl.darDeBajaAlumno(
+                          alumnoId: alumno.id,
+                          motivo: motivo,
+                        );
+                        Navigator.of(ctx).pop();
                       },
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 48),
                         backgroundColor: Colors.white,
-                        foregroundColor: ColoresDoyang.selloHong,
+                        foregroundColor: alumno.activo
+                            ? ColoresDoyang.selloHong
+                            : ColoresDoyang.jadeAprobado,
                       ),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('Dar de baja'),
+                      icon: Icon(
+                        alumno.activo
+                            ? Icons.person_off_outlined
+                            : Icons.person_add_alt_1_outlined,
+                        size: 18,
+                      ),
+                      label: Text(alumno.activo ? 'Dar de baja' : 'Reactivar'),
                     ),
                   ),
                 ],
+              ),
+              TextButton(
+                key: Key('btn-borrar-datos-${alumno.id}'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                  foregroundColor: ColoresDoyang.selloHong,
+                ),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: ctx,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('Borrar sus datos'),
+                      content: Text(
+                        'Úsalo solo si la familia pidió eliminar los datos de '
+                        '${alumno.nombreCompleto}. No se puede deshacer. Si solo dejó '
+                        'de venir, usa "Dar de baja".',
+                      ),
+                      actions: <Widget>[
+                        TextButton(
+                          onPressed: () => Navigator.of(dCtx).pop(false),
+                          child: const Text('Cancelar'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ColoresDoyang.selloHong,
+                          ),
+                          onPressed: () => Navigator.of(dCtx).pop(true),
+                          child: const Text('Borrar datos'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true && ctx.mounted) {
+                    widget.ctrl.ejecutarBajaArco(alumnoId: alumno.id);
+                    Navigator.of(ctx).pop();
+                  }
+                },
+                child: const Text('Borrar sus datos (derechos ARCO)'),
               ),
               const SizedBox(height: 12),
               OutlinedButton(

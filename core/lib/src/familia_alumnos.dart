@@ -215,6 +215,12 @@ class Alumno {
   final String codigoQr;
   final bool revisionNecesaria;
 
+  /// Cuota mensual acordada con este alumno; `null` es la de la academia y 0 es
+  /// beca completa.
+  final int? cuotaMensualCentavosOpcional;
+  final String? motivoBajaOpcional;
+  final String? fechaBajaIsoOpcional;
+
   Alumno({
     required this.id,
     required this.academiaId,
@@ -239,7 +245,13 @@ class Alumno {
     this.telefonoEmergenciaOpcional,
     required this.codigoQr,
     this.revisionNecesaria = false,
+    this.cuotaMensualCentavosOpcional,
+    this.motivoBajaOpcional,
+    this.fechaBajaIsoOpcional,
   }) {
+    if ((cuotaMensualCentavosOpcional ?? 0) < 0) {
+      throw ArgumentError('La cuota del alumno no puede ser negativa.');
+    }
     if (nombre.trim().isEmpty) {
       throw ArgumentError('El nombre del alumno no puede estar vacío.');
     }
@@ -326,6 +338,11 @@ class Alumno {
     bool limpiarTelefonoEmergencia = false,
     String? codigoQr,
     bool? revisionNecesaria,
+    int? cuotaMensualCentavosOpcional,
+    bool limpiarCuotaMensual = false,
+    String? motivoBajaOpcional,
+    String? fechaBajaIsoOpcional,
+    bool limpiarBaja = false,
   }) {
     return Alumno(
       id: id ?? this.id,
@@ -367,6 +384,14 @@ class Alumno {
           : (telefonoEmergenciaOpcional ?? this.telefonoEmergenciaOpcional),
       codigoQr: codigoQr ?? this.codigoQr,
       revisionNecesaria: revisionNecesaria ?? this.revisionNecesaria,
+      cuotaMensualCentavosOpcional: limpiarCuotaMensual
+          ? null
+          : (cuotaMensualCentavosOpcional ?? this.cuotaMensualCentavosOpcional),
+      motivoBajaOpcional:
+          limpiarBaja ? null : (motivoBajaOpcional ?? this.motivoBajaOpcional),
+      fechaBajaIsoOpcional: limpiarBaja
+          ? null
+          : (fechaBajaIsoOpcional ?? this.fechaBajaIsoOpcional),
     );
   }
 
@@ -394,6 +419,9 @@ class Alumno {
         'telefonoEmergenciaOpcional': telefonoEmergenciaOpcional,
         'codigoQr': codigoQr,
         'revisionNecesaria': revisionNecesaria,
+        'cuotaMensualCentavosOpcional': cuotaMensualCentavosOpcional,
+        'motivoBajaOpcional': motivoBajaOpcional,
+        'fechaBajaIsoOpcional': fechaBajaIsoOpcional,
       };
 
   factory Alumno.fromJson(Map<String, dynamic> json) {
@@ -422,6 +450,10 @@ class Alumno {
       telefonoEmergenciaOpcional: json['telefonoEmergenciaOpcional'] as String?,
       codigoQr: json['codigoQr'] as String,
       revisionNecesaria: (json['revisionNecesaria'] as bool?) ?? false,
+      cuotaMensualCentavosOpcional:
+          (json['cuotaMensualCentavosOpcional'] as num?)?.toInt(),
+      motivoBajaOpcional: json['motivoBajaOpcional'] as String?,
+      fechaBajaIsoOpcional: json['fechaBajaIsoOpcional'] as String?,
     );
   }
 }

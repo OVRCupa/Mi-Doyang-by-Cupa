@@ -791,6 +791,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? infoMedicaImportanteOpcional,
     List<String> gruposIds = const <String>[],
     String? tutorExistenteId,
+    int inscripcionCentavos = 0,
   }) {
     try {
       final motor = state.motor;
@@ -940,6 +941,15 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       validarPrivacidadAlumno(alumno: alumno, tutor: tutor);
       motor.registrarTutor(tutor);
       motor.registrarAlumno(alumno);
+      if (inscripcionCentavos > 0) {
+        motor.agregarCargo(
+          tutorId: tutor.id,
+          alumnoId: alumno.id,
+          tipo: TipoCargo.inscripcion,
+          concepto: 'Inscripción · ${alumno.nombre}',
+          montoCentavos: inscripcionCentavos,
+        );
+      }
       _persistir(
         tutorSeleccionadoId: tutor.id,
         hijoSeleccionadoId: alumno.id,
@@ -994,6 +1004,89 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(error: mensajeDeError(e));
     }
   }
+
+  bool _hacer(String Function() accion) {
+    try {
+      final exito = accion();
+      _persistir(exito: exito);
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  bool generarMensualidadesAcademia(String periodo) => _hacer(() {
+        final n = state.motor.generarMensualidadesAcademia(periodo).length;
+        return 'Se cargaron $n mensualidad(es).';
+      });
+
+  bool agregarCargo({
+    required String tutorId,
+    String? alumnoId,
+    required TipoCargo tipo,
+    required String concepto,
+    required int montoCentavos,
+  }) =>
+      _hacer(() {
+        final c = state.motor.agregarCargo(
+          tutorId: tutorId,
+          alumnoId: alumnoId,
+          tipo: tipo,
+          concepto: concepto,
+          montoCentavos: montoCentavos,
+        );
+        return '${c.concepto}: ${formatearMxn(c.totalCentavos)} agregado a la cuenta.';
+      });
+
+  bool anularCargo({required String cargoId, required String motivo}) => _hacer(() {
+        final c = state.motor.anularCargo(
+          cargoId: cargoId,
+          motivo: motivo,
+          rolActor: _rolOperativoAdmin,
+        );
+        return 'Se anuló ${c.concepto}.';
+      });
+
+  bool cerrarCaja({
+    required int fondoInicialCentavos,
+    required int contadoCentavos,
+    String nota = '',
+  }) =>
+      _hacer(() {
+        final c = state.motor.cerrarCaja(
+          fondoInicialCentavos: fondoInicialCentavos,
+          contadoCentavos: contadoCentavos,
+          nota: nota,
+          cerradoPor: state.esDueno ? 'Dueño' : 'Recepción',
+        );
+        return c.diferenciaCentavos == 0
+            ? 'Caja cerrada. El efectivo cuadra.'
+            : 'Caja cerrada. ${c.diferenciaCentavos > 0 ? 'Sobran' : 'Faltan'} '
+                '${formatearMxn(c.diferenciaCentavos.abs())}.';
+      });
+
+  bool darDeBajaAlumno({required String alumnoId, required String motivo}) =>
+      _hacer(() {
+        final a = state.motor.editarAlumno(
+          alumnoId: alumnoId,
+          activo: false,
+          motivoBaja: motivo,
+          actorNombre: state.motor.academia.nombre,
+          rolActor: _rolOperativoAdmin,
+        );
+        return '${a.nombreCompleto} quedó inactivo. Está en Integrantes, en Inactivos.';
+      });
+
+  bool reactivarAlumno(String alumnoId) => _hacer(() {
+        final a = state.motor.editarAlumno(
+          alumnoId: alumnoId,
+          activo: true,
+          actorNombre: state.motor.academia.nombre,
+          rolActor: _rolOperativoAdmin,
+        );
+        return '${a.nombreCompleto} está activo otra vez.';
+      });
 
   void aplicarMoraVencidos({String? fechaCorteIso}) {
     final aplicados = state.motor.aplicarRecargosMora(
@@ -2023,6 +2116,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? horarioGrupo,
     String? tutorId,
     bool? activo,
+    int? cuotaMensualCentavos,
+    bool limpiarCuotaMensual = false,
   }) {
     try {
       final antes = state.motor.obtenerAlumnoPorId(alumnoId).gradoActualId;
@@ -2035,6 +2130,8 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         horarioGrupo: horarioGrupo,
         tutorId: tutorId,
         activo: activo,
+        cuotaMensualCentavos: cuotaMensualCentavos,
+        limpiarCuotaMensual: limpiarCuotaMensual,
         actorNombre: state.motor.academia.nombre,
         rolActor: _rolOperativoAdmin,
       );

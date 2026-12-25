@@ -11,6 +11,7 @@ import '../pantallas/pantalla_inicio_doyang.dart'
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'cobranza_doyang.dart' show montoEditable, montoOCero;
 import 'aviso_privacidad.dart';
 import 'selector_logo_academia.dart';
 
@@ -682,6 +683,11 @@ void _abrirModalMensualidad(
   final mensCtrl = TextEditingController(
     text: (acad.mensualidadBaseCentavos / 100).toStringAsFixed(2),
   );
+  final recargoCtrl = TextEditingController(text: montoEditable(acad.recargoMoraCentavos));
+  final inscripcionCtrl =
+      TextEditingController(text: montoEditable(acad.inscripcionCentavos));
+  var diaLimite = acad.diaLimitePago;
+  String? errorMonto;
   var d2 = acad.descuentoSegundoHermanoPct;
   var d3 = acad.descuentoTercerHermanoPct;
 
@@ -709,6 +715,40 @@ void _abrirModalMensualidad(
                 labelText: 'Mensualidad base',
                 prefixText: '\$ ',
                 helperText: 'Lo que paga un alumno al mes.',
+              ),
+            ),
+            const SizedBox(height: 14),
+            _StepperPorcentaje(
+              titulo: 'Día límite de pago',
+              subtitulo: 'De cada mes',
+              valor: diaLimite,
+              sufijo: '',
+              onMenos: () =>
+                  setModalState(() => diaLimite = (diaLimite - 1).clamp(1, 28)),
+              onMas: () =>
+                  setModalState(() => diaLimite = (diaLimite + 1).clamp(1, 28)),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('input-recargo-mora'),
+              controller: recargoCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Recargo por pagar tarde',
+                prefixText: '\$ ',
+                helperText: 'Escribe 0 si no cobras recargo.',
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('input-inscripcion-academia'),
+              controller: inscripcionCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Inscripción de alumno nuevo',
+                prefixText: '\$ ',
+                helperText: 'Escribe 0 si no la cobras.',
+                errorText: errorMonto,
               ),
             ),
             const SizedBox(height: 14),
@@ -765,8 +805,19 @@ void _abrirModalMensualidad(
               keyGuardar: const Key('btn-guardar-mensualidad-academia'),
               onCancelar: () => Navigator.of(ctx).pop(),
               onGuardar: () {
+                final recargo = montoOCero(recargoCtrl.text);
+                final inscripcion = montoOCero(inscripcionCtrl.text);
+                if (recargo == null || inscripcion == null) {
+                  setModalState(
+                    () => errorMonto = 'Revisa el recargo y la inscripción; pueden ser 0.',
+                  );
+                  return;
+                }
                 ctrl.actualizarConfiguracionAcademia(
                   acad.copyWith(
+                    diaLimitePago: diaLimite,
+                    recargoMoraCentavos: recargo,
+                    inscripcionCentavos: inscripcion,
                     mensualidadBaseCentavos: baseCentavos,
                     descuentoSegundoHermanoPct: d2,
                     descuentoTercerHermanoPct: d3,

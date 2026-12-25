@@ -4,6 +4,7 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import '../estado/controlador_doyang.dart';
 import '../theme/tema_doyang.dart';
 import 'campo_fecha_calendario.dart';
+import 'cobranza_doyang.dart' show montoEditable, montoOCero;
 
 /// 11 · Panel / diálogo para editar la información de un atleta ya registrado.
 /// Si se cambia la cinta o el grado a mano, muestra el aviso
@@ -49,7 +50,11 @@ class _DialogoEditarAtletaState extends State<_DialogoEditarAtleta> {
   );
   late String _gradoId = widget.alumno.gradoActualId;
   late String _tutorId = widget.alumno.tutorId;
-  late bool _activo = widget.alumno.activo;
+  late final _cuotaCtrl = TextEditingController(
+    text: widget.alumno.cuotaMensualCentavosOpcional == null
+        ? ''
+        : montoEditable(widget.alumno.cuotaMensualCentavosOpcional!),
+  );
   String? _error;
 
   String _nombreGrupoInicial() {
@@ -93,6 +98,7 @@ class _DialogoEditarAtletaState extends State<_DialogoEditarAtleta> {
     _apellidosCtrl.dispose();
     _fechaNacCtrl.dispose();
     _grupoCtrl.dispose();
+    _cuotaCtrl.dispose();
     super.dispose();
   }
 
@@ -110,6 +116,12 @@ class _DialogoEditarAtletaState extends State<_DialogoEditarAtleta> {
       );
       return;
     }
+    final sinCuota = _cuotaCtrl.text.trim().isEmpty;
+    final cuota = sinCuota ? null : montoOCero(_cuotaCtrl.text);
+    if (!sinCuota && cuota == null) {
+      setState(() => _error = 'Revisa la cuota especial. Usa 0 para beca completa.');
+      return;
+    }
     setState(() => _error = null);
     final ok = widget.ctrl.editarAlumno(
       alumnoId: widget.alumno.id,
@@ -119,7 +131,8 @@ class _DialogoEditarAtletaState extends State<_DialogoEditarAtleta> {
       gradoActualId: _gradoId,
       horarioGrupo: _grupoCtrl.text.trim(),
       tutorId: _tutorId,
-      activo: _activo,
+      cuotaMensualCentavos: cuota,
+      limpiarCuotaMensual: sinCuota,
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
@@ -275,18 +288,18 @@ class _DialogoEditarAtletaState extends State<_DialogoEditarAtleta> {
                   },
                 ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<bool>(
-                key: const Key('editar-atleta-estado'),
-                initialValue: _activo,
-                decoration: const InputDecoration(labelText: 'Estado'),
-                items: const <DropdownMenuItem<bool>>[
-                  DropdownMenuItem<bool>(value: true, child: Text('Activo')),
-                  DropdownMenuItem<bool>(value: false, child: Text('Baja')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _activo = v);
-                },
-              ),
+              if (widget.estado.esDueno)
+                TextField(
+                  key: const Key('editar-atleta-cuota'),
+                  controller: _cuotaCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'Cuota mensual especial (MXN)',
+                    helperText: 'Vacío: paga la de la academia '
+                        '(${formatearMxn(motor.academia.mensualidadBaseCentavos)}). 0: beca completa.',
+                    helperMaxLines: 2,
+                  ),
+                ),
               if (_error != null) ...<Widget>[
                 const SizedBox(height: 10),
                 Text(

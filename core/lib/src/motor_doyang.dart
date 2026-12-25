@@ -8,6 +8,7 @@ import 'dia_examen.dart';
 import 'equipo.dart';
 import 'examenes.dart';
 import 'familia_alumnos.dart';
+import 'cobranza.dart';
 import 'gastos.dart';
 import 'grupos.dart';
 import 'nomina.dart';
@@ -200,6 +201,7 @@ class MotorDoyang {
   final List<CargoCuenta> cargos;
   final List<TicketPago> tickets;
   final List<GastoAcademia> gastos;
+  final List<CierreCaja> cierresCaja;
   final List<ConvocatoriaExamen> convocatoriasExamen;
   final List<InscripcionExamen> inscripcionesExamen;
   final List<RegistroHistorialGrado> historialGrados;
@@ -269,6 +271,7 @@ class MotorDoyang {
     List<CargoCuenta>? cargos,
     List<TicketPago>? tickets,
     List<GastoAcademia>? gastos,
+    List<CierreCaja>? cierresCaja,
     List<ConvocatoriaExamen>? convocatoriasExamen,
     List<InscripcionExamen>? inscripcionesExamen,
     List<RegistroHistorialGrado>? historialGrados,
@@ -307,6 +310,7 @@ class MotorDoyang {
         cargos = List<CargoCuenta>.from(cargos ?? const <CargoCuenta>[]),
         tickets = List<TicketPago>.from(tickets ?? const <TicketPago>[]),
         gastos = List<GastoAcademia>.from(gastos ?? const <GastoAcademia>[]),
+        cierresCaja = List<CierreCaja>.from(cierresCaja ?? const <CierreCaja>[]),
         convocatoriasExamen = List<ConvocatoriaExamen>.from(
           convocatoriasExamen ?? const <ConvocatoriaExamen>[],
         ),
@@ -509,6 +513,7 @@ class MotorDoyang {
       cargos,
       tickets,
       gastos,
+      cierresCaja,
       convocatoriasExamen,
       inscripcionesExamen,
       historialGrados,
@@ -1156,6 +1161,52 @@ class MotorDoyang {
     String? fechaVencimientoIso,
     bool aplicarMoraInmediata = false,
   }) {
+    final generados = _calcularMensualidades(
+      tutorId: tutorId,
+      periodo: periodo,
+      fechaVencimientoIso: fechaVencimientoIso,
+      aplicarMoraInmediata: aplicarMoraInmediata,
+    );
+    _guardarMensualidades(generados);
+    return generados;
+  }
+
+  /// Las mensualidades de [periodo] que faltan en toda la academia, sin
+  /// guardarlas: es lo que se confirma en pantalla. Una anulada no se repite.
+  List<CargoCuenta> mensualidadesPorGenerar(String periodo) => <CargoCuenta>[
+        for (final t in tutores)
+          if (!t.bloqueadoArco)
+            ..._calcularMensualidades(
+              tutorId: t.id,
+              periodo: periodo,
+              repetirAnuladas: false,
+            ),
+      ];
+
+  List<CargoCuenta> generarMensualidadesAcademia(String periodo) {
+    final generados = mensualidadesPorGenerar(periodo);
+    _guardarMensualidades(generados);
+    return generados;
+  }
+
+  void _guardarMensualidades(List<CargoCuenta> generados) {
+    for (final cargo in generados) {
+      cargos.add(cargo);
+      _encolarOutbox(
+        tipoOperacion: 'GENERAR_CARGO_MENSUALIDAD',
+        entidadId: cargo.id,
+        payload: cargo.toJson(),
+      );
+    }
+  }
+
+  List<CargoCuenta> _calcularMensualidades({
+    required String tutorId,
+    required String periodo,
+    String? fechaVencimientoIso,
+    bool aplicarMoraInmediata = false,
+    bool repetirAnuladas = true,
+  }) {
     obtenerTutorPorId(tutorId);
     final hijosActivos = hijosDeTutor(tutorId)
         .where((a) => a.activo && !a.bloqueadoArco)
@@ -1172,20 +1223,24 @@ class MotorDoyang {
             c.alumnoId == hijo.id &&
             c.tipo == TipoCargo.mensualidad &&
             c.periodoOpcional == periodo &&
-            c.estado != EstadoCargo.cancelado,
+            (!repetirAnuladas || c.estado != EstadoCargo.cancelado),
       );
-      if (existente) {
+      final cuotaPropia = hijo.cuotaMensualCentavosOpcional;
+      // Con beca completa no hay nada que cobrar.
+      if (existente || cuotaPropia == 0) {
         continue;
       }
 
       int pctDescuento = 0;
-      if (i == 1) {
+      if (cuotaPropia != null) {
+        // La cuota acordada ya es el precio final.
+      } else if (i == 1) {
         pctDescuento = academia.descuentoSegundoHermanoPct;
       } else if (i >= 2) {
         pctDescuento = academia.descuentoTercerHermanoPct;
       }
 
-      final subtotal = academia.mensualidadBaseCentavos;
+      final subtotal = cuotaPropia ?? academia.mensualidadBaseCentavos;
       final descuento = (subtotal * pctDescuento) ~/ 100;
       final recargo =
           aplicarMoraInmediata ? academia.recargoMoraCentavos : 0;
@@ -1193,8 +1248,11 @@ class MotorDoyang {
 
       final etiquetaDescuento =
           pctDescuento > 0 ? ' (Desc. hermano $pctDescuento%)' : '';
+      // El mismo id en todos los aparatos: si dos generan el mes sin internet,
+      // queda un solo cargo.
+      final idDelMes = 'cargo-mens-$periodo-${hijo.id}';
       final cargo = CargoCuenta(
-        id: _siguienteId('cargo'),
+        id: cargos.any((c) => c.id == idDelMes) ? _siguienteId('cargo') : idDelMes,
         academiaId: academia.id,
         tutorId: tutorId,
         alumnoId: hijo.id,
@@ -1211,13 +1269,7 @@ class MotorDoyang {
         estado: EstadoCargo.pendiente,
       );
 
-      cargos.add(cargo);
       generados.add(cargo);
-      _encolarOutbox(
-        tipoOperacion: 'GENERAR_CARGO_MENSUALIDAD',
-        entidadId: cargo.id,
-        payload: cargo.toJson(),
-      );
     }
 
     return generados;
@@ -1228,6 +1280,7 @@ class MotorDoyang {
   /// [fechaCorteIso] (`YYYY-MM-DD`, por defecto el día local actual) y aún no
   /// tengan recargo aplicado.
   int aplicarRecargosMora({String? fechaCorteIso}) {
+    if (academia.recargoMoraCentavos == 0) return 0;
     final corte = _diaLocal(fechaCorteIso ?? hoyIso());
     var afectados = 0;
     for (var i = 0; i < cargos.length; i++) {
@@ -1270,6 +1323,172 @@ class MotorDoyang {
       payload: cargo.toJson(),
     );
     return cargo;
+  }
+
+  /// Mensualidades vencidas a las que todavía no se les aplica el recargo.
+  int mensualidadesPorRecargar({String? fechaCorteIso}) {
+    if (academia.recargoMoraCentavos == 0) return 0;
+    final corte = _diaLocal(fechaCorteIso ?? hoyIso());
+    return cargos
+        .where((c) =>
+            c.tipo == TipoCargo.mensualidad &&
+            c.saldoCentavos > 0 &&
+            c.estado != EstadoCargo.cancelado &&
+            c.recargoCentavos == 0 &&
+            _diaLocal(c.fechaVencimientoIso).compareTo(corte) < 0)
+        .length;
+  }
+
+  /// Agrega un cobro que no sale de otro módulo: inscripción u otro concepto.
+  CargoCuenta agregarCargo({
+    required String tutorId,
+    String? alumnoId,
+    TipoCargo tipo = TipoCargo.otro,
+    required String concepto,
+    required int montoCentavos,
+    String? vencimientoIso,
+  }) {
+    obtenerTutorPorId(tutorId);
+    if (alumnoId != null && obtenerAlumnoPorId(alumnoId).tutorId != tutorId) {
+      throw ArgumentError('El alumno no es de esa familia.');
+    }
+    if (concepto.trim().isEmpty) {
+      throw ArgumentError('Escribe qué se cobra.');
+    }
+    if (montoCentavos <= 0) {
+      throw ArgumentError('El importe debe ser mayor a cero.');
+    }
+    return registrarCargo(
+      CargoCuenta(
+        id: _siguienteId('cargo'),
+        academiaId: academia.id,
+        tutorId: tutorId,
+        alumnoId: alumnoId,
+        tipo: tipo,
+        concepto: concepto.trim(),
+        subtotalCentavos: montoCentavos,
+        totalCentavos: montoCentavos,
+        saldoCentavos: montoCentavos,
+        fechaVencimientoIso: vencimientoIso ?? hoyIso(),
+        estado: EstadoCargo.pendiente,
+      ),
+    );
+  }
+
+  /// Los de examen, equipo y torneo se quitan desde su módulo.
+  static bool sePuedeAnular(CargoCuenta c) =>
+      c.pagadoCentavos == 0 &&
+      c.estado == EstadoCargo.pendiente &&
+      const <TipoCargo>{
+        TipoCargo.mensualidad,
+        TipoCargo.inscripcion,
+        TipoCargo.otro,
+      }.contains(c.tipo);
+
+  /// Anula un cargo que se generó por error. No borra nada: queda con su motivo.
+  CargoCuenta anularCargo({
+    required String cargoId,
+    required String motivo,
+    RolUsuario rolActor = RolUsuario.dueno,
+    String actorUsuarioId = 'dueno-1',
+  }) {
+    if (rolActor != RolUsuario.dueno) {
+      throw StateError('Solo el dueño puede anular un cargo.');
+    }
+    if (motivo.trim().isEmpty) {
+      throw ArgumentError('Escribe por qué se anula.');
+    }
+    final idx = cargos.indexWhere((c) => c.id == cargoId);
+    if (idx < 0) throw ArgumentError('Ese cargo ya no está.');
+    final cargo = cargos[idx];
+    if (cargo.pagadoCentavos > 0) {
+      throw StateError('Este cargo ya tiene pagos. Cancela primero su recibo.');
+    }
+    if (!sePuedeAnular(cargo)) {
+      throw StateError('Este cargo se quita desde su examen, equipo o torneo.');
+    }
+    final anulado = cargo.copyWith(saldoCentavos: 0, estado: EstadoCargo.cancelado);
+    cargos[idx] = anulado;
+    _registrarBitacora(
+      actorUsuarioId: actorUsuarioId,
+      rolActor: rolActor,
+      accion: 'ANULAR_CARGO',
+      entidad: 'cargos_cuenta',
+      registroId: cargo.id,
+      detalle: '${cargo.concepto} (${formatearMxn(cargo.totalCentavos)}): ${motivo.trim()}',
+    );
+    _encolarOutbox(
+      tipoOperacion: 'ANULAR_CARGO',
+      entidadId: cargo.id,
+      payload: <String, dynamic>{...anulado.toJson(), 'motivo': motivo.trim()},
+    );
+    return anulado;
+  }
+
+  /// Familias que deben, primero la que tiene el vencimiento más antiguo.
+  List<AdeudoFamilia> adeudosPorFamilia({String? hoy}) {
+    final dia = hoy ?? hoyIso();
+    final lista = <AdeudoFamilia>[];
+    for (final t in tutores) {
+      if (t.bloqueadoArco) continue;
+      final deuda = cargosPendientesTutor(t.id)
+        ..sort((a, b) => a.fechaVencimientoIso.compareTo(b.fechaVencimientoIso));
+      if (deuda.isEmpty) continue;
+      int suma(Iterable<CargoCuenta> x) =>
+          x.fold<int>(0, (acc, c) => acc + c.saldoCentavos);
+      lista.add(
+        AdeudoFamilia(
+          tutor: t,
+          cargos: deuda,
+          saldoCentavos: suma(deuda),
+          vencidoCentavos:
+              suma(deuda.where((c) => c.fechaVencimientoIso.compareTo(dia) < 0)),
+          desdeIso: deuda.first.fechaVencimientoIso,
+        ),
+      );
+    }
+    return lista..sort((a, b) => a.desdeIso.compareTo(b.desdeIso));
+  }
+
+  int gastadoEfectivoDelDia(String fechaDiaIso) => gastos
+      .where((g) =>
+          !g.cancelado &&
+          g.metodoPago == MetodoPago.efectivo &&
+          _diaLocal(g.fechaIso) == fechaDiaIso)
+      .fold<int>(0, (acc, g) => acc + g.montoCentavos);
+
+  CierreCaja cerrarCaja({
+    required int fondoInicialCentavos,
+    required int contadoCentavos,
+    required String cerradoPor,
+    String nota = '',
+    String? fechaDiaIso,
+  }) {
+    final dia = fechaDiaIso ?? hoyIso();
+    final corte = calcularCorteCaja(fechaDiaIso: dia);
+    final cierre = CierreCaja(
+      id: _siguienteId('cierre'),
+      academiaId: academia.id,
+      fechaDiaIso: dia,
+      fondoInicialCentavos: fondoInicialCentavos,
+      cobradoEfectivoCentavos: corte.totalEfectivoCentavos,
+      gastadoEfectivoCentavos: gastadoEfectivoDelDia(dia),
+      contadoCentavos: contadoCentavos,
+      totalCobradoCentavos: corte.totalCobradoCentavos,
+      nota: nota.trim(),
+      cerradoPor: cerradoPor,
+      cerradoEnIso: ahoraIso(),
+    );
+    if (cierre.diferenciaCentavos != 0 && cierre.nota.isEmpty) {
+      throw ArgumentError('El efectivo no cuadra: escribe una nota que lo explique.');
+    }
+    cierresCaja.add(cierre);
+    _encolarOutbox(
+      tipoOperacion: 'CERRAR_CAJA',
+      entidadId: cierre.id,
+      payload: cierre.toJson(),
+    );
+    return cierre;
   }
 
   List<CargoCuenta> cargosPendientesTutor(String tutorId) {
@@ -2732,6 +2951,9 @@ class MotorDoyang {
     String? horarioGrupo,
     String? tutorId,
     bool? activo,
+    String? motivoBaja,
+    int? cuotaMensualCentavos,
+    bool limpiarCuotaMensual = false,
     String actorNombre = 'Administrador',
     String? fechaIsoOpcional,
     RolUsuario rolActor = RolUsuario.dueno,
@@ -2744,6 +2966,18 @@ class MotorDoyang {
     final actual = alumnos[idx];
     if (actual.bloqueadoArco) {
       throw StateError('Este expediente está bloqueado por baja ARCO.');
+    }
+    final cambiaCuota = limpiarCuotaMensual
+        ? actual.cuotaMensualCentavosOpcional != null
+        : cuotaMensualCentavos != null &&
+            cuotaMensualCentavos != actual.cuotaMensualCentavosOpcional;
+    if (cambiaCuota && rolActor != RolUsuario.dueno) {
+      throw StateError('Solo el dueño puede cambiar la cuota de un alumno.');
+    }
+    final seDaDeBaja = activo == false && actual.activo;
+    final seReactiva = activo == true && !actual.activo;
+    if (seDaDeBaja && motivoBaja != null && motivoBaja.trim().isEmpty) {
+      throw ArgumentError('Escribe el motivo de la baja.');
     }
     final nuevoGradoId = gradoActualId ?? actual.gradoActualId;
     if (nuevoGradoId != actual.gradoActualId) {
@@ -2761,8 +2995,29 @@ class MotorDoyang {
       horarioGrupo: horarioGrupo?.trim(),
       tutorId: tutorId?.trim(),
       activo: activo,
+      cuotaMensualCentavosOpcional: cuotaMensualCentavos,
+      limpiarCuotaMensual: limpiarCuotaMensual,
+      motivoBajaOpcional: activo == false ? motivoBaja?.trim() : null,
+      fechaBajaIsoOpcional: seDaDeBaja ? hoy.substring(0, 10) : null,
+      limpiarBaja: seReactiva,
     );
     alumnos[idx] = actualizado;
+    if (seDaDeBaja || seReactiva || cambiaCuota) {
+      _registrarBitacora(
+        actorUsuarioId: actorNombre,
+        rolActor: rolActor,
+        accion: seDaDeBaja
+            ? 'BAJA_ALUMNO'
+            : (seReactiva ? 'REACTIVAR_ALUMNO' : 'CAMBIAR_CUOTA_ALUMNO'),
+        entidad: 'alumnos',
+        registroId: actual.id,
+        detalle: seDaDeBaja
+            ? (motivoBaja?.trim() ?? 'Sin motivo')
+            : (seReactiva
+                ? 'Regresa después de su baja del ${actual.fechaBajaIsoOpcional ?? 'día sin registrar'}'
+                : 'Cuota mensual: ${actualizado.cuotaMensualCentavosOpcional == null ? 'la de la academia' : formatearMxn(actualizado.cuotaMensualCentavosOpcional!)}'),
+      );
+    }
     if (horarioGrupo != null) {
       final textoGrupo = horarioGrupo.trim();
       final textoLower = textoGrupo.toLowerCase();
@@ -4117,6 +4372,18 @@ class MotorDoyang {
               break;
             }
             _aplicarCargoRemoto(CargoCuenta.fromJson(cambio.payload));
+          case 'ANULAR_CARGO':
+            if (cambio.rolOrigen != 'dueno') {
+              throw StateError('solo el dueño puede anular un cargo');
+            }
+            _aplicarAnulacionRemota(CargoCuenta.fromJson(cambio.payload));
+          case 'CERRAR_CAJA':
+            _soloDeRecepcion(cambio);
+            _reemplazarOAgregar(
+              cierresCaja,
+              CierreCaja.fromJson(cambio.payload),
+              (c) => c.id,
+            );
           case 'EMITIR_TICKET_PAGO':
             _soloDeRecepcion(cambio);
             avisos.addAll(_aplicarTicketRemoto(TicketPago.fromJson(cambio.payload)));
@@ -4202,6 +4469,7 @@ class MotorDoyang {
       'REGISTRAR_CARGO',
       'GENERAR_CARGO_MENSUALIDAD',
       'APLICAR_RECARGO_MORA',
+      'ANULAR_CARGO',
     };
     return '${deCargo.contains(tipoOperacion) ? 'CARGO' : tipoOperacion}/$entidadId';
   }
@@ -4245,8 +4513,22 @@ class MotorDoyang {
   /// sumar de los tickets vigentes de aquí, para que un abono hecho en este
   /// aparato no se pierda.
   void _aplicarCargoRemoto(CargoCuenta cargo) {
+    // Un cargo anulado no revive porque otro aparato le aplicó un recargo.
+    if (cargos.any((c) => c.id == cargo.id && c.estado == EstadoCargo.cancelado)) {
+      return;
+    }
     _reemplazarOAgregar(cargos, cargo, (c) => c.id);
     _recalcularPagosDeCargo(cargo.id);
+  }
+
+  void _aplicarAnulacionRemota(CargoCuenta anulado) {
+    final pagado = tickets.where((t) => !t.cancelado).any(
+          (t) => t.lineas.any((l) => l.cargoId == anulado.id),
+        );
+    if (pagado) {
+      throw StateError('ese cargo ya se cobró aquí; cancela primero su recibo');
+    }
+    _reemplazarOAgregar(cargos, anulado, (c) => c.id);
   }
 
   /// Un ticket cobrado en otro aparato. Un ticket nunca se descarta: el dinero
@@ -4261,6 +4543,14 @@ class MotorDoyang {
     tickets.add(ticket.copyWith(sincronizadoNube: true));
     final avisos = <String>[];
     for (final linea in ticket.lineas) {
+      final idx = cargos.indexWhere((c) => c.id == linea.cargoId);
+      if (idx >= 0 && cargos[idx].estado == EstadoCargo.cancelado) {
+        avisos.add(
+          'El folio ${ticket.folio} cobró ${formatearMxn(linea.montoAbonadoCentavos)} de '
+          '"${linea.concepto}", que ya se había anulado. Hay que devolverlo o abonarlo.',
+        );
+        continue;
+      }
       final excedente = _recalcularPagosDeCargo(linea.cargoId);
       if (excedente > 0) {
         avisos.add(
@@ -5687,6 +5977,7 @@ class MotorDoyang {
         'cargos': cargos.map((c) => c.toJson()).toList(),
         'tickets': tickets.map((t) => t.toJson()).toList(),
         'gastos': gastos.map((g) => g.toJson()).toList(),
+        'cierresCaja': cierresCaja.map((c) => c.toJson()).toList(),
         'convocatoriasExamen':
             convocatoriasExamen.map((c) => c.toJson()).toList(),
         'inscripcionesExamen':
@@ -5763,6 +6054,11 @@ class MotorDoyang {
           ?.map(
             (item) =>
                 TicketPago.fromJson(Map<String, dynamic>.from(item as Map)),
+          )
+          .toList(),
+      cierresCaja: (json['cierresCaja'] as List<dynamic>?)
+          ?.map(
+            (item) => CierreCaja.fromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList(),
       gastos: (json['gastos'] as List<dynamic>?)

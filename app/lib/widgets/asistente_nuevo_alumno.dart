@@ -86,6 +86,7 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
   // Paso 5: autorizaciones del tutor, siempre sin marcar.
   bool _patriaPotestad = false;
   bool _aceptoAviso = false;
+  bool _cobrarInscripcion = true;
   final _numeroSeguro = TextEditingController();
   final _alergias = TextEditingController();
   final _diagnostico = TextEditingController();
@@ -215,6 +216,8 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
       numeroSeguroOpcional: salud(_numeroSeguro.text),
       diagnosticoOpcional: salud(_diagnostico.text),
       infoMedicaImportanteOpcional: salud(_infoImportante.text),
+      inscripcionCentavos:
+          _cobrarInscripcion ? estado.motor.academia.inscripcionCentavos : 0,
     );
 
     if (ok && grupo != null) {
@@ -834,6 +837,18 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
             ('Diagnóstico', _diagnostico.text.trim()),
           ],
         ]),
+        if (estado.motor.academia.inscripcionCentavos > 0)
+          SwitchListTile(
+            key: const Key('nuevo-alumno-cobrar-inscripcion'),
+            contentPadding: EdgeInsets.zero,
+            value: _cobrarInscripcion,
+            onChanged: (v) => setState(() => _cobrarInscripcion = v),
+            title: Text(
+              'Cargar la inscripción de '
+              '${formatearMxn(estado.motor.academia.inscripcionCentavos)} a su cuenta',
+              style: TipografiaDoyang.celda(),
+            ),
+          ),
         const SizedBox(height: 4),
         Text('AUTORIZACIÓN DEL TUTOR', style: TipografiaDoyang.etiqueta()),
         CheckboxListTile(
