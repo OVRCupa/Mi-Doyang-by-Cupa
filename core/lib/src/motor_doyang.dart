@@ -1287,8 +1287,8 @@ class MotorDoyang {
 
   /// Genera los cargos mensuales para todos los hijos activos de un [tutorId]
   /// en el [periodo] (ej. `2026-12`), aplicando automáticamente el descuento
-  /// escalonado por hermanos (0% al 1.º, `descuentoSegundoHermanoPct` al 2.º,
-  /// `descuentoTercerHermanoPct` al 3.º y posteriores) y recargo por mora si
+  /// escalonado por hermanos (nada al 1.º; al 2.º y a los demás, el porcentaje o
+  /// la cantidad fija de la academia) y recargo por mora si
   /// [aplicarMoraInmediata] es `true`.
   List<CargoCuenta> generarMensualidadesFamilia({
     required String tutorId,
@@ -1366,23 +1366,17 @@ class MotorDoyang {
         continue;
       }
 
-      int pctDescuento = 0;
-      if (cuotaPropia != null) {
-        // La cuota acordada ya es el precio final.
-      } else if (i == 1) {
-        pctDescuento = academia.descuentoSegundoHermanoPct;
-      } else if (i >= 2) {
-        pctDescuento = academia.descuentoTercerHermanoPct;
-      }
-
       final subtotal = cuotaPropia ?? academia.mensualidadBaseCentavos;
-      final descuento = (subtotal * pctDescuento) ~/ 100;
+      // La cuota acordada ya es el precio final.
+      final descuento = cuotaPropia != null
+          ? 0
+          : academia.descuentoHermanoCentavos(i, subtotal);
       final recargo =
           aplicarMoraInmediata ? academia.recargoMoraCentavos : 0;
       final total = math.max(0, subtotal - descuento + recargo);
 
       final etiquetaDescuento =
-          pctDescuento > 0 ? ' (Desc. hermano $pctDescuento%)' : '';
+          descuento > 0 ? ' (Desc. hermano ${academia.textoDescuentoHermano(i)})' : '';
       // El mismo id en todos los aparatos: si dos generan el mes sin internet,
       // queda un solo cargo.
       final idDelMes = 'cargo-mens-$periodo-${hijo.id}';
@@ -1997,30 +1991,26 @@ class MotorDoyang {
       alumnosActivos.length + academia.instructoresActivosCount;
 
   /// Ingreso bruto mensual estimado por colegiaturas de los alumnos activos,
-  /// aplicando automáticamente los descuentos de 2.º y 3.er hermano por familia.
+  /// con los descuentos por hermanos y las becas o cuotas de cada quien.
   int get colegiaturasMensualesEstimadasCentavos {
     final base = academia.mensualidadBaseCentavos;
-    if (base <= 0) return 0;
     var total = 0;
     final contabilizados = <String>{};
 
     for (final tutor in tutores.where((t) => !t.bloqueadoArco)) {
-      final hijos = hijosDeTutor(tutor.id, incluirBloqueados: false);
+      final hijos = hijosDeTutor(tutor.id, incluirBloqueados: false)
+          .where((a) => a.activo)
+          .toList();
       for (var i = 0; i < hijos.length; i++) {
         contabilizados.add(hijos[i].id);
-        final pctDesc = i == 0
-            ? 0
-            : (i == 1
-                ? academia.descuentoSegundoHermanoPct
-                : academia.descuentoTercerHermanoPct);
-        final descuento = (base * pctDesc) ~/ 100;
-        total += base - descuento;
+        total += hijos[i].cuotaMensualCentavosOpcional ??
+            base - academia.descuentoHermanoCentavos(i, base);
       }
     }
 
     for (final al in alumnosActivos) {
       if (!contabilizados.contains(al.id)) {
-        total += base;
+        total += al.cuotaMensualCentavosOpcional ?? base;
       }
     }
     return total;
@@ -3286,7 +3276,7 @@ class MotorDoyang {
 
   static String _conceptoConCuota(String concepto, int? cuota) {
     final base = concepto.replaceFirst(
-      RegExp(r' \((Desc\. hermano \d+%|Becado)\)$'),
+      RegExp(r' \((Desc\. hermano [^)]*|Becado)\)$'),
       '',
     );
     return cuota == 0 ? '$base (Becado)' : base;

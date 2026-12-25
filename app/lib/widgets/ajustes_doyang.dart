@@ -147,7 +147,7 @@ class SeccionAjustesDoyang extends StatelessWidget {
                 icono: Icons.payments_outlined,
                 titulo: 'Mensualidad y descuentos',
                 resumen:
-                    '${formatearMxn(acad.mensualidadBaseCentavos).replaceAll(' MXN', '')} · hermanos ${acad.descuentoSegundoHermanoPct}% y ${acad.descuentoTercerHermanoPct}%',
+                    '${formatearMxn(acad.mensualidadBaseCentavos).replaceAll(' MXN', '')} · hermanos ${acad.textoDescuentoHermano(1).replaceAll(' MXN', '')} y ${acad.textoDescuentoHermano(2).replaceAll(' MXN', '')}',
                 onTap: () => _abrirModalMensualidad(context, acad, ctrl),
               ),
               const Divider(height: 1, color: ColoresDoyang.bordePiedra),
@@ -701,6 +701,23 @@ void _abrirModalMensualidad(
   String? errorMonto;
   var d2 = acad.descuentoSegundoHermanoPct;
   var d3 = acad.descuentoTercerHermanoPct;
+  final fijo2 = acad.descuentoSegundoHermanoCentavosOpcional;
+  final fijo3 = acad.descuentoTercerHermanoCentavosOpcional;
+  var enCantidad = fijo2 != null || fijo3 != null;
+  // Al pasar a cantidad se empieza con lo mismo que hoy se descuenta.
+  final fijo2Ctrl = TextEditingController(
+    text: montoEditable(
+      acad.descuentoHermanoCentavos(1, acad.mensualidadBaseCentavos),
+    ),
+  );
+  final fijo3Ctrl = TextEditingController(
+    text: montoEditable(
+      acad.descuentoHermanoCentavos(2, acad.mensualidadBaseCentavos),
+    ),
+  );
+  if (fijo2 != null) fijo2Ctrl.text = montoEditable(fijo2);
+  if (fijo3 != null) fijo3Ctrl.text = montoEditable(fijo3);
+  String? errorFijo;
 
   _mostrarModalAbajo<void>(
     context,
@@ -710,8 +727,20 @@ void _abrirModalMensualidad(
       builder: (ctx, setModalState) {
         final baseCentavos =
             parsearMontoMxnACentavosSeguro(mensCtrl.text) ?? acad.mensualidadBaseCentavos;
-        final h2 = (baseCentavos * (100 - d2) / 100).round();
-        final h3 = (baseCentavos * (100 - d3) / 100).round();
+        final c2 = enCantidad ? montoOCero(fijo2Ctrl.text) : null;
+        final c3 = enCantidad ? montoOCero(fijo3Ctrl.text) : null;
+        final conDescuentos = acad.copyWith(
+          mensualidadBaseCentavos: baseCentavos,
+          descuentoSegundoHermanoPct: d2,
+          descuentoTercerHermanoPct: d3,
+          descuentoSegundoHermanoCentavosOpcional: c2 ?? 0,
+          descuentoTercerHermanoCentavosOpcional: c3 ?? 0,
+          limpiarDescuentoFijoHermanos: !enCantidad,
+        );
+        final h2 =
+            baseCentavos - conDescuentos.descuentoHermanoCentavos(1, baseCentavos);
+        final h3 =
+            baseCentavos - conDescuentos.descuentoHermanoCentavos(2, baseCentavos);
         final total3 = baseCentavos + h2 + h3;
 
         return Column(
@@ -763,23 +792,73 @@ void _abrirModalMensualidad(
               ),
             ),
             const SizedBox(height: 14),
-            _StepperPorcentaje(
-              titulo: 'Descuento 2.° hermano',
-              subtitulo: 'De 5 en 5',
-              valor: d2,
-              sufijo: '%',
-              onMenos: () => setModalState(() => d2 = (d2 - 5).clamp(0, 100)),
-              onMas: () => setModalState(() => d2 = (d2 + 5).clamp(0, 100)),
+            Text(
+              'Descuento por hermanos',
+              style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
+            ),
+            const SizedBox(height: DimensionesDoyang.espacioSm),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  key: const Key('desc-hermanos-porcentaje'),
+                  label: const Text('Porcentaje'),
+                  selected: !enCantidad,
+                  onSelected: (_) => setModalState(() => enCantidad = false),
+                ),
+                ChoiceChip(
+                  key: const Key('desc-hermanos-cantidad'),
+                  label: const Text('Cantidad fija'),
+                  selected: enCantidad,
+                  onSelected: (_) => setModalState(() => enCantidad = true),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
-            _StepperPorcentaje(
-              titulo: 'Descuento 3.° hermano',
-              subtitulo: 'De 5 en 5',
-              valor: d3,
-              sufijo: '%',
-              onMenos: () => setModalState(() => d3 = (d3 - 5).clamp(0, 100)),
-              onMas: () => setModalState(() => d3 = (d3 + 5).clamp(0, 100)),
-            ),
+            if (enCantidad) ...<Widget>[
+              TextField(
+                key: const Key('input-desc-hermano-2'),
+                controller: fijo2Ctrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setModalState(() => errorFijo = null),
+                decoration: const InputDecoration(
+                  labelText: 'Se le descuenta al 2.° hermano',
+                  prefixText: '\$ ',
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('input-desc-hermano-3'),
+                controller: fijo3Ctrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => setModalState(() => errorFijo = null),
+                decoration: InputDecoration(
+                  labelText: 'Se le descuenta al 3.° y a los demás',
+                  prefixText: '\$ ',
+                  errorText: errorFijo,
+                  errorMaxLines: 2,
+                ),
+              ),
+            ] else ...<Widget>[
+              _StepperPorcentaje(
+                titulo: 'Descuento 2.° hermano',
+                subtitulo: 'De 5 en 5',
+                valor: d2,
+                sufijo: '%',
+                onMenos: () => setModalState(() => d2 = (d2 - 5).clamp(0, 100)),
+                onMas: () => setModalState(() => d2 = (d2 + 5).clamp(0, 100)),
+              ),
+              const SizedBox(height: 10),
+              _StepperPorcentaje(
+                titulo: 'Descuento 3.° hermano',
+                subtitulo: 'De 5 en 5',
+                valor: d3,
+                sufijo: '%',
+                onMenos: () => setModalState(() => d3 = (d3 - 5).clamp(0, 100)),
+                onMas: () => setModalState(() => d3 = (d3 + 5).clamp(0, 100)),
+              ),
+            ],
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(14),
@@ -824,14 +903,22 @@ void _abrirModalMensualidad(
                   );
                   return;
                 }
+                if (enCantidad &&
+                    (c2 == null ||
+                        c3 == null ||
+                        c2 > baseCentavos ||
+                        c3 > baseCentavos)) {
+                  setModalState(
+                    () => errorFijo =
+                        'Revisa los descuentos; no pueden ser más que la mensualidad.',
+                  );
+                  return;
+                }
                 ctrl.actualizarConfiguracionAcademia(
-                  acad.copyWith(
+                  conDescuentos.copyWith(
                     diaLimitePago: diaLimite,
                     recargoMoraCentavos: recargo,
                     inscripcionCentavos: inscripcion,
-                    mensualidadBaseCentavos: baseCentavos,
-                    descuentoSegundoHermanoPct: d2,
-                    descuentoTercerHermanoPct: d3,
                   ),
                 );
                 Navigator.of(ctx).pop();

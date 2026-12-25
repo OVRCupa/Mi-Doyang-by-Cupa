@@ -4,9 +4,11 @@
 - **Beca o cuota especial:** por alumno y por separado en mensualidad, examen y torneo: paga lo normal, está becado (no paga) u otro monto. Se cambia en la ficha del alumno o en Recepción › Caja › "Becas y cuotas", que también dice quiénes la tienen. Solo el dueño la cambia y queda en la bitácora.
 - **Cobros anteriores:** no cambian solos. Si el alumno ya debía algo, el dueño puede marcar que también se ajuste. Lo que ya tiene pagos nunca se toca.
 - **Examen y torneo:** el becado queda inscrito sin deber nada y el cargo dice "(Becado)". Antes de inscribir se ve cuánto va a pagar.
+- **Descuento por hermanos:** en Ajustes › Mensualidad y descuentos se elige porcentaje o cantidad fija para el 2.° hermano y para el 3.° y los demás. El cobro dice cuánto se descontó.
+- **Corregido:** el ingreso mensual estimado ya cuenta becas y cuotas especiales, y ya no suma a los alumnos inactivos.
 - **Corregido:** un torneo sin costo dejaba un cargo pendiente de $0.00.
 - **Servidor (falta publicarlo):** la familia ve en su app la cuota de sus hijos; el instructor no.
-- Pruebas: core 157, app 215, app de familia 1, backend 64.
+- Pruebas: core 160, app 217, app de familia 1, backend 64.
 
 ## [Sin publicar] · Familias con datos reales (24 dic)
 - **Acceso de la familia:** en la ficha del alumno, "Dar acceso a la familia" muestra un QR o enlace personal (una vez, 3 días). Abre el portal web o la app Mi Doyang Familia. Ya no se entra con el código por teléfono.

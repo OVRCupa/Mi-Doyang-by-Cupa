@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'reglas_color.dart';
 
 /// Formatea un monto expresado en centavos (`int`) al formato oficial
@@ -41,6 +43,10 @@ class AcademiaConfig {
   final int recargoMoraCentavos;
   final int descuentoSegundoHermanoPct;
   final int descuentoTercerHermanoPct;
+
+  /// Descuento en cantidad fija; si es `null` se usa el porcentaje.
+  final int? descuentoSegundoHermanoCentavosOpcional;
+  final int? descuentoTercerHermanoCentavosOpcional;
   final int instructoresActivosCount;
   final int sueldoSemanalPlantillaCentavos;
   final String leyendaTicket;
@@ -67,6 +73,8 @@ class AcademiaConfig {
     required this.recargoMoraCentavos,
     required this.descuentoSegundoHermanoPct,
     required this.descuentoTercerHermanoPct,
+    this.descuentoSegundoHermanoCentavosOpcional,
+    this.descuentoTercerHermanoCentavosOpcional,
     this.instructoresActivosCount = 1,
     this.sueldoSemanalPlantillaCentavos = 0,
     this.leyendaTicket =
@@ -92,6 +100,8 @@ class AcademiaConfig {
     if (mensualidadBaseCentavos < 0 ||
         inscripcionCentavos < 0 ||
         recargoMoraCentavos < 0 ||
+        (descuentoSegundoHermanoCentavosOpcional ?? 0) < 0 ||
+        (descuentoTercerHermanoCentavosOpcional ?? 0) < 0 ||
         instructoresActivosCount < 0 ||
         sueldoSemanalPlantillaCentavos < 0) {
       throw ArgumentError('Los montos y conteos no pueden ser negativos.');
@@ -116,6 +126,28 @@ class AcademiaConfig {
         minimo: 4.5,
       );
 
+  /// Lo que se descuenta de [mensualidadCentavos] al hermano en la posición
+  /// [indice] (0 es el primero, que paga completo). Nunca deja un total negativo.
+  int descuentoHermanoCentavos(int indice, int mensualidadCentavos) {
+    if (indice <= 0) return 0;
+    final fijo = indice == 1
+        ? descuentoSegundoHermanoCentavosOpcional
+        : descuentoTercerHermanoCentavosOpcional;
+    if (fijo != null) return math.min(fijo, mensualidadCentavos);
+    final pct =
+        indice == 1 ? descuentoSegundoHermanoPct : descuentoTercerHermanoPct;
+    return (mensualidadCentavos * pct) ~/ 100;
+  }
+
+  /// `10%` o `$100.00 MXN`, según cómo se descuente al hermano [indice].
+  String textoDescuentoHermano(int indice) {
+    final fijo = indice == 1
+        ? descuentoSegundoHermanoCentavosOpcional
+        : descuentoTercerHermanoCentavosOpcional;
+    if (fijo != null) return formatearMxn(fijo);
+    return '${indice == 1 ? descuentoSegundoHermanoPct : descuentoTercerHermanoPct}%';
+  }
+
   AcademiaConfig copyWith({
     String? id,
     String? nombre,
@@ -132,6 +164,9 @@ class AcademiaConfig {
     int? recargoMoraCentavos,
     int? descuentoSegundoHermanoPct,
     int? descuentoTercerHermanoPct,
+    int? descuentoSegundoHermanoCentavosOpcional,
+    int? descuentoTercerHermanoCentavosOpcional,
+    bool limpiarDescuentoFijoHermanos = false,
     int? instructoresActivosCount,
     int? sueldoSemanalPlantillaCentavos,
     String? leyendaTicket,
@@ -164,6 +199,14 @@ class AcademiaConfig {
           descuentoSegundoHermanoPct ?? this.descuentoSegundoHermanoPct,
       descuentoTercerHermanoPct:
           descuentoTercerHermanoPct ?? this.descuentoTercerHermanoPct,
+      descuentoSegundoHermanoCentavosOpcional: limpiarDescuentoFijoHermanos
+          ? null
+          : (descuentoSegundoHermanoCentavosOpcional ??
+              this.descuentoSegundoHermanoCentavosOpcional),
+      descuentoTercerHermanoCentavosOpcional: limpiarDescuentoFijoHermanos
+          ? null
+          : (descuentoTercerHermanoCentavosOpcional ??
+              this.descuentoTercerHermanoCentavosOpcional),
       instructoresActivosCount:
           instructoresActivosCount ?? this.instructoresActivosCount,
       sueldoSemanalPlantillaCentavos:
@@ -205,6 +248,10 @@ class AcademiaConfig {
         'recargoMoraCentavos': recargoMoraCentavos,
         'descuentoSegundoHermanoPct': descuentoSegundoHermanoPct,
         'descuentoTercerHermanoPct': descuentoTercerHermanoPct,
+        'descuentoSegundoHermanoCentavosOpcional':
+            descuentoSegundoHermanoCentavosOpcional,
+        'descuentoTercerHermanoCentavosOpcional':
+            descuentoTercerHermanoCentavosOpcional,
         'instructoresActivosCount': instructoresActivosCount,
         'sueldoSemanalPlantillaCentavos': sueldoSemanalPlantillaCentavos,
         'leyendaTicket': leyendaTicket,
@@ -245,6 +292,10 @@ class AcademiaConfig {
       recargoMoraCentavos: json['recargoMoraCentavos'] as int,
       descuentoSegundoHermanoPct: json['descuentoSegundoHermanoPct'] as int,
       descuentoTercerHermanoPct: json['descuentoTercerHermanoPct'] as int,
+      descuentoSegundoHermanoCentavosOpcional:
+          (json['descuentoSegundoHermanoCentavosOpcional'] as num?)?.toInt(),
+      descuentoTercerHermanoCentavosOpcional:
+          (json['descuentoTercerHermanoCentavosOpcional'] as num?)?.toInt(),
       instructoresActivosCount:
           (json['instructoresActivosCount'] as int?) ?? 1,
       sueldoSemanalPlantillaCentavos:
