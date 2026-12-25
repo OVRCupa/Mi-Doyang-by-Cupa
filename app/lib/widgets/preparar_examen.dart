@@ -200,6 +200,11 @@ class _DialogoInscribirState extends State<_DialogoInscribir> {
     Navigator.of(context).pop();
   }
 
+  int get _costo => ProviderScope.containerOf(context)
+      .read(controladorDoyangProvider)
+      .motor
+      .precioExamenDe(widget.alumno, widget.dictamen.siguienteGrado!.id);
+
   @override
   Widget build(BuildContext context) => AlertDialog(
         scrollable: true,
@@ -212,8 +217,8 @@ class _DialogoInscribirState extends State<_DialogoInscribir> {
             children: <Widget>[
               Text(
                 'Presenta para ${widget.dictamen.siguienteGrado!.nombre} en '
-                '${widget.convocatoria.titulo}. Se genera su cargo de examen por '
-                '${formatearMxn(ProviderScope.containerOf(context).read(controladorDoyangProvider).motor.precioExamenParaGrado(widget.dictamen.siguienteGrado!.id))}.',
+                '${widget.convocatoria.titulo}. '
+                '${_costo == 0 ? "No paga este examen." : "Se genera su cargo de examen por ${formatearMxn(_costo)}."}',
                 style: TipografiaDoyang.cuerpo(),
               ),
               if (_esExcepcion) ...<Widget>[

@@ -1,5 +1,13 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Becas y cuotas especiales (25 dic)
+- **Beca o cuota especial:** por alumno y por separado en mensualidad, examen y torneo: paga lo normal, está becado (no paga) u otro monto. Se cambia en la ficha del alumno o en Recepción › Caja › "Becas y cuotas", que también dice quiénes la tienen. Solo el dueño la cambia y queda en la bitácora.
+- **Cobros anteriores:** no cambian solos. Si el alumno ya debía algo, el dueño puede marcar que también se ajuste. Lo que ya tiene pagos nunca se toca.
+- **Examen y torneo:** el becado queda inscrito sin deber nada y el cargo dice "(Becado)". Antes de inscribir se ve cuánto va a pagar.
+- **Corregido:** un torneo sin costo dejaba un cargo pendiente de $0.00.
+- **Servidor (falta publicarlo):** la familia ve en su app la cuota de sus hijos; el instructor no.
+- Pruebas: core 157, app 215, app de familia 1, backend 64.
+
 ## [Sin publicar] · Familias con datos reales (24 dic)
 - **Acceso de la familia:** en la ficha del alumno, "Dar acceso a la familia" muestra un QR o enlace personal (una vez, 3 días). Abre el portal web o la app Mi Doyang Familia. Ya no se entra con el código por teléfono.
 - **App de la familia:** baja solo los datos de sus hijos, manda pedidos, torneos, datos médicos (con permiso) y solicitudes de inscripción, y al cerrar sesión borra todo del celular.
@@ -7,7 +15,7 @@
 - **QR de inscripción:** el cartel impreso sigue sirviendo al volver a abrir la ventana; solo cambia si se pide renovar.
 - **Torneos:** la familia escribe el peso; ya no se inventa ni el peso ni la categoría.
 - **Salud:** quitar el permiso borra los seis datos médicos; antes solo borraba dos.
-- **Falta publicar** el servidor y el portal web para que esto funcione.
+- **Publicado el 25 dic:** el servidor y el portal web de familias.
 - Pruebas: core 152, app 213, app de familia 1, backend 63.
 
 ## [Sin publicar] · Recibos, Nómina y cuenta de instructor (24 dic)

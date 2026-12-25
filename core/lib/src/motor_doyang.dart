@@ -3087,8 +3087,6 @@ class MotorDoyang {
     String? tutorId,
     bool? activo,
     String? motivoBaja,
-    int? cuotaMensualCentavos,
-    bool limpiarCuotaMensual = false,
     String actorNombre = 'Administrador',
     String? fechaIsoOpcional,
     RolUsuario rolActor = RolUsuario.dueno,
@@ -3101,13 +3099,6 @@ class MotorDoyang {
     final actual = alumnos[idx];
     if (actual.bloqueadoArco) {
       throw StateError('Este expediente está bloqueado por baja ARCO.');
-    }
-    final cambiaCuota = limpiarCuotaMensual
-        ? actual.cuotaMensualCentavosOpcional != null
-        : cuotaMensualCentavos != null &&
-            cuotaMensualCentavos != actual.cuotaMensualCentavosOpcional;
-    if (cambiaCuota && rolActor != RolUsuario.dueno) {
-      throw StateError('Solo el dueño puede cambiar la cuota de un alumno.');
     }
     final seDaDeBaja = activo == false && actual.activo;
     final seReactiva = activo == true && !actual.activo;
@@ -3130,27 +3121,21 @@ class MotorDoyang {
       horarioGrupo: horarioGrupo?.trim(),
       tutorId: tutorId?.trim(),
       activo: activo,
-      cuotaMensualCentavosOpcional: cuotaMensualCentavos,
-      limpiarCuotaMensual: limpiarCuotaMensual,
       motivoBajaOpcional: activo == false ? motivoBaja?.trim() : null,
       fechaBajaIsoOpcional: seDaDeBaja ? hoy.substring(0, 10) : null,
       limpiarBaja: seReactiva,
     );
     alumnos[idx] = actualizado;
-    if (seDaDeBaja || seReactiva || cambiaCuota) {
+    if (seDaDeBaja || seReactiva) {
       _registrarBitacora(
         actorUsuarioId: actorNombre,
         rolActor: rolActor,
-        accion: seDaDeBaja
-            ? 'BAJA_ALUMNO'
-            : (seReactiva ? 'REACTIVAR_ALUMNO' : 'CAMBIAR_CUOTA_ALUMNO'),
+        accion: seDaDeBaja ? 'BAJA_ALUMNO' : 'REACTIVAR_ALUMNO',
         entidad: 'alumnos',
         registroId: actual.id,
         detalle: seDaDeBaja
             ? (motivoBaja?.trim() ?? 'Sin motivo')
-            : (seReactiva
-                ? 'Regresa después de su baja del ${actual.fechaBajaIsoOpcional ?? 'día sin registrar'}'
-                : 'Cuota mensual: ${actualizado.cuotaMensualCentavosOpcional == null ? 'la de la academia' : formatearMxn(actualizado.cuotaMensualCentavosOpcional!)}'),
+            : 'Regresa después de su baja del ${actual.fechaBajaIsoOpcional ?? 'día sin registrar'}',
       );
     }
     if (horarioGrupo != null) {
@@ -3193,6 +3178,118 @@ class MotorDoyang {
       payload: _conCampos(actual.toJson(), actualizado.toJson()),
     );
     return actualizado;
+  }
+
+  /// Fija lo que paga este alumno en cada concepto: `null` es el precio de
+  /// todos y 0 es beca completa. Con [ajustarSinPagar], los cobros que ya tenía
+  /// y no ha pagado quedan con su nuevo monto.
+  Alumno guardarCuotasAlumno({
+    required String alumnoId,
+    required int? mensualidadCentavos,
+    required int? examenCentavos,
+    required int? torneoCentavos,
+    bool ajustarSinPagar = false,
+    String actorNombre = 'Administrador',
+    RolUsuario rolActor = RolUsuario.dueno,
+  }) {
+    if (rolActor != RolUsuario.dueno) {
+      throw StateError('Solo el dueño puede cambiar becas y cuotas.');
+    }
+    final idx = alumnos.indexWhere((a) => a.id == alumnoId);
+    if (idx < 0) throw ArgumentError('Alumno no encontrado.');
+    final actual = alumnos[idx];
+    if (actual.bloqueadoArco) {
+      throw StateError('Este expediente está bloqueado por baja ARCO.');
+    }
+    final nuevo = actual.copyWith(
+      cuotaMensualCentavosOpcional: mensualidadCentavos,
+      limpiarCuotaMensual: mensualidadCentavos == null,
+      cuotaExamenCentavosOpcional: examenCentavos,
+      limpiarCuotaExamen: examenCentavos == null,
+      cuotaTorneoCentavosOpcional: torneoCentavos,
+      limpiarCuotaTorneo: torneoCentavos == null,
+    );
+    final ajustables =
+        ajustarSinPagar ? cobrosPorAjustar(nuevo) : const <CargoCuenta>[];
+    final cambia = actual.cuotaMensualCentavosOpcional != mensualidadCentavos ||
+        actual.cuotaExamenCentavosOpcional != examenCentavos ||
+        actual.cuotaTorneoCentavosOpcional != torneoCentavos;
+    if (!cambia && ajustables.isEmpty) return actual;
+
+    alumnos[idx] = nuevo;
+    String ver(int? c) =>
+        c == null ? 'normal' : (c == 0 ? 'becado' : formatearMxn(c));
+    _registrarBitacora(
+      actorUsuarioId: actorNombre,
+      rolActor: rolActor,
+      accion: 'CAMBIAR_CUOTA_ALUMNO',
+      entidad: 'alumnos',
+      registroId: nuevo.id,
+      detalle: 'Mensualidad: ${ver(mensualidadCentavos)}. '
+          'Examen: ${ver(examenCentavos)}. Torneo: ${ver(torneoCentavos)}.'
+          '${ajustables.isEmpty ? '' : ' Cobros sin pagar ajustados: ${ajustables.length}.'}',
+    );
+    if (cambia) {
+      _encolarOutbox(
+        tipoOperacion: 'ACTUALIZAR_ALUMNO',
+        entidadId: nuevo.id,
+        payload: _conCampos(actual.toJson(), nuevo.toJson()),
+      );
+    }
+    for (final c in ajustables) {
+      final cuota = _cuotaEspecialDe(nuevo, c.tipo)!;
+      if (c.tipo == TipoCargo.mensualidad && cuota == 0) {
+        anularCargo(
+          cargoId: c.id,
+          motivo: 'Alumno becado',
+          rolActor: rolActor,
+          actorUsuarioId: actorNombre,
+        );
+        continue;
+      }
+      final total = cuota + c.recargoCentavos;
+      registrarCargo(
+        c.copyWith(
+          concepto: _conceptoConCuota(c.concepto, cuota),
+          subtotalCentavos: cuota,
+          descuentoCentavos: 0,
+          totalCentavos: total,
+          saldoCentavos: total,
+          estado: total == 0 ? EstadoCargo.pagado : EstadoCargo.pendiente,
+        ),
+      );
+    }
+    // Quien ya aprobó y solo debía el examen sube de cinta.
+    if (ajustables.any((c) => c.tipo == TipoCargo.examenGrado)) {
+      promoverPendientesPagados(fechaIso: ahoraIso());
+    }
+    return nuevo;
+  }
+
+  /// Cobros sin ningún pago cuyo monto no es el que [alumno] tiene acordado.
+  List<CargoCuenta> cobrosPorAjustar(Alumno alumno) => cargos.where((c) {
+        final cuota = _cuotaEspecialDe(alumno, c.tipo);
+        return cuota != null &&
+            c.alumnoId == alumno.id &&
+            c.estado == EstadoCargo.pendiente &&
+            c.pagadoCentavos == 0 &&
+            c.saldoCentavos > 0 &&
+            c.totalCentavos - c.recargoCentavos != cuota;
+      }).toList();
+
+  static int? _cuotaEspecialDe(Alumno a, TipoCargo tipo) => switch (tipo) {
+        TipoCargo.mensualidad => a.cuotaMensualCentavosOpcional,
+        TipoCargo.examenGrado => a.cuotaExamenCentavosOpcional,
+        TipoCargo.torneo => a.cuotaTorneoCentavosOpcional,
+        _ => null,
+      };
+
+  static String _conceptoConCuota(String concepto, int? cuota) {
+    final base = concepto.replaceFirst(
+      RegExp(r' \((Desc\. hermano \d+%|Becado)\)$'),
+      '',
+    );
+    return cuota == 0 ? '$base (Becado)' : base;
   }
 
   /// Crea un examen nuevo, tomando los grupos activos como grupos de examen iniciales.
@@ -3535,6 +3632,13 @@ class MotorDoyang {
     if (unico != null && unico >= 0) return unico;
     return obtenerGradoPorId(gradoId).costoExamenCentavos;
   }
+
+  /// Lo que paga [alumno] por el examen a [gradoId], con su beca o cuota.
+  int precioExamenDe(Alumno alumno, String gradoId) =>
+      alumno.cuotaExamenCentavosOpcional ?? precioExamenParaGrado(gradoId);
+
+  int precioTorneoDe(Alumno alumno, Torneo torneo) =>
+      alumno.cuotaTorneoCentavosOpcional ?? torneo.cuotaCentavos;
 
   /// Quita la inscripción a examen (ej. al deshacer una aceptación con excepción)
   /// siempre que el alumno no tenga evaluación registrada ni cobro pagado.
@@ -5191,14 +5295,17 @@ class MotorDoyang {
     required ConvocatoriaExamen convocatoria,
     required GradoCinta grado,
   }) {
-    final costo = precioExamenParaGrado(grado.id);
+    final costo = precioExamenDe(alumno, grado.id);
     return CargoCuenta(
       id: cargoId,
       academiaId: academia.id,
       tutorId: alumno.tutorId,
       alumnoId: alumno.id,
       tipo: TipoCargo.examenGrado,
-      concepto: 'Derecho a Examen ${grado.codigo} (${grado.nombre}) · ${alumno.nombre}',
+      concepto: _conceptoConCuota(
+        'Derecho a Examen ${grado.codigo} (${grado.nombre}) · ${alumno.nombre}',
+        alumno.cuotaExamenCentavosOpcional,
+      ),
       subtotalCentavos: costo,
       totalCentavos: costo,
       saldoCentavos: costo,
@@ -5240,21 +5347,26 @@ class MotorDoyang {
     required String inscripcionId,
     required Alumno alumno,
     required Torneo torneo,
-  }) =>
-      CargoCuenta(
-        id: cargoId,
-        academiaId: academia.id,
-        tutorId: alumno.tutorId,
-        alumnoId: alumno.id,
-        tipo: TipoCargo.torneo,
-        concepto: 'Inscripción ${torneo.nombre} · ${alumno.nombre}',
-        subtotalCentavos: torneo.cuotaCentavos,
-        totalCentavos: torneo.cuotaCentavos,
-        saldoCentavos: torneo.cuotaCentavos,
-        fechaVencimientoIso: torneo.fechaLimiteInscripcionIso,
-        referenciaOrigenId: inscripcionId,
-        estado: EstadoCargo.pendiente,
-      );
+  }) {
+    final cuota = precioTorneoDe(alumno, torneo);
+    return CargoCuenta(
+      id: cargoId,
+      academiaId: academia.id,
+      tutorId: alumno.tutorId,
+      alumnoId: alumno.id,
+      tipo: TipoCargo.torneo,
+      concepto: _conceptoConCuota(
+        'Inscripción ${torneo.nombre} · ${alumno.nombre}',
+        alumno.cuotaTorneoCentavosOpcional,
+      ),
+      subtotalCentavos: cuota,
+      totalCentavos: cuota,
+      saldoCentavos: cuota,
+      fechaVencimientoIso: torneo.fechaLimiteInscripcionIso,
+      referenciaOrigenId: inscripcionId,
+      estado: cuota == 0 ? EstadoCargo.pagado : EstadoCargo.pendiente,
+    );
+  }
 
   /// Cambios que tocan el mismo registro, aunque se llamen distinto.
   static String _claveEntidad(String tipoOperacion, String entidadId) {

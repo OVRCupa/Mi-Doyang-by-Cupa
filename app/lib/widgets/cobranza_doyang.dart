@@ -7,6 +7,7 @@ import '../estado/controlador_doyang.dart';
 import '../pantallas/pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
 import '../servicios/utilidades_externas.dart';
 import '../theme/tema_doyang.dart';
+import 'becas_doyang.dart';
 
 /// Importe escrito en centavos; acepta 0. `null` si no se entiende.
 int? montoOCero(String texto) {
@@ -71,6 +72,11 @@ class AccionesCobranza extends StatelessWidget {
               onPressed: () => _aplicarRecargos(context, estado, ctrl),
               child: const Text('Aplicar recargos'),
             ),
+            OutlinedButton(
+              key: const Key('btn-becas'),
+              onPressed: () => mostrarBecas(context),
+              child: const Text('Becas y cuotas'),
+            ),
           ],
         ),
       ],
@@ -113,14 +119,20 @@ Future<void> _generarMes(
   final periodo = periodoActual();
   final faltan = estado.motor.mensualidadesPorGenerar(periodo);
   final total = faltan.fold<int>(0, (s, c) => s + c.totalCentavos);
+  final becados = estado.motor.alumnosActivos
+      .where((a) => a.cuotaMensualCentavosOpcional == 0)
+      .length;
+  final textoBecados = becados == 0
+      ? ''
+      : ' $becados ${becados == 1 ? "becado no paga" : "becados no pagan"} mensualidad.';
   final si = await _confirmar(
     context,
     titulo: 'Mensualidades de ${_nombreMes(periodo)}',
     texto: faltan.isEmpty
-        ? 'Todos los alumnos activos ya tienen su mensualidad de este mes.'
+        ? 'Todos los alumnos activos ya tienen su mensualidad de este mes.$textoBecados'
         : 'Se cargan ${faltan.length} mensualidades por ${formatearMxn(total)}. '
             'Vencen el ${fechaLegible(faltan.first.fechaVencimientoIso)}. Ya incluyen el '
-            'descuento por hermanos y las cuotas especiales.',
+            'descuento por hermanos y las cuotas especiales.$textoBecados',
     accion: faltan.isEmpty ? null : 'Cargar mensualidades',
   );
   if (si) ctrl.generarMensualidadesAcademia(periodo);

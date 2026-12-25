@@ -141,6 +141,16 @@ test('R1 · El tutor solo ve a su familia', () => {
   assert.deepEqual(ids(vista.productosEquipo), ['p-1']);
 });
 
+test('R1b · La cuota del alumno la ve su familia, no el instructor', () => {
+  const snapshot = snapshotDemo() as { alumnos: Array<Record<string, unknown>> };
+  snapshot.alumnos.find((a) => a.id === 'alu-mateo')!.cuotaExamenCentavosOpcional = 0;
+  const de = (contexto: Parameters<typeof filtrarSnapshotPorRol>[1]) =>
+    (filtrarSnapshotPorRol(snapshot, contexto).alumnos as Array<Record<string, unknown>>)
+      .find((a) => a.id === 'alu-mateo')!;
+  assert.equal(de({ rol: 'tutor', tutorId: 'tutor-laura' }).cuotaExamenCentavosOpcional, 0);
+  assert.equal('cuotaExamenCentavosOpcional' in de({ rol: 'instructor' }), false);
+});
+
 test('R2 · El tutor sin familia vinculada no ve a nadie', () => {
   const vista = filtrarSnapshotPorRol(snapshotDemo(), { rol: 'tutor' });
   assert.deepEqual(vista.tutores, []);

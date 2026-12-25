@@ -172,7 +172,12 @@ void main() {
 
   test('Dos aparatos cambian datos distintos del mismo alumno: quedan los dos', () {
     a.editarAlumno(alumnoId: 'alumno-mateo', nombre: 'Mateo A');
-    b.editarAlumno(alumnoId: 'alumno-mateo', cuotaMensualCentavos: 40000);
+    b.guardarCuotasAlumno(
+      alumnoId: 'alumno-mateo',
+      mensualidadCentavos: 40000,
+      examenCentavos: null,
+      torneoCentavos: null,
+    );
     nube
       ..recibir(a)
       ..recibir(b)

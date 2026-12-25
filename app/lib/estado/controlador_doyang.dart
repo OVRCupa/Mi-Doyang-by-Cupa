@@ -2284,8 +2284,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String? horarioGrupo,
     String? tutorId,
     bool? activo,
-    int? cuotaMensualCentavos,
-    bool limpiarCuotaMensual = false,
   }) {
     try {
       final antes = state.motor.obtenerAlumnoPorId(alumnoId).gradoActualId;
@@ -2298,8 +2296,6 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         horarioGrupo: horarioGrupo,
         tutorId: tutorId,
         activo: activo,
-        cuotaMensualCentavos: cuotaMensualCentavos,
-        limpiarCuotaMensual: limpiarCuotaMensual,
         actorNombre: state.motor.academia.nombre,
         rolActor: _rolOperativoAdmin,
       );
@@ -2308,6 +2304,32 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
             ? 'Atleta actualizado. Cambio de cinta registrado como ajuste manual.'
             : 'Datos del atleta actualizados.',
       );
+      return true;
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+      return false;
+    }
+  }
+
+  /// `null` es el precio de todos y 0 es beca completa.
+  bool guardarCuotasAlumno({
+    required String alumnoId,
+    required int? mensualidadCentavos,
+    required int? examenCentavos,
+    required int? torneoCentavos,
+    required bool ajustarSinPagar,
+  }) {
+    try {
+      final a = state.motor.guardarCuotasAlumno(
+        alumnoId: alumnoId,
+        mensualidadCentavos: mensualidadCentavos,
+        examenCentavos: examenCentavos,
+        torneoCentavos: torneoCentavos,
+        ajustarSinPagar: ajustarSinPagar,
+        actorNombre: state.motor.academia.nombre,
+        rolActor: _rolOperativoAdmin,
+      );
+      _persistir(exito: 'Se guardó lo que paga ${a.nombreCompleto}.');
       return true;
     } on Object catch (e) {
       _persistir(error: mensajeDeError(e));

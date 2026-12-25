@@ -1828,17 +1828,18 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           onPressed: seleccionadoId == null
                               ? null
                               : () async {
-                                  final nombre = estado.motor.alumnos
-                                          .where((a) => a.id == seleccionadoId)
-                                          .firstOrNull
-                                          ?.nombreCompleto ??
-                                      'el alumno';
+                                  final alumno =
+                                      estado.motor.obtenerAlumnoPorId(seleccionadoId);
+                                  final nombre = alumno.nombreCompleto;
+                                  final cuota =
+                                      estado.motor.precioTorneoDe(alumno, torneo);
                                   final ok = await confirmarAutorizacionTutor(
                                     context,
                                     titulo: '¿Inscribir a $nombre en ${torneo.nombre}?',
                                     detalle:
                                         'Se registra que su tutor firmó la carta '
-                                        'responsiva y se manda la cuota a caja.',
+                                        'responsiva. '
+                                        '${cuota == 0 ? "No paga este torneo." : "Se mandan ${formatearMxn(cuota)} a caja."}',
                                     textoBoton: 'Sí, inscribir',
                                   );
                                   if (!ok) return;

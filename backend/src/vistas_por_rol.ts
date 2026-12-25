@@ -101,6 +101,14 @@ const ALUMNO = [
   'codigoQr',
 ] as const;
 
+/** Lo que paga cada hijo: lo ve su familia, no el instructor. */
+const ALUMNO_PARA_FAMILIA = [
+  ...ALUMNO,
+  'cuotaMensualCentavosOpcional',
+  'cuotaExamenCentavosOpcional',
+  'cuotaTorneoCentavosOpcional',
+] as const;
+
 const TUTOR = [
   'id',
   'academiaId',
@@ -279,7 +287,7 @@ function vistaTutor(snapshot: Fila, tutorId: string | undefined): Fila {
   }
   const alumnos = recortarTodos(
     snapshot.alumnos,
-    ALUMNO,
+    ALUMNO_PARA_FAMILIA,
     (a) => a.tutorId === tutorId && sinBloqueoArco(a),
   );
   const idsAlumnos = new Set(alumnos.map((a) => texto(a.id)).filter(Boolean));

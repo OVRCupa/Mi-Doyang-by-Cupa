@@ -767,7 +767,7 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ---
 
-### BUG-084 · [CORREGIDO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · El servidor de la nube da el mismo prefijo a dos aparatos
+### BUG-084 · [RESUELTO, PUBLICADO EL 25 DIC] · [Severidad: Alta] · El servidor de la nube da el mismo prefijo a dos aparatos
 - Qué pasa: `/aparatos/prefijo` regresa siempre el sugerido. Dos cajas pueden quedar como `CAJA1` y repetir folios o ids; el segundo cambio con el mismo id se da por recibido sin guardarse. El servidor local sí reparte prefijos distintos.
 - Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts`
 
@@ -779,12 +779,12 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ---
 
-### BUG-086 · [CORREGIDO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · El código de acceso de la familia se le regresaba a quien lo pidiera
+### BUG-086 · [RESUELTO, PUBLICADO EL 25 DIC] · [Severidad: Alta] · El código de acceso de la familia se le regresaba a quien lo pidiera
 - Qué pasa: `/familia/otp/solicitar` contesta con el código en la respuesta. No llega a dar acceso porque luego compara un campo que no existe, pero bastaría arreglar ese campo para abrir la puerta. Se cerraron las dos rutas.
 - Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts` (F1)
 
 ---
 
-### BUG-087 · [CORREGIDO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · Las inscripciones por QR se perdían
+### BUG-087 · [RESUELTO, PUBLICADO EL 25 DIC] · [Severidad: Alta] · Las inscripciones por QR se perdían
 - Qué pasa: se escriben sobre el estado de la academia y la siguiente sincronización de recepción las borra. También se perdía el código del cartel. La consulta pública enseñaba los ids de los alumnos de cada grupo.
 - Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts` (F1) y `app/test/solicitudes_recepcion_test.dart`

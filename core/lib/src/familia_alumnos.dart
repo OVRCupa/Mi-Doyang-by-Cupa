@@ -218,6 +218,10 @@ class Alumno {
   /// Cuota mensual acordada con este alumno; `null` es la de la academia y 0 es
   /// beca completa.
   final int? cuotaMensualCentavosOpcional;
+
+  /// Lo mismo para el derecho a examen y para la inscripción a torneos.
+  final int? cuotaExamenCentavosOpcional;
+  final int? cuotaTorneoCentavosOpcional;
   final String? motivoBajaOpcional;
   final String? fechaBajaIsoOpcional;
 
@@ -246,10 +250,14 @@ class Alumno {
     required this.codigoQr,
     this.revisionNecesaria = false,
     this.cuotaMensualCentavosOpcional,
+    this.cuotaExamenCentavosOpcional,
+    this.cuotaTorneoCentavosOpcional,
     this.motivoBajaOpcional,
     this.fechaBajaIsoOpcional,
   }) {
-    if ((cuotaMensualCentavosOpcional ?? 0) < 0) {
+    if ((cuotaMensualCentavosOpcional ?? 0) < 0 ||
+        (cuotaExamenCentavosOpcional ?? 0) < 0 ||
+        (cuotaTorneoCentavosOpcional ?? 0) < 0) {
       throw ArgumentError('La cuota del alumno no puede ser negativa.');
     }
     if (nombre.trim().isEmpty) {
@@ -261,6 +269,12 @@ class Alumno {
   }
 
   String get nombreCompleto => '$nombre $apellidos'.trim();
+
+  /// Paga algo distinto a los demás, o nada, en algún concepto.
+  bool get tieneCuotaEspecial =>
+      cuotaMensualCentavosOpcional != null ||
+      cuotaExamenCentavosOpcional != null ||
+      cuotaTorneoCentavosOpcional != null;
 
   bool get tieneDatosSaludSensibles =>
       (tipoSangreOpcional != null && tipoSangreOpcional!.trim().isNotEmpty) ||
@@ -340,6 +354,10 @@ class Alumno {
     bool? revisionNecesaria,
     int? cuotaMensualCentavosOpcional,
     bool limpiarCuotaMensual = false,
+    int? cuotaExamenCentavosOpcional,
+    bool limpiarCuotaExamen = false,
+    int? cuotaTorneoCentavosOpcional,
+    bool limpiarCuotaTorneo = false,
     String? motivoBajaOpcional,
     String? fechaBajaIsoOpcional,
     bool limpiarBaja = false,
@@ -387,6 +405,12 @@ class Alumno {
       cuotaMensualCentavosOpcional: limpiarCuotaMensual
           ? null
           : (cuotaMensualCentavosOpcional ?? this.cuotaMensualCentavosOpcional),
+      cuotaExamenCentavosOpcional: limpiarCuotaExamen
+          ? null
+          : (cuotaExamenCentavosOpcional ?? this.cuotaExamenCentavosOpcional),
+      cuotaTorneoCentavosOpcional: limpiarCuotaTorneo
+          ? null
+          : (cuotaTorneoCentavosOpcional ?? this.cuotaTorneoCentavosOpcional),
       motivoBajaOpcional:
           limpiarBaja ? null : (motivoBajaOpcional ?? this.motivoBajaOpcional),
       fechaBajaIsoOpcional: limpiarBaja
@@ -420,6 +444,8 @@ class Alumno {
         'codigoQr': codigoQr,
         'revisionNecesaria': revisionNecesaria,
         'cuotaMensualCentavosOpcional': cuotaMensualCentavosOpcional,
+        'cuotaExamenCentavosOpcional': cuotaExamenCentavosOpcional,
+        'cuotaTorneoCentavosOpcional': cuotaTorneoCentavosOpcional,
         'motivoBajaOpcional': motivoBajaOpcional,
         'fechaBajaIsoOpcional': fechaBajaIsoOpcional,
       };
@@ -452,6 +478,10 @@ class Alumno {
       revisionNecesaria: (json['revisionNecesaria'] as bool?) ?? false,
       cuotaMensualCentavosOpcional:
           (json['cuotaMensualCentavosOpcional'] as num?)?.toInt(),
+      cuotaExamenCentavosOpcional:
+          (json['cuotaExamenCentavosOpcional'] as num?)?.toInt(),
+      cuotaTorneoCentavosOpcional:
+          (json['cuotaTorneoCentavosOpcional'] as num?)?.toInt(),
       motivoBajaOpcional: json['motivoBajaOpcional'] as String?,
       fechaBajaIsoOpcional: json['fechaBajaIsoOpcional'] as String?,
     );

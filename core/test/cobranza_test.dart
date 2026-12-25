@@ -42,16 +42,28 @@ void main() {
 
   test('Cuota propia sin descuento de hermano, y beca completa sin cargo', () {
     final m = base();
-    m.editarAlumno(alumnoId: 'alumno-mateo', cuotaMensualCentavos: 45000);
+    m.guardarCuotasAlumno(
+      alumnoId: 'alumno-mateo',
+      mensualidadCentavos: 45000,
+      examenCentavos: null,
+      torneoCentavos: null,
+    );
     final otro = m.alumnosActivos.firstWhere((a) => a.id != 'alumno-mateo');
-    m.editarAlumno(alumnoId: otro.id, cuotaMensualCentavos: 0);
+    m.guardarCuotasAlumno(
+      alumnoId: otro.id,
+      mensualidadCentavos: 0,
+      examenCentavos: null,
+      torneoCentavos: null,
+    );
     final g = copia(m).generarMensualidadesAcademia(mes);
     expect(g.firstWhere((c) => c.alumnoId == 'alumno-mateo').totalCentavos, 45000);
     expect(g.where((c) => c.alumnoId == otro.id), isEmpty);
     expect(
-      () => m.editarAlumno(
+      () => m.guardarCuotasAlumno(
         alumnoId: 'alumno-mateo',
-        cuotaMensualCentavos: 0,
+        mensualidadCentavos: 0,
+        examenCentavos: null,
+        torneoCentavos: null,
         rolActor: RolUsuario.recepcion,
       ),
       throwsStateError,

@@ -1085,7 +1085,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
           _ContenedorSeccionMovil(
             titulo: torneo.nombre,
             subtitulo:
-                '${torneo.sede} · ${fechaLegible(torneo.fechaEventoIso)} · Cuota ${formatearMxn(torneo.cuotaCentavos)}',
+                '${torneo.sede} · ${fechaLegible(torneo.fechaEventoIso)} · ${estado.motor.precioTorneoDe(hijo, torneo) == 0 ? "Sin costo" : "Cuota ${formatearMxn(estado.motor.precioTorneoDe(hijo, torneo))}"}',
             hijo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[

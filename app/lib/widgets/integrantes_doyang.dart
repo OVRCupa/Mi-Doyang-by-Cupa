@@ -7,6 +7,7 @@ import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import 'alta_masiva_doyang.dart';
 import 'asistente_nuevo_alumno.dart';
+import 'becas_doyang.dart';
 import 'campo_fecha_calendario.dart';
 import 'cobranza_doyang.dart' show pedirMotivo;
 import 'editar_atleta_doyang.dart';
@@ -779,6 +780,15 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                         ),
                       ],
                     ),
+                    if (alumno.tieneCuotaEspecial &&
+                        (widget.estado.rolActivo == RolUsuario.dueno ||
+                            widget.estado.rolActivo == RolUsuario.recepcion)) ...<Widget>[
+                      const Divider(height: 16, color: ColoresDoyang.bordePiedra),
+                      _FilaDatoFicha(
+                        etiqueta: 'Beca o cuota',
+                        valor: resumenCuotas(alumno),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -858,6 +868,22 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                   label: const Text('Editar atleta'),
                 ),
                 const SizedBox(height: 10),
+                if (widget.estado.esDueno && !alumno.bloqueadoArco) ...<Widget>[
+                  OutlinedButton.icon(
+                    key: Key('btn-beca-${alumno.id}'),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      mostrarBecaAlumno(context, alumno.id);
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 48),
+                      backgroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.savings_outlined, size: 18),
+                    label: const Text('Beca o cuota especial'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (tutor != null && !tutor.bloqueadoArco) ...<Widget>[
                   OutlinedButton.icon(
                     key: Key('btn-acceso-familia-${alumno.id}'),
