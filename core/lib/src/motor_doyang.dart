@@ -250,6 +250,9 @@ class MotorDoyang {
   /// el suyo. Es de este aparato: no viaja al servidor.
   String? prefijoAparatoOpcional;
 
+  /// El servidor ya apartó ese prefijo para este aparato.
+  bool prefijoApartado;
+
   /// Cuándo se quitaron los datos de ejemplo. Con esto el servidor distingue el
   /// antes del después y los otros aparatos ya no regresan lo de ejemplo.
   String? empezadoEnIsoOpcional;
@@ -293,6 +296,7 @@ class MotorDoyang {
     this.identidadServidorOpcional,
     List<CambioOmitido>? cambiosOmitidos,
     this.prefijoAparatoOpcional,
+    this.prefijoApartado = false,
     this.empezadoEnIsoOpcional,
     Map<String, int>? foliosUsados,
   })  : foliosUsados = Map<String, int>.from(foliosUsados ?? const <String, int>{}),
@@ -379,7 +383,7 @@ class MotorDoyang {
 
   /// Le da a este aparato su prefijo propio (por ejemplo `CAJA1` o `TAB1`).
   /// Solo letras mayúsculas y números, de 2 a 12.
-  void asignarPrefijoAparato(String prefijo) {
+  void asignarPrefijoAparato(String prefijo, {bool apartado = false}) {
     final limpio = prefijo.trim().toUpperCase();
     if (!_patronPrefijo.hasMatch(limpio)) {
       throw ArgumentError(
@@ -387,6 +391,7 @@ class MotorDoyang {
       );
     }
     prefijoAparatoOpcional = limpio;
+    prefijoApartado = apartado;
   }
 
   /// Id para un tutor o alumno nuevo. Lleva el prefijo de este aparato: dos que
@@ -411,12 +416,39 @@ class MotorDoyang {
     return mayor + 1;
   }
 
+  /// Mientras se aplica un cambio de otro aparato no se vuelve a mandar.
+  bool _aplicandoRemoto = false;
+
+  void _sinReenviar(void Function() accion) {
+    _aplicandoRemoto = true;
+    try {
+      accion();
+    } finally {
+      _aplicandoRemoto = false;
+    }
+  }
+
+  /// El registro completo más la lista de lo que cambió: así, si otro aparato
+  /// tocó otro dato del mismo registro, no se pierde ninguno de los dos.
+  static Map<String, dynamic> _conCampos(
+    Map<String, dynamic> antes,
+    Map<String, dynamic> despues,
+  ) =>
+      <String, dynamic>{
+        ...despues,
+        'camposCambiados': <String>[
+          for (final k in <String>{...antes.keys, ...despues.keys})
+            if (jsonEncode(antes[k]) != jsonEncode(despues[k])) k,
+        ],
+      };
+
   void _encolarOutbox({
     required String tipoOperacion,
     required String entidadId,
     required Map<String, dynamic> payload,
     String? fechaIso,
   }) {
+    if (_aplicandoRemoto) return;
     colaOutbox.add(
       EventoOutbox(
         id: _siguienteId('outbox'),
@@ -467,11 +499,12 @@ class MotorDoyang {
         'Solo el rol Dueño puede modificar la configuración de la academia.',
       );
     }
+    final antes = academia.toJson();
     academia = nuevaConfig;
     _encolarOutbox(
       tipoOperacion: 'ACTUALIZAR_ACADEMIA',
       entidadId: academia.id,
-      payload: academia.toJson(),
+      payload: _conCampos(antes, academia.toJson()),
     );
   }
 
@@ -3055,7 +3088,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'ACTUALIZAR_ALUMNO',
       entidadId: actualizado.id,
-      payload: actualizado.toJson(),
+      payload: _conCampos(actual.toJson(), actualizado.toJson()),
     );
     return actualizado;
   }
@@ -3131,7 +3164,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
     return actualizada;
   }
@@ -3144,13 +3177,13 @@ class MotorDoyang {
   }) {
     _exigirExamenAbierto(convocatoriaId);
     final idx = _indiceConvocatoria(convocatoriaId);
-    final actualizada =
-        convocatoriasExamen[idx].copyWith(gruposComoBloques: activo);
+    final conv = convocatoriasExamen[idx];
+    final actualizada = conv.copyWith(gruposComoBloques: activo);
     convocatoriasExamen[idx] = actualizada;
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
     return actualizada;
   }
@@ -3187,7 +3220,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
     return nuevo;
   }
@@ -3218,7 +3251,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
   }
 
@@ -3244,7 +3277,7 @@ class MotorDoyang {
         _encolarOutbox(
           tipoOperacion: 'ACTUALIZAR_INSCRIPCION_EXAMEN',
           entidadId: movida.id,
-          payload: movida.toJson(),
+          payload: _conCampos(ins.toJson(), movida.toJson()),
         );
       }
     }
@@ -3350,23 +3383,13 @@ class MotorDoyang {
             ? 'Aceptado con excepción'
             : motivoExcepcionOpcional.trim());
 
-    final costoExamen = precioExamenParaGrado(siguienteGrado.id);
     final inscripcionId = _siguienteId('insc-ex');
-    final cargo = CargoCuenta(
-      id: _siguienteId('cargo'),
-      academiaId: academia.id,
-      tutorId: alumno.tutorId,
-      alumnoId: alumno.id,
-      tipo: TipoCargo.examenGrado,
-      concepto:
-          'Derecho a Examen ${siguienteGrado.codigo} (${siguienteGrado.nombre}) · ${alumno.nombre}',
-      subtotalCentavos: costoExamen,
-      totalCentavos: costoExamen,
-      saldoCentavos: costoExamen,
-      fechaVencimientoIso: convocatoria.fechaIso,
-      referenciaOrigenId: inscripcionId,
-      // Un examen sin costo no tiene nada que cobrar: ya queda liquidado.
-      estado: costoExamen == 0 ? EstadoCargo.pagado : EstadoCargo.pendiente,
+    final cargo = _cargoDeExamen(
+      cargoId: _siguienteId('cargo'),
+      inscripcionId: inscripcionId,
+      alumno: alumno,
+      convocatoria: convocatoria,
+      grado: siguienteGrado,
     );
     cargos.add(cargo);
 
@@ -3398,7 +3421,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'INSCRIBIR_ALUMNO_EXAMEN',
       entidadId: inscripcion.id,
-      payload: inscripcion.toJson(),
+      payload: <String, dynamic>{...inscripcion.toJson(), 'cargo': cargo.toJson()},
     );
     return inscripcion;
   }
@@ -3682,7 +3705,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'ORGANIZAR_BLOQUES_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(convocatoria.toJson(), actualizada.toJson()),
     );
     return actualizada;
   }
@@ -3710,7 +3733,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CAMBIAR_DATOS_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(convocatoria.toJson(), actualizada.toJson()),
     );
     return actualizada;
   }
@@ -3839,14 +3862,15 @@ class MotorDoyang {
     final resultado = <InscripcionExamen>[];
     for (final id in inscripcionIds) {
       final idx = _indiceInscripcionExamen(id);
+      final antes = inscripcionesExamen[idx];
       final actualizada =
-          inscripcionesExamen[idx].copyWith(invitacionEnviadaEnIsoOpcional: enviadasEnIso);
+          antes.copyWith(invitacionEnviadaEnIsoOpcional: enviadasEnIso);
       inscripcionesExamen[idx] = actualizada;
       resultado.add(actualizada);
       _encolarOutbox(
         tipoOperacion: 'INVITAR_EXAMEN',
         entidadId: id,
-        payload: actualizada.toJson(),
+        payload: _conCampos(antes.toJson(), actualizada.toJson()),
         fechaIso: enviadasEnIso,
       );
     }
@@ -3862,12 +3886,13 @@ class MotorDoyang {
     if (_bloqueDeInscripcion(inscripcionesExamen[idx])?.firmado ?? false) {
       throw StateError('Ese bloque ya está firmado: la asistencia no cambia.');
     }
-    final actualizada = inscripcionesExamen[idx].copyWith(presenteOpcional: presente);
+    final antes = inscripcionesExamen[idx];
+    final actualizada = antes.copyWith(presenteOpcional: presente);
     inscripcionesExamen[idx] = actualizada;
     _encolarOutbox(
       tipoOperacion: 'PRESENCIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(antes.toJson(), actualizada.toJson()),
     );
     return actualizada;
   }
@@ -4139,7 +4164,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
   }
 
@@ -4177,7 +4202,7 @@ class MotorDoyang {
         _encolarOutbox(
           tipoOperacion: 'ACTUALIZAR_INSCRIPCION_EXAMEN',
           entidadId: inscripcionesExamen[i].id,
-          payload: inscripcionesExamen[i].toJson(),
+          payload: _conCampos(ins.toJson(), inscripcionesExamen[i].toJson()),
         );
       }
     }
@@ -4204,7 +4229,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
   }
 
@@ -4242,7 +4267,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
   }
 
@@ -4274,7 +4299,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_CONVOCATORIA_EXAMEN',
       entidadId: actualizada.id,
-      payload: actualizada.toJson(),
+      payload: _conCampos(conv.toJson(), actualizada.toJson()),
     );
   }
 
@@ -4318,6 +4343,21 @@ class MotorDoyang {
     bool hayPropioMasNuevo(CambioRemoto c) =>
         (ultimoPropio[_claveEntidad(c.tipoOperacion, c.entidadId)] ?? 0) > c.secuencia;
 
+    // Los datos de ese registro que este aparato cambió después.
+    Set<String> camposPropios(CambioRemoto c) {
+      final clave = _claveEntidad(c.tipoOperacion, c.entidadId);
+      return <String>{
+        for (final e in colaOutbox)
+          if (!e.sincronizado && _claveEntidad(e.tipoOperacion, e.entidadId) == clave)
+            ..._camposDe(e.payload),
+        for (final o in ordenados)
+          if (o.secuencia > c.secuencia &&
+              _esCambioPropio(o) &&
+              _claveEntidad(o.tipoOperacion, o.entidadId) == clave)
+            ..._camposDe(o.payload),
+      };
+    }
+
     for (final cambio in ordenados) {
       if (cambio.secuencia <= ultimaSecuenciaCambiosRemotos) continue;
       if (yaRecibidos.contains(_claveDe(cambio)) ||
@@ -4357,7 +4397,11 @@ class MotorDoyang {
             );
           case 'REGISTRAR_ALUMNO':
             _soloDeRecepcion(cambio);
-            if (hayPropioMasNuevo(cambio)) break;
+            // El alta no pisa lo que ya se editó después.
+            if (hayPropioMasNuevo(cambio) ||
+                alumnos.any((a) => a.id == cambio.entidadId && a.bloqueadoArco)) {
+              break;
+            }
             _reemplazarOAgregar(
               alumnos,
               Alumno.fromJson(cambio.payload),
@@ -4403,12 +4447,170 @@ class MotorDoyang {
             if (idx < 0) throw StateError('el gasto que se canceló no está aquí');
             gastos[idx] = gastos[idx].copyWith(cancelado: true);
           case 'CREAR_CONVOCATORIA_EXAMEN':
+          case 'ORGANIZAR_BLOQUES_EXAMEN':
+          case 'CAMBIAR_DATOS_EXAMEN':
             _soloDeRecepcion(cambio);
-            // Solo se agrega: si ya está aquí, puede traer bloques o firmas.
-            final examen = ConvocatoriaExamen.fromJson(cambio.payload);
-            if (!convocatoriasExamen.any((c) => c.id == examen.id)) {
-              convocatoriasExamen.add(examen);
+            _aplicarExamenRemoto(cambio, camposPropios(cambio));
+          case 'FIJAR_NUMEROS_EXAMEN':
+            _soloDeRecepcion(cambio);
+            final i = _indiceConvocatoria(cambio.entidadId);
+            convocatoriasExamen[i] = convocatoriasExamen[i].copyWith(numerosFijos: true);
+          case 'NUMERAR_BLOQUE_EXAMEN':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _aplicarNumerosRemotos(cambio);
+          case 'ACTUALIZAR_INSCRIPCION_EXAMEN':
+          case 'INVITAR_EXAMEN':
+          case 'PRESENCIA_EXAMEN':
+            _soloDeRecepcion(cambio);
+            _aplicarInscripcionRemota(cambio, camposPropios(cambio));
+          case 'INSCRIBIR_ALUMNO_EXAMEN':
+            final aviso = _aplicarAltaExamenRemota(cambio);
+            if (aviso != null) avisos.add(aviso);
+          case 'DESHACER_INSCRIPCION_EXAMEN':
+            _soloDeRecepcion(cambio);
+            _aplicarBajaExamenRemota(cambio.entidadId);
+          case 'PROMOVER_PENDIENTE_EXAMEN':
+            _soloDeRecepcion(cambio);
+            final insc = inscripcionesExamen[_indiceInscripcionExamen(cambio.entidadId)];
+            // Al llegar el pago casi siempre ya subió solo.
+            if (yaSubioConExamen(insc)) break;
+            _sinReenviar(
+              () => promoverPendienteDePagoExamen(
+                inscripcionExamenId: insc.id,
+                fechaIso: cambio.creadoEnIso,
+              ),
+            );
+          case 'ACTUALIZAR_ALUMNO':
+            _soloDeRecepcion(cambio);
+            _aplicarEdicionAlumnoRemota(cambio, camposPropios(cambio));
+          case 'ACTUALIZAR_ACADEMIA':
+            _soloDelDueno(cambio);
+            academia = AcademiaConfig.fromJson(
+              _fusionar(academia.toJson(), cambio.payload, camposPropios(cambio)),
+            );
+          case 'GUARDAR_GRADO_CINTA':
+            _soloDelDueno(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              grados,
+              GradoCinta.fromJson(cambio.payload),
+              (g) => g.id,
+            );
+            grados.sort((a, b) => a.orden.compareTo(b.orden));
+          case 'GUARDAR_GRUPO_ACADEMIA':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              gruposAcademia,
+              GrupoAcademia.fromJson(cambio.payload),
+              (g) => g.id,
+            );
+          case 'GUARDAR_EVENTO_CALENDARIO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              eventosCalendario,
+              EventoCalendario.fromJson(cambio.payload),
+              (e) => e.id,
+            );
+          case 'ELIMINAR_EVENTO_CALENDARIO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            eventosCalendario.removeWhere((e) => e.id == cambio.entidadId);
+          case 'GUARDAR_PUESTO_PERSONAL':
+            _soloDelDueno(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              puestosPersonal,
+              PuestoPersonal.fromJson(cambio.payload),
+              (p) => p.id,
+            );
+          case 'GUARDAR_PERSONAL_ACADEMIA':
+            _soloDelDueno(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              personalAcademia,
+              PersonalAcademia.fromJson(cambio.payload),
+              (p) => p.id,
+            );
+          case 'REGISTRAR_PAGO_SUELDO':
+            _soloDelDueno(cambio);
+            final pago = PagoSueldo.fromJson(cambio.payload);
+            if (pagosSueldo.any((p) => p.id == pago.id)) break;
+            if (pago.indiceCasillaOpcional != null &&
+                pagosSueldo.any(
+                  (p) =>
+                      p.personalId == pago.personalId &&
+                      p.mesIsoOpcional == pago.mesIsoOpcional &&
+                      p.indiceCasillaOpcional == pago.indiceCasillaOpcional,
+                )) {
+              throw StateError(
+                'ese pago de ${pago.nombrePersonalSnapshot} ya estaba marcado aquí',
+              );
             }
+            pagosSueldo.add(pago);
+          case 'DESMARCAR_PAGO_SUELDO':
+            _soloDelDueno(cambio);
+            pagosSueldo.removeWhere((p) => p.id == cambio.entidadId);
+          case 'CREAR_PEDIDO_EQUIPO':
+            final aviso = _aplicarPedidoRemoto(cambio);
+            if (aviso != null) avisos.add(aviso);
+          case 'ENTREGAR_PEDIDO_EQUIPO':
+            _soloDeRecepcion(cambio);
+            final i = pedidosEquipo.indexWhere((p) => p.id == cambio.entidadId);
+            if (i < 0) throw StateError('el pedido que se entregó no está aquí');
+            pedidosEquipo[i] = pedidosEquipo[i].copyWith(
+              estadoEntrega: EstadoEntregaEquipo.entregado,
+              entregadoEnIsoOpcional:
+                  PedidoEquipo.fromJson(cambio.payload).entregadoEnIsoOpcional,
+            );
+          case 'INSCRIBIR_ALUMNO_TORNEO':
+            final aviso = _aplicarAltaTorneoRemota(cambio);
+            if (aviso != null) avisos.add(aviso);
+          case 'REGISTRAR_MEDALLA_TORNEO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            final i = inscripcionesTorneo.indexWhere((x) => x.id == cambio.entidadId);
+            if (i < 0) throw StateError('esa inscripción al torneo no está aquí');
+            final nueva = InscripcionTorneo.fromJson(cambio.payload);
+            inscripcionesTorneo[i] = inscripcionesTorneo[i].copyWith(
+              medalla: nueva.medalla,
+              notasResultado: nueva.notasResultado,
+            );
+          case 'REVOCAR_CONSENTIMIENTO_SALUD':
+            _soloDeRecepcion(cambio);
+            _sinReenviar(
+              () => revocarConsentimientoSaludTutor(
+                cambio.entidadId,
+                actorUsuarioId: cambio.usuarioOrigen,
+                rolActor: RolUsuario.dueno,
+                fechaIso: cambio.creadoEnIso,
+              ),
+            );
+          case 'EJECUTAR_BAJA_ARCO':
+            _soloDelDueno(cambio);
+            _sinReenviar(
+              () => ejecutarBajaArcoTutorOAlumno(
+                alumnoId: cambio.payload['alumnoId'] as String?,
+                tutorId: cambio.payload['tutorId'] as String?,
+                ejecutadoPorId: cambio.usuarioOrigen,
+                ejecutadoEnIso: cambio.creadoEnIso,
+              ),
+            );
+          case 'EXPORTAR_EXPEDIENTE_ARCO':
+            _soloDeRecepcion(cambio);
+            _registrarBitacora(
+              actorUsuarioId: cambio.usuarioOrigen,
+              rolActor: cambio.rolOrigen == 'dueno'
+                  ? RolUsuario.dueno
+                  : RolUsuario.recepcion,
+              accion: 'EXPORTACION_EXPEDIENTE_ARCO',
+              entidad: 'tutores',
+              registroId: cambio.entidadId,
+              detalle: 'Se exportó desde otro aparato.',
+              fechaIso: cambio.creadoEnIso,
+            );
           case 'GUARDAR_PRODUCTO_EQUIPO':
             _soloDeRecepcion(cambio);
             if (hayPropioMasNuevo(cambio)) break;
@@ -4463,15 +4665,480 @@ class MotorDoyang {
     );
   }
 
-  /// Cambios que tocan el mismo dato: los tres tipos de cargo son el mismo cargo.
-  static String _claveEntidad(String tipoOperacion, String entidadId) {
-    const deCargo = <String>{
-      'REGISTRAR_CARGO',
-      'GENERAR_CARGO_MENSUALIDAD',
-      'APLICAR_RECARGO_MORA',
-      'ANULAR_CARGO',
+  static void _soloDelDueno(CambioRemoto c) {
+    if (c.rolOrigen != 'dueno') {
+      throw StateError('ese cambio solo lo puede mandar el dueño');
+    }
+  }
+
+  static List<String> _camposDe(Map<String, dynamic> payload) {
+    final campos = payload['camposCambiados'];
+    return campos is List ? campos.whereType<String>().toList() : const <String>[];
+  }
+
+  /// Pone en [local] solo lo que cambió en el otro aparato, sin tocar [propios].
+  /// Un aparato con una versión anterior manda el registro completo.
+  static Map<String, dynamic> _fusionar(
+    Map<String, dynamic> local,
+    Map<String, dynamic> remoto,
+    Set<String> propios,
+  ) {
+    final campos = remoto['camposCambiados'] is List
+        ? _camposDe(remoto)
+        : <String>{...local.keys, ...remoto.keys};
+    return <String, dynamic>{
+      ...local,
+      for (final k in campos)
+        if (k != 'id' && k != 'academiaId' && !propios.contains(k)) k: remoto[k],
     };
-    return '${deCargo.contains(tipoOperacion) ? 'CARGO' : tipoOperacion}/$entidadId';
+  }
+
+  void _aplicarEdicionAlumnoRemota(CambioRemoto cambio, Set<String> propios) {
+    final i = alumnos.indexWhere((a) => a.id == cambio.entidadId);
+    if (i < 0) {
+      alumnos.add(Alumno.fromJson(cambio.payload));
+      return;
+    }
+    final previo = alumnos[i];
+    // Una baja ARCO no se deshace con un cambio que venía en camino.
+    if (previo.bloqueadoArco) return;
+    var nuevo =
+        Alumno.fromJson(_fusionar(previo.toJson(), cambio.payload, propios));
+    final tutor = tutores.where((t) => t.id == nuevo.tutorId).firstOrNull;
+    if (tutor != null) {
+      nuevo = limpiarDatosSaludSinConsentimiento(
+        alumno: nuevo,
+        consentimiento: tutor.consentimiento,
+      );
+    }
+    alumnos[i] = nuevo;
+    if (nuevo.gradoActualId != previo.gradoActualId) {
+      historialGrados.add(
+        RegistroHistorialGrado(
+          id: _siguienteId('hist'),
+          alumnoId: nuevo.id,
+          gradoId: nuevo.gradoActualId,
+          obtenidoEnIso: cambio.creadoEnIso,
+          sinodal: 'Ajuste manual',
+          esAjusteManual: true,
+          ajustadoPorOpcional: 'Otro aparato',
+        ),
+      );
+    }
+  }
+
+  void _aplicarExamenRemoto(CambioRemoto cambio, Set<String> propios) {
+    final remoto = ConvocatoriaExamen.fromJson(cambio.payload);
+    final i = convocatoriasExamen.indexWhere((c) => c.id == remoto.id);
+    if (i < 0) {
+      convocatoriasExamen.add(remoto);
+      return;
+    }
+    // Sin la lista de cambios (versión anterior) no se sabe qué tocó: lo de aquí
+    // puede traer bloques o firmas más nuevos.
+    if (cambio.payload['camposCambiados'] is! List) return;
+    final local = convocatoriasExamen[i];
+    final campos = _camposDe(cambio.payload);
+    if (local.bloques.any((b) => b.firmado) &&
+        campos.any(const <String>{'titulo', 'fechaIso', 'sinodal'}.contains)) {
+      throw StateError('ese examen ya tiene bloques firmados aquí');
+    }
+    var nuevo = ConvocatoriaExamen.fromJson(
+      _fusionar(local.toJson(), cambio.payload, <String>{...propios, 'bloques'}),
+    );
+    if (campos.contains('bloques') && !propios.contains('bloques')) {
+      nuevo = nuevo.copyWith(bloques: _fusionarBloques(local, remoto));
+    }
+    convocatoriasExamen[i] = nuevo;
+    final gruposVigentes = nuevo.gruposExamen.map((g) => g.id).toSet();
+    for (var k = 0; k < inscripcionesExamen.length; k++) {
+      final insc = inscripcionesExamen[k];
+      if (insc.convocatoriaId != nuevo.id) continue;
+      if (campos.contains('gruposExamen') &&
+          insc.grupoExamenIdOpcional != null &&
+          !gruposVigentes.contains(insc.grupoExamenIdOpcional)) {
+        inscripcionesExamen[k] = insc.copyWith(limpiarGrupoExamen: true);
+      }
+      final ev = insc.evaluacionOpcional;
+      if (nuevo.calificacionMinima != local.calificacionMinima &&
+          ev != null &&
+          !(_bloqueDeInscripcion(insc)?.firmado ?? false)) {
+        inscripcionesExamen[k] = inscripcionesExamen[k].copyWith(
+          evaluacionOpcional: ev.copyWith(calificacionMinima: nuevo.calificacionMinima),
+        );
+      }
+    }
+  }
+
+  /// Las firmas viajan aparte: un cambio de horario no pone ni quita una firma.
+  /// Solo reabrir un bloque, o descartar esa reapertura, la mueve.
+  List<BloqueExamen> _fusionarBloques(
+    ConvocatoriaExamen local,
+    ConvocatoriaExamen remoto,
+  ) {
+    final conAlumnos = inscripcionesExamen
+        .where((x) => x.convocatoriaId == local.id)
+        .map((x) => x.bloqueOpcional)
+        .toSet();
+    final resultado = <BloqueExamen>[];
+    for (final r in remoto.bloques) {
+      final l = local.bloque(r.numero);
+      final conservar = l != null &&
+          ((l.firmado && !r.firmado && !r.reabierto) ||
+              (r.firmado && !l.firmado && !l.reabierto));
+      resultado.add(conservar ? l : r);
+    }
+    for (final l in local.bloques) {
+      if (remoto.bloque(l.numero) == null &&
+          (l.firmado || conAlumnos.contains(l.numero))) {
+        resultado.add(l);
+      }
+    }
+    return resultado..sort((a, b) => a.numero.compareTo(b.numero));
+  }
+
+  void _aplicarNumerosRemotos(CambioRemoto cambio) {
+    final convocatoriaId = cambio.payload['convocatoriaId'];
+    final bloque = (cambio.payload['bloque'] as num).toInt();
+    final numeros = Map<String, dynamic>.from(cambio.payload['numeros'] as Map);
+    final convocatoria =
+        convocatoriasExamen[_indiceConvocatoria(convocatoriaId as String)];
+    if (convocatoria.bloque(bloque)?.firmado ?? false) {
+      throw StateError('el bloque $bloque ya está firmado aquí');
+    }
+    for (var i = 0; i < inscripcionesExamen.length; i++) {
+      final insc = inscripcionesExamen[i];
+      if (insc.convocatoriaId != convocatoriaId) continue;
+      final numero = numeros[insc.id];
+      if (numero is num) {
+        if (_bloqueDeInscripcion(insc)?.firmado ?? false) continue;
+        inscripcionesExamen[i] =
+            insc.copyWith(bloqueOpcional: bloque, numeroOpcional: numero.toInt());
+      } else if (insc.bloqueOpcional == bloque && !convocatoria.numerosFijos) {
+        inscripcionesExamen[i] = insc.sinBloque();
+      }
+    }
+  }
+
+  void _aplicarInscripcionRemota(CambioRemoto cambio, Set<String> propios) {
+    final i = _indiceInscripcionExamen(cambio.entidadId);
+    final local = inscripcionesExamen[i];
+    final campos = cambio.payload['camposCambiados'] is List
+        ? _camposDe(cambio.payload)
+        // Versión anterior: solo se toma lo propio de ese cambio.
+        : switch (cambio.tipoOperacion) {
+            'PRESENCIA_EXAMEN' => const <String>['presente'],
+            'INVITAR_EXAMEN' => const <String>['invitacionEnviadaEnIsoOpcional'],
+            _ => const <String>['grupoExamenIdOpcional'],
+          };
+    if ((_bloqueDeInscripcion(local)?.firmado ?? false) &&
+        campos.any(const <String>{'presente', 'evaluacionOpcional'}.contains)) {
+      throw StateError('ese bloque ya está firmado aquí');
+    }
+    inscripcionesExamen[i] = InscripcionExamen.fromJson(
+      _fusionar(
+        local.toJson(),
+        <String, dynamic>{...cambio.payload, 'camposCambiados': campos},
+        propios,
+      ),
+    );
+  }
+
+  /// Lo que pide una familia desde su app vale solo para sus hijos. `true` si
+  /// viene de una familia.
+  bool _esDeFamilia(CambioRemoto c, Alumno alumno) {
+    if (c.rolOrigen != 'tutor') {
+      _soloDeRecepcion(c);
+      return false;
+    }
+    final tutorId = c.usuarioOrigen.startsWith('tutor:')
+        ? c.usuarioOrigen.substring('tutor:'.length)
+        : c.usuarioOrigen;
+    if (alumno.tutorId != tutorId) {
+      throw StateError('el alumno no es de esa familia');
+    }
+    if (!alumno.activo || alumno.bloqueadoArco) {
+      throw StateError('el alumno no está activo');
+    }
+    return true;
+  }
+
+  /// El cargo que mandó recepción; el de una familia siempre se calcula aquí,
+  /// con los precios de la academia.
+  void _agregarCargoDe(CambioRemoto c, bool deFamilia, CargoCuenta calculado) {
+    final enviado = c.payload['cargo'];
+    final cargo = !deFamilia && enviado is Map
+        ? CargoCuenta.fromJson(Map<String, dynamic>.from(enviado))
+        : calculado;
+    if (cargos.any((x) => x.id == cargo.id)) {
+      if (deFamilia) throw StateError('ese cargo ya existe');
+      _recalcularPagosDeCargo(cargo.id);
+      return;
+    }
+    cargos.add(cargo);
+    _recalcularPagosDeCargo(cargo.id);
+  }
+
+  String? _aplicarAltaExamenRemota(CambioRemoto cambio) {
+    var insc = InscripcionExamen.fromJson(cambio.payload);
+    if (inscripcionesExamen.any((x) => x.id == insc.id)) return null;
+    final alumno = obtenerAlumnoPorId(insc.alumnoId);
+    final deFamilia = _esDeFamilia(cambio, alumno);
+    final convocatoria =
+        convocatoriasExamen[_indiceConvocatoria(insc.convocatoriaId)];
+    if (inscripcionesExamen.any(
+      (x) => x.convocatoriaId == insc.convocatoriaId && x.alumnoId == alumno.id,
+    )) {
+      throw StateError('${alumno.nombreCompleto} ya estaba inscrito a ese examen');
+    }
+    if (deFamilia) {
+      final dictamen = elegibilidadPara(convocatoria, alumno.id);
+      if (convocatoria.cerrada ||
+          !insc.consentimientoTutorAceptado ||
+          !dictamen.elegible ||
+          dictamen.siguienteGrado == null) {
+        throw StateError(
+          '${alumno.nombreCompleto} pidió examen y todavía no cumple los requisitos',
+        );
+      }
+      insc = InscripcionExamen(
+        id: insc.id,
+        convocatoriaId: convocatoria.id,
+        alumnoId: alumno.id,
+        gradoActualId: alumno.gradoActualId,
+        gradoAspiradoId: dictamen.siguienteGrado!.id,
+        cargoId: insc.cargoId,
+        consentimientoTutorAceptado: true,
+      );
+    }
+    _agregarCargoDe(
+      cambio,
+      deFamilia,
+      _cargoDeExamen(
+        cargoId: insc.cargoId,
+        inscripcionId: insc.id,
+        alumno: alumno,
+        convocatoria: convocatoria,
+        grado: obtenerGradoPorId(insc.gradoAspiradoId),
+      ),
+    );
+    inscripcionesExamen.add(insc);
+    return deFamilia
+        ? 'La familia de ${alumno.nombreCompleto} lo inscribió a ${convocatoria.titulo}.'
+        : null;
+  }
+
+  void _aplicarBajaExamenRemota(String inscripcionId) {
+    final i = inscripcionesExamen.indexWhere((x) => x.id == inscripcionId);
+    if (i < 0) return;
+    final insc = inscripcionesExamen[i];
+    if (insc.evaluacionOpcional != null) {
+      throw StateError('ese alumno ya tiene calificación aquí');
+    }
+    cargos.removeWhere(
+      (c) => c.id == insc.cargoId && c.saldoCentavos == c.totalCentavos,
+    );
+    inscripcionesExamen.removeAt(i);
+  }
+
+  String? _aplicarPedidoRemoto(CambioRemoto cambio) {
+    var pedido = PedidoEquipo.fromJson(cambio.payload);
+    if (pedidosEquipo.any((p) => p.id == pedido.id)) return null;
+    final alumno = obtenerAlumnoPorId(pedido.alumnoId);
+    final deFamilia = _esDeFamilia(cambio, alumno);
+    final i = productosEquipo.indexWhere((p) => p.id == pedido.productoId);
+    if (i < 0) throw StateError('el artículo del pedido no está en el inventario');
+    final producto = productosEquipo[i];
+    if (deFamilia) {
+      if (!producto.activo || pedido.cantidad < 1 || pedido.cantidad > 20) {
+        throw StateError('el pedido de ${alumno.nombreCompleto} no se puede surtir');
+      }
+      if (producto.existencias < pedido.cantidad) {
+        throw StateError(
+          '${alumno.nombreCompleto} pidió ${producto.nombre} ${producto.talla} y no '
+          'hay existencias',
+        );
+      }
+      pedido = PedidoEquipo(
+        id: pedido.id,
+        academiaId: academia.id,
+        alumnoId: alumno.id,
+        tutorId: alumno.tutorId,
+        productoId: producto.id,
+        nombreProductoSnapshot: producto.nombre,
+        tallaSnapshot: producto.talla,
+        cantidad: pedido.cantidad,
+        precioUnitarioCentavos: producto.precioCentavos,
+        totalCentavos: producto.precioCentavos * pedido.cantidad,
+        cargoId: pedido.cargoId,
+        estadoEntrega: EstadoEntregaEquipo.pendientePago,
+        creadoEnIso: pedido.creadoEnIso,
+      );
+    }
+    final calculado = _cargoDePedido(
+      cargoId: pedido.cargoId,
+      pedidoId: pedido.id,
+      alumno: alumno,
+      producto: producto,
+      cantidad: pedido.cantidad,
+      fechaIso: pedido.creadoEnIso,
+    );
+    pedidosEquipo.add(pedido);
+    try {
+      _agregarCargoDe(cambio, deFamilia, calculado);
+    } on Object {
+      pedidosEquipo.removeLast();
+      rethrow;
+    }
+    final quedan = producto.existencias - pedido.cantidad;
+    productosEquipo[i] = producto.copyWith(existencias: math.max(0, quedan));
+    if (quedan < 0) {
+      return 'Se pidieron más ${producto.nombre} ${producto.talla} de los que hay. '
+          'Revisa el inventario.';
+    }
+    return deFamilia
+        ? 'La familia de ${alumno.nombreCompleto} pidió ${pedido.cantidad} '
+            '${producto.nombre} talla ${producto.talla}.'
+        : null;
+  }
+
+  String? _aplicarAltaTorneoRemota(CambioRemoto cambio) {
+    var insc = InscripcionTorneo.fromJson(cambio.payload);
+    if (inscripcionesTorneo.any((x) => x.id == insc.id)) return null;
+    final alumno = obtenerAlumnoPorId(insc.alumnoId);
+    final deFamilia = _esDeFamilia(cambio, alumno);
+    final torneo = torneos.where((t) => t.id == insc.torneoId).firstOrNull;
+    if (torneo == null) throw StateError('ese torneo no está aquí');
+    if (inscripcionesTorneo.any(
+      (x) => x.torneoId == torneo.id && x.alumnoId == alumno.id,
+    )) {
+      throw StateError('${alumno.nombreCompleto} ya estaba inscrito a ${torneo.nombre}');
+    }
+    if (deFamilia) {
+      if (!torneo.abierto || !insc.responsivaTutorAceptada) {
+        throw StateError(
+          '${alumno.nombreCompleto} pidió ${torneo.nombre}, que ya cerró inscripciones',
+        );
+      }
+      insc = insc.copyWith(
+        tutorId: alumno.tutorId,
+        gradoIdAlInscribir: alumno.gradoActualId,
+        medalla: MedallaTorneo.ninguna,
+        notasResultado: '',
+      );
+    }
+    _agregarCargoDe(
+      cambio,
+      deFamilia,
+      _cargoDeTorneo(
+        cargoId: insc.cargoId,
+        inscripcionId: insc.id,
+        alumno: alumno,
+        torneo: torneo,
+      ),
+    );
+    inscripcionesTorneo.add(insc);
+    final i = alumnos.indexWhere((a) => a.id == alumno.id);
+    alumnos[i] = alumno.copyWith(pesoKgOpcional: insc.pesoKgRegistrado);
+    return deFamilia
+        ? 'La familia de ${alumno.nombreCompleto} lo inscribió a ${torneo.nombre}.'
+        : null;
+  }
+
+  CargoCuenta _cargoDeExamen({
+    required String cargoId,
+    required String inscripcionId,
+    required Alumno alumno,
+    required ConvocatoriaExamen convocatoria,
+    required GradoCinta grado,
+  }) {
+    final costo = precioExamenParaGrado(grado.id);
+    return CargoCuenta(
+      id: cargoId,
+      academiaId: academia.id,
+      tutorId: alumno.tutorId,
+      alumnoId: alumno.id,
+      tipo: TipoCargo.examenGrado,
+      concepto: 'Derecho a Examen ${grado.codigo} (${grado.nombre}) · ${alumno.nombre}',
+      subtotalCentavos: costo,
+      totalCentavos: costo,
+      saldoCentavos: costo,
+      fechaVencimientoIso: convocatoria.fechaIso,
+      referenciaOrigenId: inscripcionId,
+      // Un examen sin costo no tiene nada que cobrar: ya queda liquidado.
+      estado: costo == 0 ? EstadoCargo.pagado : EstadoCargo.pendiente,
+    );
+  }
+
+  CargoCuenta _cargoDePedido({
+    required String cargoId,
+    required String pedidoId,
+    required Alumno alumno,
+    required ProductoEquipo producto,
+    required int cantidad,
+    required String fechaIso,
+  }) {
+    final total = producto.precioCentavos * cantidad;
+    return CargoCuenta(
+      id: cargoId,
+      academiaId: academia.id,
+      tutorId: alumno.tutorId,
+      alumnoId: alumno.id,
+      tipo: TipoCargo.equipo,
+      concepto:
+          '${producto.nombre} Talla ${producto.talla} x$cantidad · ${alumno.nombre}',
+      subtotalCentavos: total,
+      totalCentavos: total,
+      saldoCentavos: total,
+      fechaVencimientoIso: _diaLocal(fechaIso),
+      referenciaOrigenId: pedidoId,
+      estado: EstadoCargo.pendiente,
+    );
+  }
+
+  CargoCuenta _cargoDeTorneo({
+    required String cargoId,
+    required String inscripcionId,
+    required Alumno alumno,
+    required Torneo torneo,
+  }) =>
+      CargoCuenta(
+        id: cargoId,
+        academiaId: academia.id,
+        tutorId: alumno.tutorId,
+        alumnoId: alumno.id,
+        tipo: TipoCargo.torneo,
+        concepto: 'Inscripción ${torneo.nombre} · ${alumno.nombre}',
+        subtotalCentavos: torneo.cuotaCentavos,
+        totalCentavos: torneo.cuotaCentavos,
+        saldoCentavos: torneo.cuotaCentavos,
+        fechaVencimientoIso: torneo.fechaLimiteInscripcionIso,
+        referenciaOrigenId: inscripcionId,
+        estado: EstadoCargo.pendiente,
+      );
+
+  /// Cambios que tocan el mismo registro, aunque se llamen distinto.
+  static String _claveEntidad(String tipoOperacion, String entidadId) {
+    const grupos = <String, String>{
+      'REGISTRAR_CARGO': 'CARGO',
+      'GENERAR_CARGO_MENSUALIDAD': 'CARGO',
+      'APLICAR_RECARGO_MORA': 'CARGO',
+      'ANULAR_CARGO': 'CARGO',
+      'REGISTRAR_ALUMNO': 'ALUMNO',
+      'ACTUALIZAR_ALUMNO': 'ALUMNO',
+      'GUARDAR_GRADO': 'GRADO',
+      'GUARDAR_GRADO_CINTA': 'GRADO',
+      'ELIMINAR_GRADO': 'GRADO',
+      'GUARDAR_EVENTO_CALENDARIO': 'EVENTO',
+      'ELIMINAR_EVENTO_CALENDARIO': 'EVENTO',
+      'CREAR_CONVOCATORIA_EXAMEN': 'EXAMEN',
+      'ORGANIZAR_BLOQUES_EXAMEN': 'EXAMEN',
+      'CAMBIAR_DATOS_EXAMEN': 'EXAMEN',
+      'ACTUALIZAR_INSCRIPCION_EXAMEN': 'INSCRIPCION',
+      'INVITAR_EXAMEN': 'INSCRIPCION',
+      'PRESENCIA_EXAMEN': 'INSCRIPCION',
+    };
+    return '${grupos[tipoOperacion] ?? tipoOperacion}/$entidadId';
   }
 
   /// Lo que este mismo aparato mandó y el servidor le regresa: ya está aplicado.
@@ -5004,20 +5671,13 @@ class MotorDoyang {
     final pedidoId = _siguienteId('ped-eq');
     final cargoId = _siguienteId('cargo');
 
-    final cargo = CargoCuenta(
-      id: cargoId,
-      academiaId: academia.id,
-      tutorId: alumno.tutorId,
-      alumnoId: alumno.id,
-      tipo: TipoCargo.equipo,
-      concepto:
-          '${producto.nombre} Talla ${producto.talla} x$cantidad · ${alumno.nombre}',
-      subtotalCentavos: total,
-      totalCentavos: total,
-      saldoCentavos: total,
-      fechaVencimientoIso: _diaLocal(fechaPedido),
-      referenciaOrigenId: pedidoId,
-      estado: EstadoCargo.pendiente,
+    final cargo = _cargoDePedido(
+      cargoId: cargoId,
+      pedidoId: pedidoId,
+      alumno: alumno,
+      producto: producto,
+      cantidad: cantidad,
+      fechaIso: fechaPedido,
     );
     cargos.add(cargo);
 
@@ -5041,7 +5701,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'CREAR_PEDIDO_EQUIPO',
       entidadId: pedido.id,
-      payload: pedido.toJson(),
+      payload: <String, dynamic>{...pedido.toJson(), 'cargo': cargo.toJson()},
       fechaIso: fechaPedido,
     );
     return pedido;
@@ -5204,19 +5864,11 @@ class MotorDoyang {
       medalla: MedallaTorneo.ninguna,
       notasResultado: '',
     );
-    final cargo = CargoCuenta(
-      id: cargoId,
-      academiaId: academia.id,
-      tutorId: alumno.tutorId,
-      alumnoId: alumno.id,
-      tipo: TipoCargo.torneo,
-      concepto: 'Inscripción ${torneo.nombre} · ${alumno.nombre}',
-      subtotalCentavos: torneo.cuotaCentavos,
-      totalCentavos: torneo.cuotaCentavos,
-      saldoCentavos: torneo.cuotaCentavos,
-      fechaVencimientoIso: torneo.fechaLimiteInscripcionIso,
-      referenciaOrigenId: inscripcionId,
-      estado: EstadoCargo.pendiente,
+    final cargo = _cargoDeTorneo(
+      cargoId: cargoId,
+      inscripcionId: inscripcionId,
+      alumno: alumno,
+      torneo: torneo,
     );
 
     alumnos[idxAlumno] = alumno.copyWith(pesoKgOpcional: pesoKgRegistrado);
@@ -5226,7 +5878,7 @@ class MotorDoyang {
     _encolarOutbox(
       tipoOperacion: 'INSCRIBIR_ALUMNO_TORNEO',
       entidadId: inscripcion.id,
-      payload: inscripcion.toJson(),
+      payload: <String, dynamic>{...inscripcion.toJson(), 'cargo': cargo.toJson()},
       fechaIso: fechaResp,
     );
     return inscripcion;
@@ -6005,6 +6657,7 @@ class MotorDoyang {
         'identidadServidorOpcional': identidadServidorOpcional,
         'cambiosOmitidos': cambiosOmitidos.map((c) => c.toJson()).toList(),
         'prefijoAparatoOpcional': prefijoAparatoOpcional,
+        if (prefijoApartado) 'prefijoApartado': true,
         'empezadoEnIsoOpcional': empezadoEnIsoOpcional,
         'foliosUsados': Map<String, int>.from(foliosUsados),
       };
@@ -6014,7 +6667,8 @@ class MotorDoyang {
   Map<String, dynamic> aEstadoParaServidor() =>
       toJson()
         ..['colaOutbox'] = const <dynamic>[]
-        ..remove('prefijoAparatoOpcional');
+        ..remove('prefijoAparatoOpcional')
+        ..remove('prefijoApartado');
 
   factory MotorDoyang.fromJson(Map<String, dynamic> json) {
     return MotorDoyang(
@@ -6172,6 +6826,7 @@ class MotorDoyang {
           )
           .toList(),
       prefijoAparatoOpcional: json['prefijoAparatoOpcional'] as String?,
+      prefijoApartado: (json['prefijoApartado'] as bool?) ?? false,
       empezadoEnIsoOpcional: json['empezadoEnIsoOpcional'] as String?,
       foliosUsados: (json['foliosUsados'] as Map<dynamic, dynamic>?)
           ?.map((k, v) => MapEntry('$k', (v as num).toInt())),

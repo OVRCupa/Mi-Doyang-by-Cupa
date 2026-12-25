@@ -110,13 +110,13 @@ class _Servidor extends ClienteRedDoyang {
   }
 
   @override
-  Future<String> pedirPrefijoAparato(
+  Future<({String prefijo, bool apartado})> pedirPrefijoAparato(
     ConfigBackendDoyang config,
     String token, {
     required String sugerido,
     required bool yaLoUsaba,
   }) async =>
-      sugerido;
+      (prefijo: sugerido, apartado: false);
 
   Map<String, dynamic>? estadoSubido;
 

@@ -80,13 +80,13 @@ class _Servidor extends ClienteRedDoyang {
 
   final _prefijos = <String>{};
   @override
-  Future<String> pedirPrefijoAparato(ConfigBackendDoyang config, String token,
+  Future<({String prefijo, bool apartado})> pedirPrefijoAparato(ConfigBackendDoyang config, String token,
       {required String sugerido, required bool yaLoUsaba}) async {
     var p = sugerido;
     for (var n = 2; !_prefijos.add(p); n++) {
       p = '$sugerido$n';
     }
-    return p;
+    return (prefijo: p, apartado: false);
   }
 }
 

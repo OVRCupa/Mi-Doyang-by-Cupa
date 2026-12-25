@@ -6,6 +6,7 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { validarPermisoRolOperacion } from './permisos.ts';
+import { candidatosPrefijo, PATRON_PREFIJO_APARATO } from './prefijos.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
 import {
   buscarConvocatoria,
@@ -17,6 +18,7 @@ import {
 } from './examen_sinodal.ts';
 import {
   firmarJwtDoyang,
+  hashPasswordScrypt,
   verificarJwtDoyang,
   verificarPasswordScrypt,
 } from './auth.ts';
@@ -131,6 +133,41 @@ async function asegurarEsquemaQr(sql: ConsultaSql): Promise<void> {
   });
   return esquemaQrListo;
 }
+
+let esquemaCuentasListo: Promise<void> | null = null;
+async function asegurarEsquemaCuentas(sql: ConsultaSql): Promise<void> {
+  esquemaCuentasListo ??= (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS prefijos_aparatos (
+        academia_id TEXT NOT NULL,
+        prefijo TEXT NOT NULL,
+        usuario_id TEXT NOT NULL,
+        creado_en_iso TEXT NOT NULL,
+        PRIMARY KEY (academia_id, prefijo)
+      )
+    `;
+    // Desde cuándo valen las sesiones de una cuenta: así se saca un aparato perdido.
+    await sql`ALTER TABLE usuarios_academia ADD COLUMN IF NOT EXISTS sesiones_desde BIGINT`;
+  })().catch((err) => {
+    esquemaCuentasListo = null;
+    throw err;
+  });
+  return esquemaCuentasListo;
+}
+
+/** Una cuenta dada de baja, o con sus sesiones cerradas, deja de entrar. */
+async function sesionVigente(sql: ConsultaSql, sesion: { sub: string; academiaId: string; iat: number }): Promise<boolean> {
+  const filas = await sql`
+    SELECT activo, to_jsonb(u)->>'sesiones_desde' AS desde FROM usuarios_academia u
+    WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId} LIMIT 1
+  `;
+  const cuenta = filas[0];
+  // Familias, sinodales y códigos de aparato no tienen renglón de cuenta.
+  if (!cuenta) return true;
+  return cuenta.activo !== false && sesion.iat >= Number(cuenta.desde ?? 0);
+}
+
+const PASSWORD_MINIMO = 12;
 
 async function leerSnapshot(sql: ConsultaSql, academiaId: string): Promise<Record<string, unknown> | null> {
   const rows = await sql`
@@ -538,6 +575,97 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
       if (!sesion) {
         return json({ error: 'No autorizado.' }, 401, env, origin);
       }
+      if (!(await sesionVigente(sql, sesion))) {
+        return json({ error: 'No autorizado.' }, 401, env, origin);
+      }
+
+      // Cuentas de recepción e instructor: solo las maneja el dueño.
+      const matchCuenta = /^\/api\/v1\/cuentas(?:\/([^/]+))?$/.exec(ruta);
+      if (matchCuenta) {
+        if (sesion.rol !== 'dueno') {
+          return json({ error: 'Solo el dueño maneja las cuentas.' }, 403, env, origin);
+        }
+        await asegurarEsquemaCuentas(sql);
+        const cuentaId = matchCuenta[1] ? decodeURIComponent(matchCuenta[1]) : '';
+        if (request.method === 'GET' && !cuentaId) {
+          const cuentas = await sql`
+            SELECT id, nombre, correo, rol, activo FROM usuarios_academia
+            WHERE academia_id = ${sesion.academiaId} AND rol IN ('dueno', 'recepcion', 'instructor')
+            ORDER BY activo DESC, rol, nombre
+          `;
+          return json({ cuentas }, 200, env, origin);
+        }
+        const body = request.method === 'GET' ? {} : ((await request.json()) as Record<string, unknown>);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (body.password !== undefined && password.length < PASSWORD_MINIMO) {
+          return json({ error: `La contraseña debe tener al menos ${PASSWORD_MINIMO} caracteres.` }, 400, env, origin);
+        }
+        if (request.method === 'POST' && !cuentaId) {
+          const nombre = String(body.nombre ?? '').trim().slice(0, 120);
+          const correo = String(body.correo ?? '').trim().toLowerCase();
+          const rol = String(body.rol ?? '');
+          if (!nombre || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || correo.length > 200) {
+            return json({ error: 'Escribe el nombre y un correo válido.' }, 400, env, origin);
+          }
+          if (rol !== 'recepcion' && rol !== 'instructor') {
+            return json({ error: 'La cuenta puede ser de recepción o de instructor.' }, 400, env, origin);
+          }
+          if (!password) return json({ error: 'Falta la contraseña.' }, 400, env, origin);
+          const repetido = await sql`SELECT 1 FROM usuarios_academia WHERE lower(correo) = ${correo} LIMIT 1`;
+          if (repetido.length > 0) return json({ error: 'Ese correo ya tiene una cuenta.' }, 409, env, origin);
+          const id = `usr-${randomBytes(12).toString('hex')}`;
+          await sql`
+            INSERT INTO usuarios_academia (id, academia_id, correo, nombre, rol, password_hash, activo)
+            VALUES (${id}, ${sesion.academiaId}, ${correo}, ${nombre}, ${rol}, ${hashPasswordScrypt(password)}, true)
+          `;
+          return json({ cuenta: { id, nombre, correo, rol, activo: true } }, 200, env, origin);
+        }
+        if (request.method === 'PATCH' && cuentaId) {
+          const filas = await sql`
+            SELECT id, nombre, correo, rol, activo FROM usuarios_academia
+            WHERE id = ${cuentaId} AND academia_id = ${sesion.academiaId} LIMIT 1
+          `;
+          const cuenta = filas[0];
+          if (!cuenta) return json({ error: 'Esa cuenta no existe.' }, 404, env, origin);
+          const esPropia = cuentaId === sesion.sub;
+          const soloSesiones = body.password === undefined && body.activo === undefined;
+          // La del dueño no se desactiva ni cambia de contraseña desde aquí.
+          if (cuenta.rol === 'dueno' && !(esPropia && soloSesiones)) {
+            return json({ error: 'La cuenta del dueño no se cambia desde aquí.' }, 403, env, origin);
+          }
+          if (cuenta.rol !== 'dueno' && cuenta.rol !== 'recepcion' && cuenta.rol !== 'instructor') {
+            return json({ error: 'Esa cuenta no existe.' }, 404, env, origin);
+          }
+          const activo = typeof body.activo === 'boolean' ? body.activo : cuenta.activo !== false;
+          const huella = password ? hashPasswordScrypt(password) : null;
+          const ahoraS = Math.floor(Date.now() / 1000);
+          // Reactivar no saca a nadie; lo demás cierra las sesiones de antes.
+          const cierra = body.activo !== true || password !== '';
+          await sql`
+            UPDATE usuarios_academia
+            SET activo = ${activo},
+                password_hash = COALESCE(${huella}, password_hash),
+                sesiones_desde = CASE WHEN ${cierra}::boolean THEN ${ahoraS + 1}::bigint ELSE sesiones_desde END
+            WHERE id = ${cuentaId} AND academia_id = ${sesion.academiaId}
+          `;
+          if (cierra) {
+            await sql`
+              UPDATE codigos_vinculacion SET usado_en = NOW()
+              WHERE academia_id = ${sesion.academiaId} AND usuario_id = ${cuentaId} AND usado_en IS NULL
+            `;
+          }
+          const respuesta: Record<string, unknown> = {
+            cuenta: { id: cuentaId, nombre: cuenta.nombre, correo: cuenta.correo, rol: cuenta.rol, activo },
+          };
+          if (esPropia) {
+            // Quien lo pide sigue dentro; todos los demás aparatos salen.
+            const { iat: _iat, exp: _exp, ...claims } = sesion;
+            respuesta.token = firmarJwtDoyang(claims, env.JWT_SECRET, DURACION_SESION_CORREO_S, ahoraS + 1);
+          }
+          return json(respuesta, 200, env, origin);
+        }
+        return json({ error: 'Ruta no encontrada.' }, 404, env, origin);
+      }
 
       if (request.method === 'GET' && ruta === '/api/v1/sync/mi-vista') {
         const rows = await sql`
@@ -612,13 +740,22 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
           creadoEnIso: r.creado_en_iso,
         }));
         const ultima = cambios.length > 0 ? cambios[cambios.length - 1].secuencia : desde;
+        // Con esto la app sabe si la base se restauró de un respaldo. Sin él lo
+        // creía siempre y volvía a bajar todo en cada sincronización.
+        const punto = await sql`
+          SELECT (SELECT evento_id FROM cambios_para_computadora
+                  WHERE academia_id = ${sesion.academiaId} AND secuencia = ${desde}) AS id_en_desde,
+                 (SELECT MAX(secuencia) FROM cambios_para_computadora
+                  WHERE academia_id = ${sesion.academiaId}) AS actual
+        `;
         return json(
           {
             cambios,
             ultimaSecuencia: ultima,
             hayMas,
             identidadServidor: 'neon-cloudflare-worker-v3',
-            secuenciaActual: ultima,
+            secuenciaActual: Number(punto[0]?.actual ?? 0),
+            idEnDesde: punto[0]?.id_en_desde ?? null,
           },
           200,
           env,
@@ -627,9 +764,35 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
       }
 
       if (request.method === 'POST' && ruta === '/api/v1/aparatos/prefijo') {
+        if (!esRolAdministrativo(sesion.rol)) {
+          return json({ error: 'Acceso denegado: solo los aparatos de recepción piden prefijo.' }, 403, env, origin);
+        }
         const body = (await request.json()) as Record<string, unknown>;
-        const sugerido = String(body.sugerido ?? 'CAJA1').trim() || 'CAJA1';
-        return json({ prefijo: sugerido }, 200, env, origin);
+        const sugerido = String(body.sugerido ?? '').trim().toUpperCase();
+        if (!PATRON_PREFIJO_APARATO.test(sugerido)) {
+          return json({ error: 'El prefijo sugerido debe tener de 2 a 12 letras o números.' }, 400, env, origin);
+        }
+        await asegurarEsquemaCuentas(sql);
+        for (const prefijo of candidatosPrefijo(sugerido)) {
+          if (!(body.yaLoUsaba === true && prefijo === sugerido)) {
+            const conFolios = await sql`
+              SELECT 1 FROM cambios_para_computadora
+              WHERE academia_id = ${sesion.academiaId} AND tipo_operacion = 'EMITIR_TICKET_PAGO'
+                AND payload_json->>'folio' LIKE ${`${prefijo}-%`}
+              LIMIT 1
+            `;
+            if (conFolios.length > 0) continue;
+          }
+          // Una sola sentencia: si dos aparatos piden a la vez, solo uno se lo queda.
+          const apartado = await sql`
+            INSERT INTO prefijos_aparatos (academia_id, prefijo, usuario_id, creado_en_iso)
+            VALUES (${sesion.academiaId}, ${prefijo}, ${sesion.sub}, ${new Date().toISOString()})
+            ON CONFLICT DO NOTHING
+            RETURNING prefijo
+          `;
+          if (apartado.length > 0) return json({ prefijo, apartado: true }, 200, env, origin);
+        }
+        return json({ error: 'Ya no hay prefijos libres para más aparatos.' }, 409, env, origin);
       }
 
       if (request.method === 'POST' && ruta === '/api/v1/dispositivos/codigo') {
@@ -807,17 +970,26 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             });
             continue;
           }
-          const yaExiste = await sql`
-            SELECT 1 FROM cambios_para_computadora
-            WHERE academia_id = ${sesion.academiaId} AND evento_id = ${evId}
-            LIMIT 1
+          // Dos aparatos con el mismo prefijo pudieron mandar el mismo id para
+          // cambios distintos: el segundo se guarda aparte, no se pierde.
+          const huella = hashCodigo(`${tipo}|${entidadId}|${creadoEnIso}|${sesion.sub}`).slice(0, 12);
+          const idAparte = `${evId}~${huella}`;
+          const existentes = await sql`
+            SELECT evento_id, tipo_operacion, entidad_id, creado_en_iso FROM cambios_para_computadora
+            WHERE academia_id = ${sesion.academiaId} AND evento_id IN (${evId}, ${idAparte})
           `;
-          if (yaExiste.length === 0) {
+          const yaGuardado = existentes.some(
+            (e) =>
+              e.evento_id === idAparte ||
+              (e.tipo_operacion === tipo && e.entidad_id === entidadId && e.creado_en_iso === creadoEnIso),
+          );
+          const idGuardado = existentes.length > 0 ? idAparte : evId;
+          if (!yaGuardado) {
             await sql`
               INSERT INTO cambios_para_computadora
                 (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso)
               VALUES
-                (${sesion.academiaId}, ${evId}, ${tipo}, ${entidadId}, ${JSON.stringify(payload)}::jsonb, ${sesion.rol}, ${sesion.sub}, ${creadoEnIso})
+                (${sesion.academiaId}, ${idGuardado}, ${tipo}, ${entidadId}, ${JSON.stringify(payload)}::jsonb, ${sesion.rol}, ${sesion.sub}, ${creadoEnIso})
             `;
           }
           aceptados.push(evId);

@@ -100,7 +100,7 @@ class _Servidor extends ClienteRedDoyang {
       <({String sugerido, bool yaLoUsaba})>[];
 
   @override
-  Future<String> pedirPrefijoAparato(
+  Future<({String prefijo, bool apartado})> pedirPrefijoAparato(
     ConfigBackendDoyang config,
     String token, {
     required String sugerido,
@@ -113,14 +113,14 @@ class _Servidor extends ClienteRedDoyang {
       p = '$base$n';
     }
     prefijos.add(p);
-    return p;
+    return (prefijo: p, apartado: false);
   }
 }
 
 /// Un servidor 1.1.0: no reparte prefijos.
 class _ServidorSinPrefijos extends _Servidor {
   @override
-  Future<String> pedirPrefijoAparato(
+  Future<({String prefijo, bool apartado})> pedirPrefijoAparato(
     ConfigBackendDoyang config,
     String token, {
     required String sugerido,

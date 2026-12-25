@@ -1301,22 +1301,69 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// Genera un código QR de un solo uso desde una cuenta ya iniciada para
   /// enlazar otro dispositivo (celular, tablet o computadora).
   Future<({EnlaceEntrada enlace, String expiraEnIso, String rol})>
-      generarQrDispositivo({String rolDestino = 'recepcion'}) async {
+      generarQrDispositivo({
+    String rolDestino = 'recepcion',
+    String? instructorUsuarioId,
+  }) =>
+          _conSesion(
+            (cliente, config, token) => cliente.pedirQrDispositivo(
+              config,
+              token,
+              rolDestino: rolDestino,
+              instructorUsuarioId: instructorUsuarioId,
+            ),
+          );
+
+  Future<List<CuentaAcademia>> traerCuentas() =>
+      _conSesion((cliente, config, token) => cliente.cuentas(config, token));
+
+  Future<void> crearCuenta({
+    required String nombre,
+    required String correo,
+    required String rol,
+    required String password,
+  }) =>
+      _conSesion(
+        (cliente, config, token) => cliente.crearCuenta(
+          config,
+          token,
+          nombre: nombre,
+          correo: correo,
+          rol: rol,
+          password: password,
+        ),
+      );
+
+  /// Activa, desactiva, cambia la contraseña o, sin nada de eso, saca a la
+  /// cuenta de todos sus aparatos.
+  Future<void> cambiarCuenta(String cuentaId, {bool? activo, String? password}) =>
+      _conSesion((cliente, config, token) async {
+        final nuevo = await cliente.cambiarCuenta(
+          config,
+          token,
+          cuentaId: cuentaId,
+          activo: activo,
+          password: password,
+        );
+        if (nuevo != null && ref.mounted) {
+          ref.read(conexionServidorProvider.notifier).guardarTokenSesion(nuevo);
+        }
+      });
+
+  Future<T> _conSesion<T>(
+    Future<T> Function(ClienteRedDoyang, ConfigBackendDoyang, String) pedir,
+  ) async {
     await ref.read(conexionServidorProvider.notifier).lista;
     final config = ref.read(conexionServidorProvider);
     if (!config.estaConfigurado) {
       throw const ErrorRedDoyang(
-        'Inicia sesión primero con tu correo y contraseña para poder generar un QR.',
+        'Inicia sesión primero con tu correo y contraseña.',
       );
     }
     final cliente = ref.read(clienteRedDoyangProvider);
     try {
       final token = await cliente.iniciarSesionComputadora(config);
-      return await cliente.pedirQrDispositivo(
-        config,
-        token,
-        rolDestino: rolDestino,
-      );
+      return await pedir(cliente, config, token);
     } on ErrorRedDoyang catch (e) {
       // Sesión vencida: se olvida para que la app pida entrar otra vez.
       if (e.estado == 401 && config.password.isEmpty) {
@@ -1585,22 +1632,27 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     String token,
   ) async {
     final motor = state.motor;
-    if (motor.prefijoAparatoOpcional != null) return;
-    final sugerido = ref.read(prefijoSugeridoProvider)(motor).trim().toUpperCase();
+    if (motor.prefijoApartado) return;
+    // La nube antes regresaba el mismo prefijo a todos: se vuelve a pedir una
+    // vez. El servidor local siempre los apartó.
+    final deAntes = motor.prefijoAparatoOpcional;
+    if (deAntes != null && !ClienteRedDoyang.esServidorNube(config.apiUrl)) return;
+    final sugerido = (deAntes ?? ref.read(prefijoSugeridoProvider)(motor))
+        .trim()
+        .toUpperCase();
     // Con la cola de envíos se sabe si este aparato ya emitió con ese prefijo:
     // los datos traídos del servidor llegan con la cola vacía.
-    final yaLoUsaba = motor.colaOutbox.any(
-      (e) => e.id.startsWith('outbox-$sugerido-'),
-    );
+    final yaLoUsaba = deAntes != null ||
+        motor.colaOutbox.any((e) => e.id.startsWith('outbox-$sugerido-'));
     try {
-      final prefijo = await cliente.pedirPrefijoAparato(
+      final r = await cliente.pedirPrefijoAparato(
         config,
         token,
         sugerido: sugerido,
         yaLoUsaba: yaLoUsaba,
       );
       if (!identical(state.motor, motor)) return;
-      motor.asignarPrefijoAparato(prefijo);
+      motor.asignarPrefijoAparato(r.prefijo, apartado: r.apartado);
     } on ErrorRedDoyang catch (e) {
       if (e.estado != 404) rethrow;
     }

@@ -52,11 +52,12 @@ export function firmarJwtDoyang(
   payload: Omit<ClaimsSesionDoyang, 'iat' | 'exp'>,
   secreto: string,
   duracionSegundos = 60 * 60 * 12,
+  emitidoEnS = Math.floor(Date.now() / 1000),
 ): string {
   if (!secreto || secreto.length < 16) {
     throw new Error('El secreto JWT debe tener al menos 16 caracteres.');
   }
-  const ahora = Math.floor(Date.now() / 1000);
+  const ahora = emitidoEnS;
   const cuerpo: ClaimsSesionDoyang = {
     ...payload,
     iat: ahora,

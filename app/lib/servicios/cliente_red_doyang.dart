@@ -80,13 +80,43 @@ typedef EntradaSinodal = ({SesionDispositivo sesion, Map<String, dynamic>? vista
 ///
 /// - La tablet del sinodal (y luego los celulares) usan su [SesionDispositivo].
 /// - La computadora de recepción usa usuario y contraseña de [ConfigBackendDoyang].
+class CuentaAcademia {
+  final String id;
+  final String nombre;
+  final String correo;
+  final String rol;
+  final bool activo;
+
+  const CuentaAcademia({
+    required this.id,
+    required this.nombre,
+    required this.correo,
+    required this.rol,
+    required this.activo,
+  });
+
+  factory CuentaAcademia.fromJson(Map<String, dynamic> json) => CuentaAcademia(
+        id: '${json['id']}',
+        nombre: '${json['nombre'] ?? ''}',
+        correo: '${json['correo'] ?? ''}',
+        rol: '${json['rol'] ?? ''}',
+        activo: json['activo'] != false,
+      );
+
+  String get rolLegible => switch (rol) {
+        'dueno' => 'Dueño',
+        'recepcion' => 'Recepción',
+        _ => 'Instructor',
+      };
+}
+
 class ClienteRedDoyang {
   const ClienteRedDoyang();
 
   static String _base(String servidor) =>
       servidor.trim().replaceAll(RegExp(r'/+$'), '');
 
-  static bool _esServidorNube(String url) {
+  static bool esServidorNube(String url) {
     final lower = url.toLowerCase();
     return lower.startsWith('https://') &&
         !lower.contains('localhost') &&
@@ -101,7 +131,7 @@ class ClienteRedDoyang {
     required String debeTraer,
     Duration? espera,
   }) async {
-    final esNube = _esServidorNube(url);
+    final esNube = esServidorNube(url);
     final timeout = espera ??
         (esNube ? const Duration(seconds: 65) : const Duration(seconds: 15));
     final ({int estado, Map<String, dynamic> json}) r;
@@ -364,7 +394,7 @@ class ClienteRedDoyang {
   ///
   /// [yaLoUsaba]: este aparato ya emitió folios con [sugerido] (la computadora
   /// de siempre); sus propios folios no le impiden quedárselo.
-  Future<String> pedirPrefijoAparato(
+  Future<({String prefijo, bool apartado})> pedirPrefijoAparato(
     ConfigBackendDoyang config,
     String token, {
     required String sugerido,
@@ -381,7 +411,7 @@ class ClienteRedDoyang {
     if (prefijo is! String || prefijo.isEmpty) {
       throw const ErrorRedDoyang('El servidor no regresó el prefijo del aparato.');
     }
-    return prefijo;
+    return (prefijo: prefijo, apartado: json['apartado'] == true);
   }
 
   /// Pide el código del sinodal. La computadora arma el QR con la dirección
@@ -453,6 +483,7 @@ class ClienteRedDoyang {
     ConfigBackendDoyang config,
     String token, {
     String rolDestino = 'recepcion',
+    String? instructorUsuarioId,
   }) async {
     final json = await _pedir(
       'POST',
@@ -462,6 +493,7 @@ class ClienteRedDoyang {
       cuerpo: <String, dynamic>{
         'tipo': 'dispositivo',
         'rolDestino': rolDestino,
+        'instructorUsuarioId': ?instructorUsuarioId,
       },
     );
     final codigo = '${json['codigo'] ?? ''}';
@@ -470,6 +502,64 @@ class ClienteRedDoyang {
       expiraEnIso: '${json['expiraEnIso'] ?? ''}',
       rol: '${json['rol'] ?? rolDestino}',
     );
+  }
+
+  // ── Cuentas de la academia (solo el dueño) ───────────────────────────────
+
+  Future<List<CuentaAcademia>> cuentas(
+    ConfigBackendDoyang config,
+    String token,
+  ) async {
+    final json = await _pedir(
+      'GET',
+      '${_base(config.apiUrl)}/api/v1/cuentas',
+      token: token,
+      debeTraer: 'cuentas',
+    );
+    return <CuentaAcademia>[
+      for (final c in json['cuentas'] as List<dynamic>)
+        CuentaAcademia.fromJson(Map<String, dynamic>.from(c as Map)),
+    ];
+  }
+
+  Future<void> crearCuenta(
+    ConfigBackendDoyang config,
+    String token, {
+    required String nombre,
+    required String correo,
+    required String rol,
+    required String password,
+  }) =>
+      _pedir(
+        'POST',
+        '${_base(config.apiUrl)}/api/v1/cuentas',
+        token: token,
+        debeTraer: 'cuenta',
+        cuerpo: <String, dynamic>{
+          'nombre': nombre,
+          'correo': correo,
+          'rol': rol,
+          'password': password,
+        },
+      );
+
+  /// Sin [activo] ni [password] solo cierra sus sesiones en todos los aparatos.
+  /// Si la cuenta es la propia, regresa la sesión nueva de este aparato.
+  Future<String?> cambiarCuenta(
+    ConfigBackendDoyang config,
+    String token, {
+    required String cuentaId,
+    bool? activo,
+    String? password,
+  }) async {
+    final json = await _pedir(
+      'PATCH',
+      '${_base(config.apiUrl)}/api/v1/cuentas/${Uri.encodeComponent(cuentaId)}',
+      token: token,
+      debeTraer: 'cuenta',
+      cuerpo: <String, dynamic>{'activo': ?activo, 'password': ?password},
+    );
+    return json['token'] as String?;
   }
 
   /// Genera o renueva el código QR público de inscripción de la academia.

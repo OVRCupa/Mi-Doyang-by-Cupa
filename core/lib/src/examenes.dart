@@ -790,6 +790,7 @@ class InscripcionExamen {
         evaluacionOpcional: evaluacionOpcional,
         presenteOpcional: presenteOpcional,
         invitacionEnviadaEnIsoOpcional: invitacionEnviadaEnIsoOpcional,
+        grupoExamenIdOpcional: grupoExamenIdOpcional,
       );
 
   InscripcionExamen copyWith({

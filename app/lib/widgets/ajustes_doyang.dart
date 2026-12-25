@@ -11,6 +11,7 @@ import '../pantallas/pantalla_inicio_doyang.dart'
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'cuentas_doyang.dart';
 import 'cobranza_doyang.dart' show montoEditable, montoOCero;
 import 'aviso_privacidad.dart';
 import 'selector_logo_academia.dart';
@@ -209,6 +210,16 @@ class SeccionAjustesDoyang extends StatelessWidget {
                         : 'Formato digital por defecto',
                 onTap: () => _abrirModalFormatoExamen(context, acad, ctrl),
               ),
+              if (estado.esDueno) ...<Widget>[
+                const Divider(height: 1, color: ColoresDoyang.bordePiedra),
+                _FilaAjuste(
+                  llave: const Key('fila-ajuste-cuentas'),
+                  icono: Icons.manage_accounts_outlined,
+                  titulo: 'Cuentas y aparatos',
+                  resumen: 'Recepción, instructores y sesiones abiertas',
+                  onTap: () => mostrarCuentas(context),
+                ),
+              ],
             ],
           ),
         ),
