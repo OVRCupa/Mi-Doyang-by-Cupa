@@ -791,7 +791,7 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ---
 
-### BUG-088 · [RESUELTO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · Los datos médicos seguían en el servidor al quitar el permiso
+### BUG-088 · [RESUELTO, SERVIDOR PUBLICADO EL 25 DIC] · [Severidad: Alta] · Los datos médicos seguían en el servidor al quitar el permiso
 - Qué pasaba: se borraban de la app, pero quedaban en el historial de cambios y en el estado guardado del servidor.
 - Prueba que lo demuestra: `backend/test/salud.test.ts`
 
@@ -803,7 +803,7 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ---
 
-### BUG-090 · [RESUELTO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · En la nube no se podía sacar un solo aparato perdido
+### BUG-090 · [RESUELTO, SERVIDOR PUBLICADO EL 25 DIC] · [Severidad: Alta] · En la nube no se podía sacar un solo aparato perdido
 - Qué pasaba: solo se podían cerrar todas las sesiones de una cuenta; las de familia y sinodal no se podían cerrar.
 - Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts` (D1 y D2)
 
