@@ -1,6 +1,6 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
-## [Sin publicar] · Correcciones pendientes (25 dic)
+## [1.15.0] · Correcciones pendientes (25 dic)
 - **Permiso de datos médicos:** se retira desde la ficha del alumno (dueño) o desde la app de la familia. Borra los datos médicos de esa familia en la app, en el estado guardado y en el historial de cambios del servidor.
 - **Sin datos inventados:** Torneos en recepción ya no trae 35 kg escritos; un grupo sin personal dice "Sin instructor asignado"; el alta masiva ya no da por hecho el permiso de los tutores y pide confirmarlo; no se puede pagar un sueldo sin capturar.
 - **Qué falta al guardar:** grupos, nombre de la academia, grados, grupos de examen, enlace del sinodal y Nómina dicen qué dato falta.

@@ -1,7 +1,7 @@
 name: mi_doyang_familia
 description: "Mi Doyang Familia · Portal de padres y tutores (Android e iPhone)"
 publish_to: 'none'
-version: 1.14.0+18
+version: 1.15.0+19
 
 environment:
   sdk: ^3.14.0
