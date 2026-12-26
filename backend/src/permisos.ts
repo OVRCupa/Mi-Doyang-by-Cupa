@@ -47,6 +47,7 @@ const OPERACIONES_PERMITIDAS_TUTOR = new Set<string>([
   'INSCRIBIR_ALUMNO_EXAMEN',
   'SOLICITAR_INSCRIPCION',
   'ACTUALIZAR_SALUD_ALUMNO',
+  'REVOCAR_CONSENTIMIENTO_SALUD',
 ]);
 
 export function validarPermisoRolOperacion(rol: RolUsuarioDoyang, tipoOperacion: string): void {
@@ -61,7 +62,12 @@ export function validarPermisoRolOperacion(rol: RolUsuarioDoyang, tipoOperacion:
     }
     return;
   }
-  if (OPERACIONES_SOLO_ADMINISTRACION.has(tipoOperacion)) {
+  // La familia también retira su propio permiso; de quién es lo revisa cada
+  // servidor con `puedeRevocarSalud`.
+  if (
+    OPERACIONES_SOLO_ADMINISTRACION.has(tipoOperacion) &&
+    !(rol === 'tutor' && OPERACIONES_PERMITIDAS_TUTOR.has(tipoOperacion))
+  ) {
     if (rol !== 'dueno' && rol !== 'recepcion') {
       throw new Error(
         `PERMISO_DENEGADO: El rol '${rol}' no está autorizado para ejecutar '${tipoOperacion}'.`,

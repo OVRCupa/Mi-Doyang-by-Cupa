@@ -565,6 +565,12 @@ class MotorDoyang {
     'infoMedicaImportanteOpcional',
   ];
 
+  /// Como vienen en una solicitud de inscripción.
+  static const _camposSaludSolicitud = <String>[
+    'alergiasOpcional',
+    'infoImportanteOpcional',
+  ];
+
   /// El tutor actualiza los datos médicos de su hijo desde su app. Solo con su
   /// permiso expreso.
   void actualizarSaludDesdeFamilia({
@@ -964,13 +970,22 @@ class MotorDoyang {
       }
     }
 
+    for (var i = 0; i < solicitudesInscripcion.length; i++) {
+      if (solicitudesInscripcion[i].tutorIdOpcional != tutorId) continue;
+      solicitudesInscripcion[i] = SolicitudInscripcion.fromJson(<String, dynamic>{
+        ...solicitudesInscripcion[i].toJson(),
+        'consentimientoSalud': false,
+      });
+    }
+
     for (var i = 0; i < colaOutbox.length; i++) {
       final ev = colaOutbox[i];
       if (idsHijosTutor.contains(ev.entidadId) ||
           idsHijosTutor.contains(ev.payload['id']) ||
-          ev.payload['tutorId'] == tutorId) {
+          ev.payload['tutorId'] == tutorId ||
+          ev.payload['tutorIdOpcional'] == tutorId) {
         final nuevoPayload = Map<String, dynamic>.from(ev.payload);
-        for (final k in _camposSaludFamilia) {
+        for (final k in <String>[..._camposSaludFamilia, ..._camposSaludSolicitud]) {
           if (nuevoPayload.containsKey(k)) nuevoPayload[k] = null;
         }
         colaOutbox[i] = EventoOutbox(
@@ -2173,6 +2188,11 @@ class MotorDoyang {
       ),
     );
     final monto = montoCentavosOpcional ?? persona.montoSueldoCentavos;
+    if (monto <= 0) {
+      throw StateError(
+        '${persona.nombre} no tiene sueldo capturado. Escríbelo antes de registrar el pago.',
+      );
+    }
     final pago = PagoSueldo(
       id: _siguienteId('sueldo'),
       academiaId: academia.id,
@@ -2279,9 +2299,12 @@ class MotorDoyang {
         nombre: 'Personal',
       ),
     );
-    final monto = persona.montoSueldoCentavos > 0
-        ? persona.montoSueldoCentavos
-        : 100;
+    final monto = persona.montoSueldoCentavos;
+    if (monto <= 0) {
+      throw StateError(
+        '${persona.nombre} no tiene sueldo capturado. Escríbelo antes de marcar el pago.',
+      );
+    }
     final pago = PagoSueldo(
       id: _siguienteId('sueldo'),
       academiaId: academia.id,
@@ -2639,6 +2662,41 @@ class MotorDoyang {
       entidadId: eventoId,
       payload: <String, dynamic>{'id': eventoId},
     );
+  }
+
+  /// Lo que viene para Inicio: eventos, exámenes abiertos y torneos, por fecha.
+  /// Si el examen o torneo ya tiene su evento ese día, no se repite.
+  List<({String titulo, String fechaIso, TipoEventoCalendario tipo})>
+      proximasFechas({
+    required RolUsuario rolActor,
+    String? usuarioId,
+    required String desdeIso,
+  }) {
+    final eventos = eventosVisiblesPara(rolActor: rolActor, usuarioId: usuarioId)
+        .where((e) => e.fechaFinIso.compareTo(desdeIso) >= 0)
+        .toList();
+    bool falta(TipoEventoCalendario tipo, String dia) =>
+        dia.compareTo(desdeIso) >= 0 &&
+        !eventos.any((e) => e.tipo == tipo && e.ocurreEnDia(dia));
+    String dia(String iso) => iso.length > 10 ? iso.substring(0, 10) : iso;
+    return <({String titulo, String fechaIso, TipoEventoCalendario tipo})>[
+      for (final e in eventos)
+        (titulo: e.titulo, fechaIso: e.fechaInicioIso, tipo: e.tipo),
+      for (final c in convocatoriasExamen)
+        if (!c.cerrada && falta(TipoEventoCalendario.examen, dia(c.fechaIso)))
+          (
+            titulo: c.titulo,
+            fechaIso: dia(c.fechaIso),
+            tipo: TipoEventoCalendario.examen,
+          ),
+      for (final t in torneos)
+        if (falta(TipoEventoCalendario.torneo, dia(t.fechaEventoIso)))
+          (
+            titulo: t.nombre,
+            fechaIso: dia(t.fechaEventoIso),
+            tipo: TipoEventoCalendario.torneo,
+          ),
+    ]..sort((a, b) => a.fechaIso.compareTo(b.fechaIso));
   }
 
   /// Devuelve los eventos del calendario visibles para el rol indicado.
@@ -4785,7 +4843,11 @@ class MotorDoyang {
               notasResultado: nueva.notasResultado,
             );
           case 'REVOCAR_CONSENTIMIENTO_SALUD':
-            _soloDeRecepcion(cambio);
+            if (cambio.rolOrigen != 'tutor') {
+              _soloDeRecepcion(cambio);
+            } else if (_tutorDe(cambio) != cambio.entidadId) {
+              throw StateError('solo la propia familia retira su permiso');
+            }
             _sinReenviar(
               () => revocarConsentimientoSaludTutor(
                 cambio.entidadId,

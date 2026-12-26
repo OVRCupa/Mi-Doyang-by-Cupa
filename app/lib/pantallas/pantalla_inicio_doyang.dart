@@ -1631,7 +1631,7 @@ class _FilaIntegranteMinimalista extends StatelessWidget {
       onTap: alTocar,
       borderRadius: const BorderRadius.all(Radius.circular(8)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -1897,11 +1897,11 @@ class _ColumnaDerechaInicioPc extends StatelessWidget {
         .where((g) => g.activo && g.horarioPorDia.containsKey(hoy.weekday))
         .toList();
     final proximos = motor
-        .eventosVisiblesPara(
+        .proximasFechas(
           rolActor: rolActivo,
           usuarioId: rolActivo == RolUsuario.dueno ? 'dueno-1' : 'inst-1',
+          desdeIso: hoyStr,
         )
-        .where((e) => e.fechaFinIso.compareTo(hoyStr) >= 0)
         .take(3)
         .toList();
 
@@ -2023,8 +2023,8 @@ class _ColumnaDerechaInicioPc extends StatelessWidget {
                         Container(
                           width: 8,
                           height: 8,
-                          decoration: const BoxDecoration(
-                            color: ColoresDoyang.azulChung,
+                          decoration: BoxDecoration(
+                            color: Color(ev.tipo.colorArgb),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -2042,7 +2042,7 @@ class _ColumnaDerechaInicioPc extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                fechaLegible(ev.fechaInicioIso),
+                                '${ev.tipo.etiqueta} · ${fechaLegible(ev.fechaIso)}',
                                 style: TipografiaDoyang.metadato(
                                   color: ColoresDoyang.tintaGrafito,
                                 ),

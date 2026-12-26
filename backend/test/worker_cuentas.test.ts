@@ -1,7 +1,7 @@
 // Cuentas, sesiones cerradas y prefijos de aparato en el Worker de la nube.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { firmarJwtDoyang, verificarPasswordScrypt } from '../src/auth.ts';
+import { firmarJwtDoyang, hashPasswordScrypt, verificarPasswordScrypt } from '../src/auth.ts';
 import { crearWorker, type ConsultaSql, type Env } from '../src/worker.ts';
 
 const SECRETO = 'prueba-worker-cuentas-mi-doyang-2026';
@@ -16,8 +16,56 @@ function preparar(folios: string[] = []) {
   ];
   const prefijos = new Set<string>();
   const cambios: Fila[] = [];
+  const aparatos: Fila[] = [];
+  const sinodales: Fila[] = [];
+  const codigos: Fila[] = [];
   const sql: ConsultaSql = async (partes, ...v) => {
     const t = partes.join('?').replace(/\s+/g, ' ').trim();
+    if (t.startsWith('SELECT revocado_en FROM dispositivos')) return aparatos.filter((a) => a.id === v[0] && a.academia_id === v[1]);
+    if (t.startsWith('SELECT 1 FROM accesos_sinodal')) return sinodales.filter((a) => a.id === v[0] && a.academia_id === v[1] && a.revocado_en);
+    if (t.startsWith('INSERT INTO dispositivos_vinculados')) {
+      if (!aparatos.some((a) => a.id === v[0])) {
+        aparatos.push({ id: v[0], academia_id: v[1], rol: v[2], usuario_id: v[3], tutor_id: v[4], nombre_titular: v[5], nombre: v[6], vinculado_en: v[7], revocado_en: null });
+      }
+      return [];
+    }
+    if (t.startsWith('SELECT id, rol, usuario_id, tutor_id')) return aparatos.filter((a) => a.academia_id === v[0]).map((a) => ({ ...a, revocado: a.revocado_en !== null }));
+    if (t.startsWith('SELECT dispositivo_id AS id')) return sinodales.filter((a) => a.academia_id === v[0]).map((a) => ({ ...a, revocado: a.revocado_en !== null }));
+    if (t.startsWith('UPDATE dispositivos_vinculados') && t.includes('RETURNING')) {
+      const a = aparatos.find((x) => x.id === v[0] && x.academia_id === v[1] && !x.revocado_en);
+      if (a) a.revocado_en = 'ya';
+      return a ? [a] : [];
+    }
+    if (t.startsWith('UPDATE dispositivos_vinculados')) {
+      for (const a of aparatos) if (a.academia_id === v[0] && a.usuario_id === v[1] && a.id !== v[2]) a.revocado_en ??= 'ya';
+      return [];
+    }
+    if (t.startsWith('UPDATE accesos_sinodal')) {
+      const a = sinodales.find((x) => x.id === v[0] && x.academia_id === v[1] && !x.revocado_en);
+      if (a) a.revocado_en = 'ya';
+      return a ? [a] : [];
+    }
+    if (t.startsWith('UPDATE codigos_vinculacion') && t.includes('RETURNING')) {
+      const c = codigos.find((x) => !x.usado);
+      if (c) c.usado = true;
+      return c ? [c] : [];
+    }
+    if (t.startsWith('SELECT recuperacion_hash IS NOT NULL')) return usuarios.filter((u) => u.id === v[0]).map((u) => ({ lista: Boolean(u.recuperacion_hash) }));
+    if (t.startsWith('SELECT password_hash')) return usuarios.filter((u) => u.id === v[0] && u.academia_id === v[1] && u.rol === 'dueno');
+    if (t.startsWith('SELECT id, academia_id FROM usuarios_academia')) return usuarios.filter((u) => u.correo === v[0] && u.activo && u.rol === 'dueno' && u.recuperacion_hash === v[1]);
+    if (t.startsWith('UPDATE usuarios_academia SET recuperacion_hash')) {
+      usuarios.find((u) => u.id === v[1])!.recuperacion_hash = v[0];
+      return [];
+    }
+    if (t.includes('recuperacion_hash = NULL')) {
+      const u = usuarios.find((x) => x.id === v[2] && x.recuperacion_hash === v[3]);
+      if (u) Object.assign(u, { password_hash: v[0], recuperacion_hash: null, sesiones_desde: v[1] });
+      return u ? [{ id: u.id }] : [];
+    }
+    if (t.startsWith('UPDATE usuarios_academia SET password_hash = ?, sesiones_desde')) {
+      Object.assign(usuarios.find((u) => u.id === v[2])!, { password_hash: v[0], sesiones_desde: v[1] });
+      return [];
+    }
     if (t.startsWith("SELECT activo, to_jsonb")) {
       return usuarios.filter((u) => u.id === v[0] && u.academia_id === v[1]).map((u) => ({ activo: u.activo, desde: u.sesiones_desde }));
     }
@@ -50,8 +98,8 @@ function preparar(folios: string[] = []) {
     return [];
   };
   const worker = crearWorker(() => sql);
-  const sesion = (sub: string, rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor', academiaId = 'A') =>
-    firmarJwtDoyang({ sub, academiaId, rol, nombre: 'X' }, SECRETO);
+  const sesion = (sub: string, rol: 'dueno' | 'recepcion' | 'instructor' | 'tutor' | 'sinodal', academiaId = 'A', dispositivoId?: string) =>
+    firmarJwtDoyang({ sub, academiaId, rol, nombre: 'X', dispositivoId }, SECRETO);
   const llamar = async (token: string, metodo: string, ruta: string, cuerpo?: unknown) => {
     const r = await worker.fetch(
       new Request(`https://api.prueba/api/v1${ruta}`, {
@@ -63,7 +111,7 @@ function preparar(folios: string[] = []) {
     );
     return { estado: r.status, json: (await r.json()) as Record<string, any> };
   };
-  return { llamar, sesion, usuarios, cambios };
+  return { llamar, sesion, usuarios, cambios, aparatos, sinodales, codigos };
 }
 
 const CLAVE = 'una-clave-larga-1';
@@ -146,6 +194,76 @@ test('C7 · Dos cambios distintos con el mismo id se guardan los dos; un reenví
     assert.deepEqual(r.json.aceptados, ['outbox-TAB1-150']);
   }
   assert.deepEqual(cambios.map((c) => c.entidad_id), ['g1', 'g2']);
+});
+
+test('D1 · Desvincular un aparato lo saca solo a él, aunque fuera de antes', async () => {
+  const { llamar, sesion, codigos, aparatos } = preparar();
+  const d = sesion('dueno', 'dueno');
+  codigos.push({ academia_id: 'A', rol: 'recepcion', nombre_titular: 'Ana', usuario_id: 'dueno', tutor_id: null });
+  const nuevo = (await llamar('', 'POST', '/dispositivos/vincular', { codigo: 'x'.repeat(40), nombreDispositivo: 'Tablet' })).json;
+  const viejo = sesion('tutor:t1', 'tutor', 'A', 'disp-viejo');
+  assert.equal((await llamar(nuevo.token, 'GET', '/sync/cambios')).estado, 200);
+  await llamar(viejo, 'GET', '/sync/mi-vista');
+  assert.deepEqual(aparatos.map((a) => a.nombre), ['Tablet', 'Aparato enlazado antes']);
+  assert.equal((await llamar(nuevo.token, 'GET', '/dispositivos')).estado, 403);
+  assert.equal((await llamar(d, 'GET', '/dispositivos')).json.dispositivos.length, 2);
+
+  assert.equal((await llamar(sesion('z', 'dueno', 'B'), 'POST', `/dispositivos/${nuevo.dispositivoId}/desvincular`)).estado, 404);
+  assert.equal((await llamar(d, 'POST', `/dispositivos/${nuevo.dispositivoId}/desvincular`)).estado, 200);
+  assert.equal((await llamar(nuevo.token, 'GET', '/sync/cambios')).estado, 401);
+  assert.equal((await llamar(viejo, 'GET', '/sync/mi-vista')).estado, 200);
+  assert.equal((await llamar(d, 'GET', '/dispositivos')).estado, 200);
+  assert.equal((await llamar(d, 'POST', `/dispositivos/${nuevo.dispositivoId}/desvincular`)).estado, 404);
+  const propio = sesion('dueno', 'dueno', 'A', 'disp-mio');
+  assert.equal((await llamar(propio, 'POST', '/dispositivos/disp-mio/desvincular')).estado, 400);
+});
+
+test('D2 · La tablet del sinodal también se desvincula', async () => {
+  const { llamar, sesion, sinodales } = preparar();
+  sinodales.push({ id: 'disp-s', academia_id: 'A', rol: 'sinodal', nombre_titular: 'Kim', nombre: 'Tablet', vinculado_en: '2026-12-20 10:00:00+00', revocado_en: null });
+  const s = sesion('sinodal:1', 'sinodal', 'A', 'disp-s');
+  assert.notEqual((await llamar(s, 'GET', '/sync/mi-vista')).estado, 401);
+  assert.equal((await llamar(sesion('dueno', 'dueno'), 'POST', '/dispositivos/disp-s/desvincular')).estado, 200);
+  assert.equal((await llamar(s, 'GET', '/sync/mi-vista')).estado, 401);
+});
+
+test('R1 · El dueño cambia su contraseña solo si sabe la actual', async () => {
+  const { llamar, sesion, usuarios } = preparar();
+  usuarios[0].password_hash = hashPasswordScrypt(CLAVE);
+  const d = sesion('dueno', 'dueno');
+  const pedir = (cuerpo: unknown) => llamar(d, 'POST', '/cuentas/propia/password', cuerpo);
+  assert.equal((await pedir({ actual: 'otra', nueva: 'clave-nueva-larga' })).estado, 400);
+  assert.equal((await pedir({ actual: CLAVE, nueva: 'corta' })).estado, 400);
+  assert.equal((await llamar(sesion('x', 'recepcion'), 'POST', '/cuentas/propia/password', {})).estado, 403);
+  const r = await pedir({ actual: CLAVE, nueva: 'clave-nueva-larga' });
+  assert.equal(r.estado, 200);
+  assert.ok(verificarPasswordScrypt('clave-nueva-larga', String(usuarios[0].password_hash)));
+  assert.equal((await llamar(d, 'GET', '/cuentas')).estado, 401);
+  assert.equal((await llamar(r.json.token, 'GET', '/cuentas')).estado, 200);
+});
+
+test('R2 · El código de recuperación sirve una vez y saca a los demás', async () => {
+  const { llamar, sesion, usuarios } = preparar();
+  usuarios[0].password_hash = hashPasswordScrypt(CLAVE);
+  usuarios[0].sesiones_desde = 1;
+  const d = sesion('dueno', 'dueno');
+  assert.equal((await llamar(d, 'POST', '/cuentas/propia/recuperacion', { actual: 'no' })).estado, 400);
+  const codigo = (await llamar(d, 'POST', '/cuentas/propia/recuperacion', { actual: CLAVE })).json.codigo as string;
+  assert.match(codigo, /^([0-9A-Z]{5}-){4}[0-9A-Z]{5}$/);
+  assert.ok(!JSON.stringify(usuarios).includes(codigo));
+  assert.equal((await llamar(d, 'GET', '/cuentas')).json.cuentas[0].conRecuperacion, true);
+
+  const recuperar = (cuerpo: object) =>
+    llamar('', 'POST', '/auth/recuperar', { correo: 'Ana@x.mx', codigo: codigo.toLowerCase().replaceAll('-', ' '), nueva: 'recuperada-larga', ...cuerpo });
+  assert.equal((await recuperar({ correo: 'otro@x.mx' })).estado, 400);
+  assert.equal((await recuperar({ codigo: 'AAAAA-AAAAA-AAAAA-AAAAA-AAAAA' })).estado, 400);
+  assert.equal((await recuperar({ codigo: '' })).estado, 400);
+  assert.equal((await recuperar({ nueva: 'corta' })).estado, 400);
+  assert.ok(verificarPasswordScrypt(CLAVE, String(usuarios[0].password_hash)));
+  assert.equal((await recuperar({})).estado, 200);
+  assert.ok(verificarPasswordScrypt('recuperada-larga', String(usuarios[0].password_hash)));
+  assert.ok(Number(usuarios[0].sesiones_desde) > 1);
+  assert.equal((await recuperar({})).estado, 400);
 });
 
 test('F1 · La inscripción pública llega como cambio, con permiso y sin salud no autorizada', async () => {

@@ -1,5 +1,15 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Correcciones pendientes (25 dic)
+- **Permiso de datos médicos:** se retira desde la ficha del alumno (dueño) o desde la app de la familia. Borra los datos médicos de esa familia en la app, en el estado guardado y en el historial de cambios del servidor.
+- **Sin datos inventados:** Torneos en recepción ya no trae 35 kg escritos; un grupo sin personal dice "Sin instructor asignado"; el alta masiva ya no da por hecho el permiso de los tutores y pide confirmarlo; no se puede pagar un sueldo sin capturar.
+- **Qué falta al guardar:** grupos, nombre de la academia, grados, grupos de examen, enlace del sinodal y Nómina dicen qué dato falta.
+- **Aparatos enlazados con QR:** en Ajustes › Cuentas y aparatos el dueño ve la lista y desvincula uno solo. Necesita publicar el servidor.
+- **Contraseña del dueño:** la cambia con la actual y puede crear un código de recuperación de un solo uso; "Olvidé mi contraseña" lo pide al iniciar sesión. Necesita publicar el servidor.
+- **Nómina:** historial de pagos por persona, con opción de quitar uno equivocado, y confirmación antes de "Pago extra".
+- **Detalles visuales:** el recibo se ve completo en Caja, el Escalafón y Precios caben en celular, menús sin nombres cortados, días del calendario de 48 px, un solo botón "Nuevo grupo" cuando no hay grupos, e Inicio (PC) anuncia exámenes y torneos.
+- Pruebas: core 164, app 225, app de familia 1, backend 72 (2 se saltan porque necesitan Postgres).
+
 ## [1.14.0] · Becas y cuotas especiales (25 dic)
 - **Beca o cuota especial:** por alumno y por separado en mensualidad, examen y torneo: paga lo normal, está becado (no paga) u otro monto. Se cambia en la ficha del alumno o en Recepción › Caja › "Becas y cuotas", que también dice quiénes la tienen. Solo el dueño la cambia y queda en la bitácora.
 - **Cobros anteriores:** no cambian solos. Si el alumno ya debía algo, el dueño puede marcar que también se ajuste. Lo que ya tiene pagos nunca se toca.

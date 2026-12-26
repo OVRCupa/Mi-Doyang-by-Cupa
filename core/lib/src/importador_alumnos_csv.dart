@@ -32,6 +32,9 @@ class FilaPreviaImportacionCsv {
   String correoTutor;
   bool patriaPotestad;
   bool avisoPrivacidad;
+
+  /// El archivo dice expresamente que NO hay permiso.
+  bool permisoNegado;
   String tipoSangre;
   String alergias;
   bool consentimientoSalud;
@@ -53,8 +56,9 @@ class FilaPreviaImportacionCsv {
     this.grado = '',
     this.grupoHorario = 'General',
     this.correoTutor = '',
-    this.patriaPotestad = true,
-    this.avisoPrivacidad = true,
+    this.patriaPotestad = false,
+    this.avisoPrivacidad = false,
+    this.permisoNegado = false,
     this.tipoSangre = '',
     this.alergias = '',
     this.consentimientoSalud = false,
@@ -64,6 +68,9 @@ class FilaPreviaImportacionCsv {
     this.tieneColumnaGrado = false,
     List<String>? faltantesRevision,
   }) : faltantesRevision = faltantesRevision ?? <String>[];
+
+  /// El archivo no dice nada del permiso: lo confirma quien importa.
+  bool get faltaPermiso => !patriaPotestad || !avisoPrivacidad;
 
   bool get esValida => !descartada && errorValidacion == null;
   bool get tieneFaltantesRevision =>
@@ -305,9 +312,12 @@ List<FilaPreviaImportacionCsv> previsualizarImportacionCsv(
       grupoHorario: leer(idxGrupo).isEmpty ? 'General' : leer(idxGrupo),
       correoTutor: leer(idxCorreo),
       patriaPotestad:
-          idxPatria == -1 ? true : _parsearSiNo(leer(idxPatria), porDefecto: true),
+          idxPatria != -1 && _parsearSiNo(leer(idxPatria), porDefecto: false),
       avisoPrivacidad:
-          idxAviso == -1 ? true : _parsearSiNo(leer(idxAviso), porDefecto: true),
+          idxAviso != -1 && _parsearSiNo(leer(idxAviso), porDefecto: false),
+      permisoNegado:
+          (idxPatria != -1 && !_parsearSiNo(leer(idxPatria), porDefecto: true)) ||
+              (idxAviso != -1 && !_parsearSiNo(leer(idxAviso), porDefecto: true)),
       tipoSangre: leer(idxSangre),
       alergias: leer(idxAlergias),
       consentimientoSalud: idxSalud == -1
@@ -375,9 +385,9 @@ void validarFilaPrevia(
     fila.errorValidacion = 'El WhatsApp alterno debe tener 10 dígitos.';
     return;
   }
-  if (!fila.patriaPotestad || !fila.avisoPrivacidad) {
+  if (fila.permisoNegado) {
     fila.errorValidacion =
-        'Falta patria_potestad=SI o aviso_privacidad=SI.';
+        'El archivo dice que no hay permiso del tutor o que no aceptó el aviso.';
     return;
   }
   if ((fila.tipoSangre.trim().isNotEmpty || fila.alergias.trim().isNotEmpty) &&
@@ -417,9 +427,13 @@ void validarFilaPrevia(
 }
 
 /// Guarda las filas válidas y no descartadas de la vista previa en [MotorDoyang].
+///
+/// [permisoConfirmado]: quien importa declara que ya tiene el permiso de los
+/// tutores. Sin eso, las filas cuyo archivo no lo dice no se guardan.
 ResultadoImportacionCsv guardarFilasPreviaImportacion(
   MotorDoyang motor,
   List<FilaPreviaImportacionCsv> filas, {
+  bool permisoConfirmado = false,
   RolUsuario rolActor = RolUsuario.recepcion,
   String actorUsuarioId = 'recepcion-1',
 }) {
@@ -442,6 +456,15 @@ ResultadoImportacionCsv guardarFilasPreviaImportacion(
         ErrorFilaImportacionCsv(
           numeroFila: f.numeroFila,
           detalle: f.errorValidacion!,
+        ),
+      );
+      continue;
+    }
+    if (f.faltaPermiso && !permisoConfirmado) {
+      errores.add(
+        ErrorFilaImportacionCsv(
+          numeroFila: f.numeroFila,
+          detalle: 'Falta confirmar el permiso del papá, mamá o tutor.',
         ),
       );
       continue;
@@ -477,8 +500,8 @@ ResultadoImportacionCsv guardarFilasPreviaImportacion(
           parentesco: 'Madre / Padre',
           consentimiento: ConsentimientoTutor(
             tutorId: nuevoTutorId,
-            declaracionPatriaPotestad: f.patriaPotestad,
-            aceptoAvisoIntegral: f.avisoPrivacidad,
+            declaracionPatriaPotestad: f.patriaPotestad || permisoConfirmado,
+            aceptoAvisoIntegral: f.avisoPrivacidad || permisoConfirmado,
             consentimientoSaludExpreso: f.consentimientoSalud,
             versionAviso: 'LFPDPPP-2025-v1',
             registradoEnIso: ahoraIso(),
@@ -540,6 +563,7 @@ ResultadoImportacionCsv guardarFilasPreviaImportacion(
 ResultadoImportacionCsv importarAlumnosDesdeCsv(
   MotorDoyang motor,
   String contenidoCsv, {
+  bool permisoConfirmado = false,
   RolUsuario rolActor = RolUsuario.recepcion,
   String actorUsuarioId = 'recepcion-1',
 }) {
@@ -565,6 +589,7 @@ ResultadoImportacionCsv importarAlumnosDesdeCsv(
   return guardarFilasPreviaImportacion(
     motor,
     filas,
+    permisoConfirmado: permisoConfirmado,
     rolActor: rolActor,
     actorUsuarioId: actorUsuarioId,
   );

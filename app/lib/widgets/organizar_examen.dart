@@ -1025,6 +1025,7 @@ extension on OrganizarExamen {
     final nombreCtrl = TextEditingController(text: actual?.nombre ?? '');
     final instructores = _motor.personalAcademia.where((p) => p.activo).toList();
     final elegidos = Set<String>.from(actual?.instructoresIds ?? const <String>[]);
+    var falta = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -1035,8 +1036,13 @@ extension on OrganizarExamen {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               TextField(
+                key: const Key('input-nombre-grupo-examen'),
                 controller: nombreCtrl,
-                decoration: const InputDecoration(labelText: 'Nombre del grupo de examen'),
+                onChanged: (_) => setDlg(() => falta = false),
+                decoration: InputDecoration(
+                  labelText: 'Nombre del grupo de examen',
+                  errorText: falta ? 'Escribe el nombre del grupo.' : null,
+                ),
               ),
               if (instructores.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 10),
@@ -1070,7 +1076,10 @@ extension on OrganizarExamen {
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
+              key: const Key('btn-guardar-grupo-examen'),
+              onPressed: () => nombreCtrl.text.trim().isEmpty
+                  ? setDlg(() => falta = true)
+                  : Navigator.of(ctx).pop(true),
               child: const Text('Guardar'),
             ),
           ],

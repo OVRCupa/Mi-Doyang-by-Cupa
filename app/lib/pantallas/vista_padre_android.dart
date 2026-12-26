@@ -378,8 +378,8 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
           alumnoIdOpcional: hijo.id,
         )
         .where((e) => e.fechaFinIso.compareTo(hoyIso()) >= 0)
-        .take(3)
-        .toList();
+        .toList()
+      ..sort((a, b) => a.fechaInicioIso.compareTo(b.fechaInicioIso));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -415,7 +415,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
               if (proximosEventos.isEmpty)
                 Text('Sin eventos próximos.', style: TipografiaDoyang.metadato())
               else
-                for (final ev in proximosEventos)
+                for (final ev in proximosEventos.take(3))
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -425,7 +425,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                     ),
                     title: Text(ev.titulo),
                     subtitle: Text(
-                      '${ev.fechaInicioIso} · ${ev.todoElDia ? 'Todo el día' : (ev.horaInicioOpcional ?? '')}',
+                      '${fechaLegible(ev.fechaInicioIso)} · ${ev.todoElDia ? 'Todo el día' : (ev.horaInicioOpcional ?? '')}',
                     ),
                     trailing: const Icon(Icons.chevron_right, size: 18),
                     onTap: () => mostrarDetalleEvento(
@@ -1758,13 +1758,16 @@ class _BotonDestinoInferior extends StatelessWidget {
                   size: 21,
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  etiqueta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TipografiaDoyang.metadato(
-                    color: color,
-                    peso: activo ? FontWeight.w700 : FontWeight.w500,
+                // Se encoge un poco antes que cortar el nombre.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    etiqueta,
+                    maxLines: 1,
+                    style: TipografiaDoyang.metadato(
+                      color: color,
+                      peso: activo ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

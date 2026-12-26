@@ -84,12 +84,20 @@ class CuentaAcademia {
   final String rol;
   final bool activo;
 
+  /// La cuenta con la que se está entrando.
+  final bool propia;
+
+  /// Ya tiene guardado un código para recuperar su contraseña.
+  final bool conRecuperacion;
+
   const CuentaAcademia({
     required this.id,
     required this.nombre,
     required this.correo,
     required this.rol,
     required this.activo,
+    this.propia = false,
+    this.conRecuperacion = false,
   });
 
   factory CuentaAcademia.fromJson(Map<String, dynamic> json) => CuentaAcademia(
@@ -98,6 +106,8 @@ class CuentaAcademia {
         correo: '${json['correo'] ?? ''}',
         rol: '${json['rol'] ?? ''}',
         activo: json['activo'] != false,
+        propia: json['propia'] == true,
+        conRecuperacion: json['conRecuperacion'] == true,
       );
 
   String get rolLegible => switch (rol) {
@@ -106,6 +116,17 @@ class CuentaAcademia {
         _ => 'Instructor',
       };
 }
+
+/// Un aparato que entró con un QR.
+typedef AparatoEnlazado = ({
+  String id,
+  String rol,
+  String titular,
+  String nombre,
+  String vinculadoEnIso,
+  bool revocado,
+  bool esEste,
+});
 
 /// Habla con el servidor de la academia, que corre en la computadora.
 ///
@@ -564,6 +585,94 @@ class ClienteRedDoyang {
     );
     return json['token'] as String?;
   }
+
+  /// Todos los aparatos que han entrado con QR, también los ya desvinculados.
+  Future<List<AparatoEnlazado>> aparatos(
+    ConfigBackendDoyang config,
+    String token,
+  ) async {
+    final json = await _pedir(
+      'GET',
+      '${_base(config.apiUrl)}/api/v1/dispositivos',
+      token: token,
+      debeTraer: 'dispositivos',
+    );
+    return <AparatoEnlazado>[
+      for (final d in (json['dispositivos'] as List<dynamic>).cast<Map<dynamic, dynamic>>())
+        (
+          id: '${d['id']}',
+          rol: '${d['rol'] ?? ''}',
+          titular: '${d['titular'] ?? ''}',
+          nombre: '${d['nombre'] ?? ''}',
+          vinculadoEnIso: '${d['vinculadoEnIso'] ?? ''}',
+          revocado: d['revocado'] == true,
+          esEste: d['esEste'] == true,
+        ),
+    ];
+  }
+
+  Future<void> desvincularAparato(
+    ConfigBackendDoyang config,
+    String token,
+    String aparatoId,
+  ) =>
+      _pedir(
+        'POST',
+        '${_base(config.apiUrl)}/api/v1/dispositivos/${Uri.encodeComponent(aparatoId)}/desvincular',
+        token: token,
+        debeTraer: 'ok',
+      );
+
+  /// Cambia la contraseña propia y regresa la sesión nueva de este aparato.
+  Future<String> cambiarPasswordPropia(
+    ConfigBackendDoyang config,
+    String token, {
+    required String actual,
+    required String nueva,
+  }) async {
+    final json = await _pedir(
+      'POST',
+      '${_base(config.apiUrl)}/api/v1/cuentas/propia/password',
+      token: token,
+      debeTraer: 'token',
+      cuerpo: <String, dynamic>{'actual': actual, 'nueva': nueva},
+    );
+    return '${json['token']}';
+  }
+
+  /// Crea un código de recuperación. El anterior deja de servir.
+  Future<String> crearCodigoRecuperacion(
+    ConfigBackendDoyang config,
+    String token, {
+    required String actual,
+  }) async {
+    final json = await _pedir(
+      'POST',
+      '${_base(config.apiUrl)}/api/v1/cuentas/propia/recuperacion',
+      token: token,
+      debeTraer: 'codigo',
+      cuerpo: <String, dynamic>{'actual': actual},
+    );
+    return '${json['codigo']}';
+  }
+
+  /// Pone una contraseña nueva con el código guardado, sin sesión.
+  Future<void> recuperarPassword(
+    String apiUrl, {
+    required String correo,
+    required String codigo,
+    required String nueva,
+  }) =>
+      _pedir(
+        'POST',
+        '${_base(apiUrl)}/api/v1/auth/recuperar',
+        debeTraer: 'ok',
+        cuerpo: <String, dynamic>{
+          'correo': correo,
+          'codigo': codigo,
+          'nueva': nueva,
+        },
+      );
 
   /// Genera o renueva el código QR público de inscripción de la academia.
   /// El mismo código sigue sirviendo hasta que se pide [renovar].

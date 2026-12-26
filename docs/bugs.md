@@ -788,3 +788,26 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 ### BUG-087 · [RESUELTO, PUBLICADO EL 25 DIC] · [Severidad: Alta] · Las inscripciones por QR se perdían
 - Qué pasa: se escriben sobre el estado de la academia y la siguiente sincronización de recepción las borra. También se perdía el código del cartel. La consulta pública enseñaba los ids de los alumnos de cada grupo.
 - Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts` (F1) y `app/test/solicitudes_recepcion_test.dart`
+
+---
+
+### BUG-088 · [RESUELTO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · Los datos médicos seguían en el servidor al quitar el permiso
+- Qué pasaba: se borraban de la app, pero quedaban en el historial de cambios y en el estado guardado del servidor.
+- Prueba que lo demuestra: `backend/test/salud.test.ts`
+
+---
+
+### BUG-089 · [RESUELTO] · [Severidad: Alta] · El alta masiva daba por hecho el permiso de los tutores
+- Qué pasaba: si el archivo no traía las columnas de permiso, cada tutor quedaba como si hubiera autorizado.
+- Prueba que lo demuestra: `core/test/solicitudes_familia_test.dart` y `app/test/correcciones_dic25_test.dart`
+
+---
+
+### BUG-090 · [RESUELTO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Alta] · En la nube no se podía sacar un solo aparato perdido
+- Qué pasaba: solo se podían cerrar todas las sesiones de una cuenta; las de familia y sinodal no se podían cerrar.
+- Prueba que lo demuestra: `backend/test/worker_cuentas.test.ts` (D1 y D2)
+
+---
+
+### BUG-091 · [ABIERTO] · [Severidad: Media] · Datos personales que quedan en el historial del servidor
+- Qué pasa: una eliminación ARCO no limpia el historial de cambios del servidor (por revisar), y las solicitudes de inscripción ya atendidas conservan ahí los datos que mandó la familia.

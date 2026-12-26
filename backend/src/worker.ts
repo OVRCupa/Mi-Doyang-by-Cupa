@@ -6,6 +6,8 @@
 import { neon } from '@neondatabase/serverless';
 import { createHash, randomBytes } from 'node:crypto';
 import { validarPermisoRolOperacion } from './permisos.ts';
+import { limpiarEstadoSalud, limpiarHistorialSalud, puedeRevocarSalud, REVOCAR_SALUD } from './salud.ts';
+import { huellaCodigoRecuperacion, nuevoCodigoRecuperacion } from './recuperacion.ts';
 import { candidatosPrefijo, PATRON_PREFIJO_APARATO } from './prefijos.ts';
 import { esRolAdministrativo, filtrarSnapshotPorRol, type SesionParaVista } from './vistas_por_rol.ts';
 import {
@@ -18,6 +20,7 @@ import {
 } from './examen_sinodal.ts';
 import {
   firmarJwtDoyang,
+  type ClaimsSesionDoyang,
   hashPasswordScrypt,
   verificarJwtDoyang,
   verificarPasswordScrypt,
@@ -141,6 +144,7 @@ async function asegurarEsquemaCuentas(sql: ConsultaSql): Promise<void> {
     `;
     // Desde cuándo valen las sesiones de una cuenta: así se saca un aparato perdido.
     await sql`ALTER TABLE usuarios_academia ADD COLUMN IF NOT EXISTS sesiones_desde BIGINT`;
+    await sql`ALTER TABLE usuarios_academia ADD COLUMN IF NOT EXISTS recuperacion_hash TEXT`;
   })().catch((err) => {
     esquemaCuentasListo = null;
     throw err;
@@ -148,16 +152,118 @@ async function asegurarEsquemaCuentas(sql: ConsultaSql): Promise<void> {
   return esquemaCuentasListo;
 }
 
+let esquemaAparatosListo: Promise<void> | null = null;
+async function asegurarEsquemaAparatos(sql: ConsultaSql): Promise<void> {
+  esquemaAparatosListo ??= (async () => {
+    await sql`
+      CREATE TABLE IF NOT EXISTS dispositivos_vinculados (
+        id TEXT PRIMARY KEY,
+        academia_id TEXT NOT NULL,
+        rol TEXT NOT NULL,
+        usuario_id TEXT,
+        tutor_id TEXT,
+        nombre_titular TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        vinculado_en TIMESTAMPTZ NOT NULL,
+        revocado_en TIMESTAMPTZ
+      )
+    `;
+    // Si la tabla viene de la primera versión, no acepta dueño ni recepción.
+    const reglas = await sql`
+      SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conrelid = 'dispositivos_vinculados'::regclass AND contype = 'c'
+    `;
+    if (reglas.some((r) => !String(r.def).includes('dueno'))) {
+      await sql`ALTER TABLE dispositivos_vinculados DROP CONSTRAINT IF EXISTS dispositivos_vinculados_check`;
+      await sql`ALTER TABLE dispositivos_vinculados DROP CONSTRAINT IF EXISTS dispositivos_vinculados_rol_check`;
+    }
+  })().catch((err) => {
+    esquemaAparatosListo = null;
+    throw err;
+  });
+  return esquemaAparatosListo;
+}
+
+/** Los enlazados antes de que hubiera lista se anotan la primera vez que entran. */
+async function anotarAparato(
+  sql: ConsultaSql,
+  a: {
+    id: string;
+    academiaId: string;
+    rol: string;
+    usuarioId: string | null;
+    tutorId: string | null;
+    titular: string;
+    nombre: string;
+    vinculadoEnIso: string;
+  },
+): Promise<void> {
+  await sql`
+    INSERT INTO dispositivos_vinculados
+      (id, academia_id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en)
+    VALUES (${a.id}, ${a.academiaId}, ${a.rol}, ${a.usuarioId}, ${a.tutorId}, ${a.titular}, ${a.nombre}, ${a.vinculadoEnIso})
+    ON CONFLICT (id) DO NOTHING
+  `;
+}
+
+/** Un aparato desvinculado por el dueño ya no entra, aunque su sesión no venza. */
+async function aparatoVigente(sql: ConsultaSql, sesion: ClaimsSesionDoyang, conCuenta: boolean): Promise<boolean> {
+  const id = sesion.dispositivoId;
+  if (!id) return true;
+  if (sesion.rol === 'sinodal') {
+    const quitado = await sql`
+      SELECT 1 FROM accesos_sinodal
+      WHERE dispositivo_id = ${id} AND academia_id = ${sesion.academiaId} AND revocado_en IS NOT NULL LIMIT 1
+    `;
+    return quitado.length === 0;
+  }
+  await asegurarEsquemaAparatos(sql);
+  const filas = await sql`
+    SELECT revocado_en FROM dispositivos_vinculados
+    WHERE id = ${id} AND academia_id = ${sesion.academiaId} LIMIT 1
+  `;
+  if (filas[0]) return !filas[0].revocado_en;
+  await anotarAparato(sql, {
+    id,
+    academiaId: sesion.academiaId,
+    rol: sesion.rol,
+    usuarioId: conCuenta ? sesion.sub : null,
+    tutorId: sesion.tutorId ?? null,
+    titular: sesion.nombre || 'Sin nombre',
+    nombre: 'Aparato enlazado antes',
+    vinculadoEnIso: new Date(sesion.iat * 1000).toISOString(),
+  });
+  return true;
+}
+
 /** Una cuenta dada de baja, o con sus sesiones cerradas, deja de entrar. */
-async function sesionVigente(sql: ConsultaSql, sesion: { sub: string; academiaId: string; iat: number }): Promise<boolean> {
+async function sesionVigente(sql: ConsultaSql, sesion: ClaimsSesionDoyang): Promise<boolean> {
   const filas = await sql`
     SELECT activo, to_jsonb(u)->>'sesiones_desde' AS desde FROM usuarios_academia u
     WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId} LIMIT 1
   `;
   const cuenta = filas[0];
   // Familias, sinodales y códigos de aparato no tienen renglón de cuenta.
-  if (!cuenta) return true;
-  return cuenta.activo !== false && sesion.iat >= Number(cuenta.desde ?? 0);
+  if (cuenta && (cuenta.activo === false || sesion.iat < Number(cuenta.desde ?? 0))) return false;
+  return aparatoVigente(sql, sesion, Boolean(cuenta));
+}
+
+/** Al cerrar las sesiones de una cuenta, sus aparatos salen también de la lista. */
+async function quitarAparatosDeCuenta(
+  sql: ConsultaSql,
+  academiaId: string,
+  usuarioId: string,
+  menosEste: string,
+): Promise<void> {
+  await asegurarEsquemaAparatos(sql);
+  await sql`
+    UPDATE dispositivos_vinculados SET revocado_en = NOW()
+    WHERE academia_id = ${academiaId} AND usuario_id = ${usuarioId} AND id <> ${menosEste} AND revocado_en IS NULL
+  `;
+  await sql`
+    UPDATE codigos_vinculacion SET usado_en = NOW()
+    WHERE academia_id = ${academiaId} AND usuario_id = ${usuarioId} AND usado_en IS NULL
+  `;
 }
 
 const PASSWORD_MINIMO = 12;
@@ -168,6 +274,44 @@ async function leerSnapshot(sql: ConsultaSql, academiaId: string): Promise<Recor
   `;
   const estado = rows[0]?.estado_json;
   return estado && typeof estado === 'object' ? (estado as Record<string, unknown>) : null;
+}
+
+/** Quita del historial y del estado guardado los datos médicos de una familia. */
+async function borrarSaludDeFamilia(sql: ConsultaSql, academiaId: string, tutorId: string): Promise<void> {
+  const guardados = await sql`
+    SELECT secuencia, entidad_id, usuario_origen, payload_json FROM cambios_para_computadora
+    WHERE academia_id = ${academiaId}
+      AND payload_json::text ~ 'tipoSangre|tipoSeguro|numeroSeguro|alergias|diagnostico|infoMedica|infoImportante|medicamentos|enfermedades'
+  `;
+  const cambios = guardados.map((r) => ({
+    secuencia: r.secuencia,
+    entidadId: String(r.entidad_id),
+    usuarioOrigen: String(r.usuario_origen),
+    payload: (typeof r.payload_json === 'string' ? JSON.parse(r.payload_json) : (r.payload_json ?? {})) as Record<string, unknown>,
+  }));
+  for (const { cambio, payload } of limpiarHistorialSalud(cambios, await leerSnapshot(sql, academiaId), tutorId)) {
+    await sql`
+      UPDATE cambios_para_computadora SET payload_json = ${JSON.stringify(payload)}::jsonb
+      WHERE academia_id = ${academiaId} AND secuencia = ${cambio.secuencia}
+    `;
+  }
+  // Otro aparato puede subir su estado a la vez: solo se escribe si no cambió.
+  for (let intento = 0; intento < 5; intento++) {
+    const rows = await sql`
+      SELECT estado_json, actualizado_en::text AS version FROM snapshots_academia
+      WHERE academia_id = ${academiaId} LIMIT 1
+    `;
+    const estado = rows[0]?.estado_json;
+    if (!estado || typeof estado !== 'object') return;
+    const limpio = limpiarEstadoSalud(estado as Record<string, unknown>, tutorId);
+    const escrito = await sql`
+      UPDATE snapshots_academia SET estado_json = ${JSON.stringify(limpio)}::jsonb, actualizado_en = NOW()
+      WHERE academia_id = ${academiaId} AND actualizado_en::text = ${rows[0].version}
+      RETURNING academia_id
+    `;
+    if (escrito.length > 0) return;
+  }
+  throw new Error('No se pudieron borrar los datos médicos. Vuelve a intentar.');
 }
 
 /** Vista del sinodal con lo que la computadora todavía no aplica. */
@@ -268,6 +412,36 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
           env,
           origin,
         );
+      }
+
+      // El dueño olvidó su contraseña y tiene el código que guardó antes.
+      if (request.method === 'POST' && ruta === '/api/v1/auth/recuperar') {
+        const body = (await request.json()) as Record<string, unknown>;
+        const correo = String(body.correo ?? '').trim().toLowerCase();
+        const nueva = typeof body.nueva === 'string' ? body.nueva : '';
+        const huella = huellaCodigoRecuperacion(String(body.codigo ?? '').slice(0, 100));
+        if (nueva.length < PASSWORD_MINIMO) {
+          return json({ error: `La contraseña debe tener al menos ${PASSWORD_MINIMO} caracteres.` }, 400, env, origin);
+        }
+        const mal = { error: 'El correo o el código no coinciden, o el código ya se usó.' };
+        if (!correo || !huella) return json(mal, 400, env, origin);
+        await asegurarEsquemaCuentas(sql);
+        const cuentas = await sql`
+          SELECT id, academia_id FROM usuarios_academia
+          WHERE lower(correo) = ${correo} AND activo = true AND rol = 'dueno' AND recuperacion_hash = ${huella} LIMIT 1
+        `;
+        if (!cuentas[0]) return json(mal, 400, env, origin);
+        // La huella va otra vez en la condición: el código sirve una sola vez.
+        const cambiadas = await sql`
+          UPDATE usuarios_academia
+          SET password_hash = ${hashPasswordScrypt(nueva)}, recuperacion_hash = NULL,
+              sesiones_desde = ${Math.floor(Date.now() / 1000)}::bigint
+          WHERE id = ${cuentas[0].id} AND recuperacion_hash = ${huella}
+          RETURNING id
+        `;
+        if (!cambiadas[0]) return json(mal, 400, env, origin);
+        await quitarAparatosDeCuenta(sql, String(cuentas[0].academia_id), String(cuentas[0].id), '');
+        return json({ ok: true }, 200, env, origin);
       }
 
       // OTP WhatsApp para Mi Doyang Familia y Mini Web App iPhone
@@ -433,6 +607,17 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             const rol = String(reg.rol) as 'dueno' | 'recepcion' | 'instructor' | 'tutor';
             const tutorId = reg.tutor_id ? String(reg.tutor_id) : undefined;
             const nombre = String(reg.nombre_titular ?? 'Dispositivo');
+            await asegurarEsquemaAparatos(sql);
+            await anotarAparato(sql, {
+              id: dispId,
+              academiaId: String(reg.academia_id),
+              rol,
+              usuarioId: reg.usuario_id ? String(reg.usuario_id) : null,
+              tutorId: tutorId ?? null,
+              titular: nombre,
+              nombre: nombreDispositivo,
+              vinculadoEnIso: new Date().toISOString(),
+            });
             const token = firmarJwtDoyang(
               {
                 sub: rol === 'tutor' && tutorId ? `tutor:${tutorId}` : String(reg.usuario_id ?? dispId),
@@ -537,6 +722,103 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
         return json({ error: 'No autorizado.' }, 401, env, origin);
       }
 
+      // Aparatos que entraron con QR: el dueño puede sacar uno solo.
+      const matchAparato = /^\/api\/v1\/dispositivos(?:\/([^/]+)\/desvincular)?$/.exec(ruta);
+      if (matchAparato && request.method === (matchAparato[1] ? 'POST' : 'GET')) {
+        if (sesion.rol !== 'dueno') {
+          return json({ error: 'Solo el dueño maneja los aparatos.' }, 403, env, origin);
+        }
+        await asegurarEsquemaAparatos(sql);
+        if (!matchAparato[1]) {
+          const filas = await sql`
+            SELECT id, rol, usuario_id, tutor_id, nombre_titular, nombre, vinculado_en, revocado_en IS NOT NULL AS revocado
+            FROM dispositivos_vinculados WHERE academia_id = ${sesion.academiaId}
+          `;
+          const sinodales = await sql`
+            SELECT dispositivo_id AS id, 'sinodal' AS rol, nombre_sinodal AS nombre_titular, nombre_dispositivo AS nombre,
+                   usado_en AS vinculado_en, (revocado_en IS NOT NULL OR expira_en <= NOW()) AS revocado
+            FROM accesos_sinodal WHERE academia_id = ${sesion.academiaId} AND dispositivo_id IS NOT NULL
+          `;
+          const dispositivos = [...filas, ...sinodales]
+            .map((f) => ({
+              id: String(f.id),
+              rol: String(f.rol),
+              usuarioId: f.usuario_id ?? null,
+              tutorId: f.tutor_id ?? null,
+              titular: String(f.nombre_titular ?? ''),
+              nombre: String(f.nombre ?? ''),
+              vinculadoEnIso: aIso(f.vinculado_en),
+              revocado: f.revocado === true,
+              esEste: f.id === sesion.dispositivoId,
+            }))
+            .sort((a, b) => b.vinculadoEnIso.localeCompare(a.vinculadoEnIso));
+          return json({ dispositivos }, 200, env, origin);
+        }
+        const aparatoId = decodeURIComponent(matchAparato[1]);
+        if (aparatoId === sesion.dispositivoId) {
+          return json({ error: 'Es el aparato que estás usando.' }, 400, env, origin);
+        }
+        const quitados = await sql`
+          UPDATE dispositivos_vinculados SET revocado_en = NOW()
+          WHERE id = ${aparatoId} AND academia_id = ${sesion.academiaId} AND revocado_en IS NULL
+          RETURNING usuario_id
+        `;
+        if (quitados[0]?.usuario_id) {
+          // Un QR recién hecho en el aparato perdido tampoco debe servir.
+          await sql`
+            UPDATE codigos_vinculacion SET usado_en = NOW()
+            WHERE academia_id = ${sesion.academiaId} AND creado_por = ${quitados[0].usuario_id}
+              AND rol <> 'tutor' AND usado_en IS NULL
+          `;
+        }
+        if (!quitados[0]) {
+          const sinodal = await sql`
+            UPDATE accesos_sinodal SET revocado_en = NOW()
+            WHERE dispositivo_id = ${aparatoId} AND academia_id = ${sesion.academiaId} AND revocado_en IS NULL
+            RETURNING dispositivo_id
+          `;
+          if (!sinodal[0]) return json({ error: 'Ese aparato ya no está enlazado.' }, 404, env, origin);
+        }
+        return json({ ok: true, dispositivoId: aparatoId }, 200, env, origin);
+      }
+
+      // El dueño cambia su contraseña o saca su código, con la actual en la mano.
+      const matchPropia = /^\/api\/v1\/cuentas\/propia\/(password|recuperacion)$/.exec(ruta);
+      if (request.method === 'POST' && matchPropia) {
+        if (sesion.rol !== 'dueno') {
+          return json({ error: 'Pídele al dueño que cambie tu contraseña.' }, 403, env, origin);
+        }
+        await asegurarEsquemaCuentas(sql);
+        const body = (await request.json()) as Record<string, unknown>;
+        const nueva = typeof body.nueva === 'string' ? body.nueva : '';
+        const filas = await sql`
+          SELECT password_hash FROM usuarios_academia
+          WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId} AND rol = 'dueno' LIMIT 1
+        `;
+        if (!filas[0] || !verificarPasswordScrypt(String(body.actual ?? ''), String(filas[0].password_hash))) {
+          return json({ error: 'La contraseña actual no es correcta.' }, 400, env, origin);
+        }
+        if (matchPropia[1] === 'recuperacion') {
+          const codigo = nuevoCodigoRecuperacion();
+          await sql`
+            UPDATE usuarios_academia SET recuperacion_hash = ${huellaCodigoRecuperacion(codigo)}
+            WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId}
+          `;
+          return json({ codigo }, 200, env, origin);
+        }
+        if (nueva.length < PASSWORD_MINIMO) {
+          return json({ error: `La contraseña debe tener al menos ${PASSWORD_MINIMO} caracteres.` }, 400, env, origin);
+        }
+        const desde = Math.floor(Date.now() / 1000) + 1;
+        await sql`
+          UPDATE usuarios_academia SET password_hash = ${hashPasswordScrypt(nueva)}, sesiones_desde = ${desde}::bigint
+          WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId}
+        `;
+        await quitarAparatosDeCuenta(sql, sesion.academiaId, sesion.sub, sesion.dispositivoId ?? '');
+        const { iat: _iat, exp: _exp, ...claims } = sesion;
+        return json({ token: firmarJwtDoyang(claims, env.JWT_SECRET, DURACION_SESION_CORREO_S, desde) }, 200, env, origin);
+      }
+
       // Cuentas de recepción e instructor: solo las maneja el dueño.
       const matchCuenta = /^\/api\/v1\/cuentas(?:\/([^/]+))?$/.exec(ruta);
       if (matchCuenta) {
@@ -551,7 +833,20 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             WHERE academia_id = ${sesion.academiaId} AND rol IN ('dueno', 'recepcion', 'instructor')
             ORDER BY activo DESC, rol, nombre
           `;
-          return json({ cuentas }, 200, env, origin);
+          const propia = await sql`
+            SELECT recuperacion_hash IS NOT NULL AS lista FROM usuarios_academia
+            WHERE id = ${sesion.sub} AND academia_id = ${sesion.academiaId} LIMIT 1
+          `;
+          return json(
+            {
+              cuentas: cuentas.map((c) =>
+                c.id === sesion.sub ? { ...c, propia: true, conRecuperacion: propia[0]?.lista === true } : c,
+              ),
+            },
+            200,
+            env,
+            origin,
+          );
         }
         const body = request.method === 'GET' ? {} : ((await request.json()) as Record<string, unknown>);
         const password = typeof body.password === 'string' ? body.password : '';
@@ -607,10 +902,7 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             WHERE id = ${cuentaId} AND academia_id = ${sesion.academiaId}
           `;
           if (cierra) {
-            await sql`
-              UPDATE codigos_vinculacion SET usado_en = NOW()
-              WHERE academia_id = ${sesion.academiaId} AND usuario_id = ${cuentaId} AND usado_en IS NULL
-            `;
+            await quitarAparatosDeCuenta(sql, sesion.academiaId, cuentaId, (esPropia && sesion.dispositivoId) || '');
           }
           const respuesta: Record<string, unknown> = {
             cuenta: { id: cuentaId, nombre: cuenta.nombre, correo: cuenta.correo, rol: cuenta.rol, activo },
@@ -928,6 +1220,14 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
             });
             continue;
           }
+          if (tipo === REVOCAR_SALUD && !puedeRevocarSalud(sesion, entidadId)) {
+            rechazados.push({
+              id: evId,
+              codigo: 'PERMISO_DENEGADO',
+              motivo: 'solo la propia familia retira su permiso',
+            });
+            continue;
+          }
           // Dos aparatos con el mismo prefijo pudieron mandar el mismo id para
           // cambios distintos: el segundo se guarda aparte, no se pierde.
           const huella = hashCodigo(`${tipo}|${entidadId}|${creadoEnIso}|${sesion.sub}`).slice(0, 12);
@@ -943,6 +1243,8 @@ export function crearWorker(fabricaSql: (env: Env) => ConsultaSql = sqlDeNeon) {
           );
           const idGuardado = existentes.length > 0 ? idAparte : evId;
           if (!yaGuardado) {
+            // Antes de guardar el aviso: si algo falla, el reenvío lo repite.
+            if (tipo === REVOCAR_SALUD) await borrarSaludDeFamilia(sql, sesion.academiaId, entidadId);
             await sql`
               INSERT INTO cambios_para_computadora
                 (academia_id, evento_id, tipo_operacion, entidad_id, payload_json, rol_origen, usuario_origen, creado_en_iso)

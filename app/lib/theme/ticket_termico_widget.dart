@@ -130,8 +130,11 @@ class TicketTermicoWidget extends StatelessWidget {
                   painter: const _PintorLineaPunteadaTicket(),
                 ),
                 const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                // Se encoge para verse completo: con desplazamiento lateral se
+                // cortaban los importes.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
                   child: SelectableText(
                     textoTermico,
                     style: TipografiaDoyang.ticketMonoespaciado(

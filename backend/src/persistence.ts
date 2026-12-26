@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { RolUsuarioDoyang } from './auth.ts';
 import { hashPasswordScrypt, verificarPasswordScrypt } from './auth.ts';
 import { validarPermisoRolOperacion } from './permisos.ts';
+import { limpiarEstadoSalud, limpiarHistorialSalud, puedeRevocarSalud, REVOCAR_SALUD } from './salud.ts';
 
 export { validarPermisoRolOperacion };
 
@@ -422,19 +423,28 @@ export function comoRechazo(id: string, err: unknown): EventoRechazado | null {
   return codigo ? { id, codigo, motivo: texto.slice(codigo.length + 1).trim() } : null;
 }
 
-function validarEvento(academiaId: string, rol: RolUsuarioDoyang, ev: EventoOutboxSync): void {
+function validarEvento(
+  academiaId: string,
+  usuarioId: string,
+  rol: RolUsuarioDoyang,
+  ev: EventoOutboxSync,
+): void {
   if (ev.academiaId !== academiaId) {
     throw new Error(
       `AISLAMIENTO_TENANT: El evento '${ev.id}' pertenece a '${ev.academiaId}' y no a '${academiaId}'.`,
     );
   }
   validarPermisoRolOperacion(rol, ev.tipoOperacion);
+  if (ev.tipoOperacion === REVOCAR_SALUD && !puedeRevocarSalud({ rol, sub: usuarioId }, ev.entidadId)) {
+    throw new Error('PERMISO_DENEGADO: Solo la propia familia retira su permiso.');
+  }
   validarPayloadSinDatosTarjeta(ev.payload);
 }
 
 /** Separa los eventos válidos de los rechazados (o lanza si no se permite parcial). */
 function validarLote(
   academiaId: string,
+  usuarioId: string,
   rol: RolUsuarioDoyang,
   eventos: EventoOutboxSync[],
   permitirParcial: boolean,
@@ -443,7 +453,7 @@ function validarLote(
   const rechazados: EventoRechazado[] = [];
   for (const ev of eventos) {
     try {
-      validarEvento(academiaId, rol, ev);
+      validarEvento(academiaId, usuarioId, rol, ev);
       validos.push(ev);
     } catch (err) {
       const rechazo = permitirParcial ? comoRechazo(ev.id, err) : null;
@@ -869,6 +879,42 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     };
   }
 
+  /** Quita del historial y del estado guardado los datos médicos de una familia. */
+  private borrarSaludSqlite(academiaId: string, tutorId: string): void {
+    const fila = this.db
+      .prepare('SELECT estado_json FROM snapshots_academia WHERE academia_id = ?')
+      .get(academiaId) as { estado_json: string } | undefined;
+    const estado = fila ? (JSON.parse(fila.estado_json) as Record<string, unknown>) : null;
+    for (const [tabla, llave, origen] of [
+      ['cambios_para_computadora', 'secuencia', 'usuario_origen'],
+      ['eventos_outbox_procesados', 'evento_id', "''"],
+    ]) {
+      const filas = this.db
+        .prepare(
+          `SELECT ${llave} AS llave, entidad_id, ${origen} AS origen, payload_json
+           FROM ${tabla} WHERE academia_id = ? AND payload_json LIKE '%Opcional%'`,
+        )
+        .all(academiaId) as Array<{ llave: number | string; entidad_id: string; origen: string; payload_json: string }>;
+      const cambios = filas.map((f) => ({
+        llave: f.llave,
+        entidadId: f.entidad_id,
+        usuarioOrigen: f.origen,
+        payload: JSON.parse(f.payload_json) as Record<string, unknown>,
+      }));
+      const escribir = this.db.prepare(
+        `UPDATE ${tabla} SET payload_json = ? WHERE academia_id = ? AND ${llave} = ?`,
+      );
+      for (const { cambio, payload } of limpiarHistorialSalud(cambios, estado, tutorId)) {
+        escribir.run(JSON.stringify(payload), academiaId, cambio.llave);
+      }
+    }
+    if (estado) {
+      this.db
+        .prepare('UPDATE snapshots_academia SET estado_json = ? WHERE academia_id = ?')
+        .run(JSON.stringify(limpiarEstadoSalud(estado, tutorId)), academiaId);
+    }
+  }
+
   async procesarLoteOutbox(
     academiaId: string,
     usuarioId: string,
@@ -878,7 +924,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
     opciones: OpcionesLoteOutbox = {},
   ): Promise<ResultadoLoteOutbox> {
     const permitirParcial = opciones.permitirParcial === true;
-    const { validos, rechazados } = validarLote(academiaId, rol, eventos, permitirParcial);
+    const { validos, rechazados } = validarLote(academiaId, usuarioId, rol, eventos, permitirParcial);
     if (snapshotOpcional) {
       if (permitirParcial) {
         snapshotOpcional = ocultarDatosTarjeta(snapshotOpcional).limpio as Record<string, unknown>;
@@ -957,6 +1003,7 @@ export class RepositorioSqliteDoyang implements RepositorioDoyang {
           JSON.stringify(ev.payload),
           ahora,
         );
+        if (ev.tipoOperacion === REVOCAR_SALUD) this.borrarSaludSqlite(academiaId, ev.entidadId);
         // Todo cambio queda en el registro: también lo de una computadora o
         // tablet de recepción, para que los demás aparatos lo reciban.
         {
@@ -1660,6 +1707,47 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     };
   }
 
+  /** Igual que en SQLite; va dentro de la transacción del lote. */
+  private async borrarSaludPostgres(
+    cliente: { query: (texto: string, valores?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }> },
+    academiaId: string,
+    tutorId: string,
+  ): Promise<void> {
+    const previo = await cliente.query(
+      'SELECT estado_json FROM snapshots_academia WHERE academia_id = $1 FOR UPDATE',
+      [academiaId],
+    );
+    const estado = (previo.rows[0]?.estado_json ?? null) as Record<string, unknown> | null;
+    for (const [tabla, llave, origen] of [
+      ['cambios_para_computadora', 'secuencia', 'usuario_origen'],
+      ['eventos_outbox_procesados', 'evento_id', "''"],
+    ]) {
+      const res = await cliente.query(
+        `SELECT ${llave} AS llave, entidad_id, ${origen} AS origen, payload_json
+         FROM ${tabla} WHERE academia_id = $1 AND payload_json::text LIKE '%Opcional%'`,
+        [academiaId],
+      );
+      const cambios = res.rows.map((f) => ({
+        llave: f.llave,
+        entidadId: String(f.entidad_id),
+        usuarioOrigen: String(f.origen),
+        payload: (f.payload_json ?? {}) as Record<string, unknown>,
+      }));
+      for (const { cambio, payload } of limpiarHistorialSalud(cambios, estado, tutorId)) {
+        await cliente.query(
+          `UPDATE ${tabla} SET payload_json = $1::jsonb WHERE academia_id = $2 AND ${llave} = $3`,
+          [JSON.stringify(payload), academiaId, cambio.llave],
+        );
+      }
+    }
+    if (estado) {
+      await cliente.query('UPDATE snapshots_academia SET estado_json = $1::jsonb WHERE academia_id = $2', [
+        JSON.stringify(limpiarEstadoSalud(estado, tutorId)),
+        academiaId,
+      ]);
+    }
+  }
+
   async procesarLoteOutbox(
     academiaId: string,
     usuarioId: string,
@@ -1669,7 +1757,7 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
     opciones: OpcionesLoteOutbox = {},
   ): Promise<ResultadoLoteOutbox> {
     const permitirParcial = opciones.permitirParcial === true;
-    const { validos, rechazados } = validarLote(academiaId, rol, eventos, permitirParcial);
+    const { validos, rechazados } = validarLote(academiaId, usuarioId, rol, eventos, permitirParcial);
     if (snapshotOpcional) {
       if (permitirParcial) {
         snapshotOpcional = ocultarDatosTarjeta(snapshotOpcional).limpio as Record<string, unknown>;
@@ -1742,6 +1830,9 @@ export class RepositorioPostgresDoyang implements RepositorioDoyang {
           continue;
         }
         procesadosNuevos++;
+        if (ev.tipoOperacion === REVOCAR_SALUD) {
+          await this.borrarSaludPostgres(cliente, academiaId, ev.entidadId);
+        }
         // Todo cambio queda en el registro (ver la versión SQLite).
         {
           await cliente.query(

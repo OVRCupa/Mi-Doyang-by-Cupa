@@ -253,7 +253,8 @@ class _SeccionPrecioExamenesDoyangState
               Expanded(
                 child: ChoiceChip(
                   key: const Key('btn-precio-examen-unico'),
-                  label: const Center(child: Text('Un precio para todos')),
+                  showCheckmark: false,
+                  label: const Center(child: Text('Precio único')),
                   selected: !_porGrado,
                   onSelected: (_) => setState(() => _porGrado = false),
                 ),
@@ -262,6 +263,7 @@ class _SeccionPrecioExamenesDoyangState
               Expanded(
                 child: ChoiceChip(
                   key: const Key('btn-precio-examen-por-grado'),
+                  showCheckmark: false,
                   label: const Center(child: Text('Por grado')),
                   selected: _porGrado,
                   onSelected: (_) => setState(() => _porGrado = true),
@@ -479,7 +481,10 @@ class _FilaPrecioGrado extends StatelessWidget {
     final precioSinMxn =
         formatearMxn(precioCentavos).replaceAll(RegExp(r'\s*MXN$'), '');
 
-    return InkWell(
+    // Con su propio Material el toque se ve; la tarjeta blanca lo tapaba.
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
       onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
@@ -547,6 +552,7 @@ class _FilaPrecioGrado extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

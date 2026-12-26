@@ -13,6 +13,7 @@ import 'cobranza_doyang.dart' show pedirMotivo;
 import 'editar_atleta_doyang.dart';
 import 'familias_recepcion.dart';
 import 'historial_examenes_doyang.dart';
+import 'retirar_permiso_medico.dart';
 
 /// Parte 2 · Integrantes (PDF páginas 9-12):
 /// - Dos tarjetas arriba: "QR de inscripción" y "Alta masiva"
@@ -894,6 +895,29 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
                     ),
                     icon: const Icon(Icons.family_restroom_outlined, size: 18),
                     label: const Text('Dar acceso a la familia'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (widget.estado.esDueno &&
+                    tutor != null &&
+                    tutor.consentimiento.consentimientoSaludExpreso) ...<Widget>[
+                  OutlinedButton.icon(
+                    key: Key('btn-retirar-permiso-medico-${alumno.id}'),
+                    onPressed: () async {
+                      final ok = await confirmarRetirarPermisoMedico(
+                        ctx,
+                        ctrl: widget.ctrl,
+                        tutor: tutor,
+                        hijos: widget.estado.motor.hijosDeTutor(tutor.id),
+                      );
+                      if (ok && ctx.mounted) Navigator.of(ctx).pop();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 48),
+                      backgroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.health_and_safety_outlined, size: 18),
+                    label: const Text('Retirar permiso de datos médicos'),
                   ),
                   const SizedBox(height: 10),
                 ],

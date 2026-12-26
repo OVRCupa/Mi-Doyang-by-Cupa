@@ -13,6 +13,7 @@ import '../servicios/servicio_tickets_y_sync.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
 import 'codigo_qr.dart';
+import 'cuentas_doyang.dart';
 
 Future<void> mostrarDialogoConexion(BuildContext context) =>
     Navigator.of(context).push<void>(
@@ -113,6 +114,18 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
       _probando = false;
       _error = error;
     });
+  }
+
+  Future<void> _olvide() async {
+    final r = await mostrarRecuperarPassword(
+      context,
+      direccion: _direccion.text,
+      correo: _correo.text.trim(),
+    );
+    if (r == null || !mounted) return;
+    _correo.text = r.correo;
+    _password.text = r.password;
+    await _conectar();
   }
 
   Future<void> _conectarConQr([String? codigoLeido]) async {
@@ -278,7 +291,14 @@ class _DialogoConexionState extends ConsumerState<DialogoConexion> {
                             ),
                             onSubmitted: (_) => _conectar(),
                           ),
-                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              key: const Key('btn-olvide-password'),
+                              onPressed: _probando ? null : _olvide,
+                              child: const Text('Olvidé mi contraseña'),
+                            ),
+                          ),
                           Row(
                             children: <Widget>[
                               Checkbox(

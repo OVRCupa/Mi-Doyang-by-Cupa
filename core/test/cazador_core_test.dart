@@ -1597,7 +1597,7 @@ void main() {
         final plantillaConEjemplo =
             generarPlantillaExcelCsvAlumnos(conEjemplo: true);
         final resPlantilla =
-            importarAlumnosDesdeCsv(motor, plantillaConEjemplo);
+            importarAlumnosDesdeCsv(motor, plantillaConEjemplo, permisoConfirmado: true);
         expect(resPlantilla.alumnosRegistrados, equals(1));
         expect(resPlantilla.familiasCreadas, equals(1));
         expect(resPlantilla.tuvoErrores, isFalse);
@@ -1616,7 +1616,7 @@ void main() {
         // Corregimos el teléfono de la fila 1 y descartamos la duplicada
         previa[0].whatsappTutor = '5599887766';
         previa[1].descartada = true;
-        final resFinal = guardarFilasPreviaImportacion(motor, previa);
+        final resFinal = guardarFilasPreviaImportacion(motor, previa, permisoConfirmado: true);
         expect(resFinal.alumnosRegistrados, equals(1));
         expect(resFinal.tuvoErrores, isFalse);
       },

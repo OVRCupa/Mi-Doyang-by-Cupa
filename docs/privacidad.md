@@ -159,7 +159,7 @@ Para que las academias cumplan la ley sin fricción técnica, el software incluy
 2. **Rectificación directa y trazable (Derecho de Rectificación):**
    - El tutor puede actualizar sus teléfonos y correo o corregir datos de su hijo(a), y la recepción/dueño puede rectificar nombre, fecha de nacimiento, peso o grado, registrando la modificación en bitácora.
 3. **Revocación selectiva de consentimientos opcionales:**
-   - Desde la app móvil o en recepción, el tutor puede desactivar en un clic: (a) el consentimiento de datos sensibles de salud (lo que purga de inmediato `tipo_sangre` y `alergias_cuidados_tatami`), (b) el permiso de fotografía (lo que elimina de inmediato la imagen del bucket `credenciales-alumnos`), o (c) los avisos promocionales.
+   - Desde la app móvil o en recepción, el tutor puede desactivar en un clic: (a) el consentimiento de datos sensibles de salud (lo que borra todos los datos médicos de la app, del estado guardado y del historial de cambios del servidor), (b) el permiso de fotografía (lo que elimina de inmediato la imagen del bucket `credenciales-alumnos`), o (c) los avisos promocionales.
 4. **Eliminar / Bloquear datos de un alumno o tutor (Derecho de Cancelación y Eliminación de Cuenta):**
    - Disponible en la app de escritorio (`Privacidad ARCO > Bloquear / Eliminar registro`) y en la app móvil (`Mi Perfil > Privacidad y Cuenta > Eliminar mi cuenta y datos`).
    - Implementa el flujo legal en **dos fases** previsto por la LFPDPPP:
@@ -183,6 +183,10 @@ Todas las tablas de la base de datos en Supabase tienen habilitado **Row Level S
 | **`recepcion`** (Personal administrativo) | Alta/edición de alumnos y tutores, pase de lista, registro de pagos/tickets y captura de datos médicos (solo si existe consentimiento activo) **dentro de su `academia_id`**. | No puede exportar masivamente toda la base de datos, no puede eliminar la academia ni modificar la bitácora de auditoría. |
 | **`instructor`** (Profesor en tatami) | Lectura de alumnos asignados a sus clases/horarios, registro de asistencia, evaluación técnica de exámenes y visualización de la **ficha de seguridad en tatami** (tipo de sangre y alergias autorizadas) **dentro de su `academia_id`**. | **Sin acceso** a módulos financieros, ingresos globales, recibos de pago de los padres ni exportación de expedientes. |
 | **`tutor`** (Padre / Madre / Tutor en App Android) | Política RLS `tutor_id = auth.uid()`: **únicamente puede leer y gestionar los datos de sus propios hijos/tutorados**, ver su propio estado de cuenta/tickets de pago, descargar sus propios comprobantes y administrar sus consentimientos. | **Bloqueo total** para consultar nombres, fotos, pagos o datos de cualquier otro alumno o tutor de la misma academia. |
+
+### 7.1.1. Aparatos enlazados y contraseña del dueño
+- El servidor guarda, por cada aparato que entra con QR: a nombre de quién está, tipo de aparato, rol y fecha. Sirve para que el dueño lo desvincule si se pierde. Los datos que ya estaban en el aparato no se borran a distancia.
+- El código de recuperación del dueño es de un solo uso; en la base solo queda su huella.
 
 ### 7.2. Seguridad en dispositivos clientes (Windows y Android)
 - **Almacenamiento seguro de credenciales:** los tokens de sesión (`access_token`, `refresh_token`) de Supabase se almacenan exclusivamente mediante `flutter_secure_storage` (utilizando *Android Keystore* cifrado en Android y *Windows Credential Manager / DPAPI* en Windows).

@@ -129,9 +129,14 @@ class _DialogoAltaMasiva3PasosState extends State<_DialogoAltaMasiva3Pasos> {
       _filas = filas;
       _filtro = _FiltroAltaMasiva.todos;
       _limiteVisible = 7;
+      _permisoConfirmado = false;
+      _faltoPermiso = false;
       _paso = 2;
     });
   }
+
+  bool _permisoConfirmado = false;
+  bool _faltoPermiso = false;
 
   List<FilaPreviaImportacionCsv> get _filasActivas =>
       _filas.where((f) => !f.descartada).toList();
@@ -282,7 +287,14 @@ class _DialogoAltaMasiva3PasosState extends State<_DialogoAltaMasiva3Pasos> {
   Future<void> _importarListos() async {
     final validas = _filasListas;
     if (validas.isEmpty) return;
-    final res = widget.ctrl.guardarFilasPreviaCsv(validas);
+    if (validas.any((f) => f.faltaPermiso) && !_permisoConfirmado) {
+      setState(() => _faltoPermiso = true);
+      return;
+    }
+    final res = widget.ctrl.guardarFilasPreviaCsv(
+      validas,
+      permisoConfirmado: _permisoConfirmado,
+    );
     if (!mounted) return;
     setState(() {
       _resultadoFinal = res;
@@ -729,6 +741,21 @@ class _DialogoAltaMasiva3PasosState extends State<_DialogoAltaMasiva3Pasos> {
             ),
           ),
         ],
+        if (_filasListas.any((f) => f.faltaPermiso))
+          CheckboxListTile(
+            key: const Key('alta-masiva-permiso'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _permisoConfirmado,
+            onChanged: (v) => setState(() {
+              _permisoConfirmado = v ?? false;
+              _faltoPermiso = false;
+            }),
+            title: const Text(
+              'Confirmo que el papá, mamá o tutor de cada alumno autorizó su '
+              'registro y aceptó el aviso de privacidad.',
+            ),
+          ),
         const SizedBox(height: 14),
         for (final fila in visibles) _construirFilaRevision(fila, esEscritorio),
         if (restantes > 0)
@@ -986,6 +1013,14 @@ class _DialogoAltaMasiva3PasosState extends State<_DialogoAltaMasiva3Pasos> {
                       onPressed: () => setState(() => _paso = 1),
                       child: const Text('Atrás'),
                     ),
+                    if (_faltoPermiso)
+                      Text(
+                        'Falta marcar que tienes el permiso de los tutores.',
+                        style: TipografiaDoyang.metadato(
+                          color: ColoresDoyang.selloHong,
+                          peso: FontWeight.w700,
+                        ),
+                      ),
                     if (noListos > 0 || _filasFaltanDatos.isNotEmpty)
                       Text(
                         [

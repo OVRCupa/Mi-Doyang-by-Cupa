@@ -108,6 +108,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(servidor.recibidos.single.tipoOperacion, 'ACTUALIZAR_SALUD_ALUMNO');
     expect(find.byKey(const Key('familia-aviso')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('familia-btn-salud')));
+    await tester.pumpAndSettle();
+    final retirar = find.byKey(const Key('familia-retirar-permiso'));
+    await tester.ensureVisible(retirar);
+    await tester.pumpAndSettle();
+    await tester.tap(retirar);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('btn-confirmar-retirar-permiso')));
+    await tester.pumpAndSettle();
+    expect(servidor.recibidos.last.tipoOperacion, 'REVOCAR_CONSENTIMIENTO_SALUD');
+    expect(servidor.recibidos.last.entidadId, 'tutor-laura');
+    await tester.tap(find.byKey(const Key('familia-btn-salud')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('familia-retirar-permiso')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

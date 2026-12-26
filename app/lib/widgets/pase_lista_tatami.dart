@@ -291,7 +291,7 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Usa las flechas arriba para ir a otro día o configura los días en Recepción > Grupos.',
+                  'Usa las flechas arriba para ir a otro día o configura los días en Integrantes > Grupos.',
                   textAlign: TextAlign.center,
                   style: TipografiaDoyang.metadato(
                     color: ColoresDoyang.tintaGrafito,

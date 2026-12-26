@@ -513,8 +513,11 @@ void _abrirModalMiAcademia(
             TextField(
               controller: nombreCtrl,
               onChanged: (_) => setModalState(() {}),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Nombre de la academia',
+                errorText: nombreCtrl.text.trim().isEmpty
+                    ? 'Escribe el nombre de la academia.'
+                    : null,
               ),
             ),
             const SizedBox(height: 4),
@@ -1456,20 +1459,20 @@ class _PantallaEscalafonCintasState
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: <Widget>[
                 _ChipTabEscalafon(
                   etiqueta: 'Kup · ${kups.length}',
                   activo: _tab == 'kup',
                   onTap: () => setState(() => _tab = 'kup'),
                 ),
-                const SizedBox(width: 8),
                 _ChipTabEscalafon(
                   etiqueta: 'Poom · ${pooms.length}',
                   activo: _tab == 'poom',
                   onTap: () => setState(() => _tab = 'poom'),
                 ),
-                const SizedBox(width: 8),
                 _ChipTabEscalafon(
                   etiqueta: 'Dan · ${dans.length}',
                   activo: _tab == 'dan',
@@ -1621,9 +1624,8 @@ class _ChipTabEscalafon extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
-        height: 44,
+        height: DimensionesDoyang.objetivoTactilMinimo,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: activo ? ColoresDoyang.tintaCinturonNegro : Colors.white,
           borderRadius: BorderRadius.circular(999),
@@ -1633,12 +1635,16 @@ class _ChipTabEscalafon extends StatelessWidget {
                 : ColoresDoyang.bordeFuerte,
           ),
         ),
-        child: Text(
-          etiqueta,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-            color: activo ? Colors.white : ColoresDoyang.tintaCinturonNegro,
+        // Del ancho de su texto: así caben los tres en un renglón.
+        child: Center(
+          widthFactor: 1,
+          child: Text(
+            etiqueta,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              color: activo ? Colors.white : ColoresDoyang.tintaCinturonNegro,
+            ),
           ),
         ),
       ),
@@ -1680,6 +1686,8 @@ void _abrirModalEditarGrado(
   String? colorFranja = gradoExistente?.colorPuntaHex;
   var asistenciaPct = gradoExistente?.porcentajeAsistenciaMinimo ?? 80;
   var mesesMinimos = gradoExistente?.mesesMinimos ?? 3;
+  var revisado = false;
+  var costoMal = false;
 
   _mostrarModalAbajo<void>(
     context,
@@ -1729,7 +1737,13 @@ void _abrirModalEditarGrado(
                   flex: 2,
                   child: TextField(
                     controller: codigoCtrl,
-                    decoration: const InputDecoration(labelText: 'Grado'),
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Grado',
+                      errorText: revisado && codigoCtrl.text.trim().isEmpty
+                          ? 'Escribe el grado.'
+                          : null,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1737,8 +1751,12 @@ void _abrirModalEditarGrado(
                   flex: 3,
                   child: TextField(
                     controller: nombreCtrl,
-                    decoration: const InputDecoration(
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: InputDecoration(
                       labelText: 'Nombre de la cinta',
+                      errorText: revisado && nombreCtrl.text.trim().isEmpty
+                          ? 'Escribe el nombre.'
+                          : null,
                     ),
                   ),
                 ),
@@ -1863,9 +1881,10 @@ void _abrirModalEditarGrado(
               controller: costoCtrl,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               style: const TextStyle(fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w800),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Costo del examen',
                 prefixText: '\$ ',
+                errorText: costoMal ? 'Escribe el costo; 0 si no cuesta.' : null,
               ),
             ),
             if (!esNuevo) ...<Widget>[
@@ -1914,9 +1933,15 @@ void _abrirModalEditarGrado(
               onGuardar: () {
                 final codigo = codigoCtrl.text.trim();
                 final nombre = nombreCtrl.text.trim();
-                if (codigo.isEmpty || nombre.isEmpty) return;
+                // 0 vale (examen sin costo); vacío o mal escrito, no.
                 final costoCentavos =
-                    parsearMontoMxnACentavosSeguro(costoCtrl.text) ?? 0;
+                    parsearMontoMxnACentavosSeguro(costoCtrl.text) ??
+                        (double.tryParse(costoCtrl.text.trim()) == 0 ? 0 : null);
+                costoMal = costoCentavos == null;
+                if (codigo.isEmpty || nombre.isEmpty || costoCentavos == null) {
+                  setModalState(() => revisado = true);
+                  return;
+                }
                 final nuevo = GradoCinta(
                   id: gradoExistente?.id ??
                       'grado-${DateTime.now().millisecondsSinceEpoch}',

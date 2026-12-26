@@ -69,8 +69,11 @@ class SeccionGruposDoyang extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: <Widget>[
                   Text(
                     'TU SEMANA',
@@ -79,7 +82,7 @@ class SeccionGruposDoyang extends StatelessWidget {
                       color: ColoresDoyang.tintaGrafito,
                     ),
                   ),
-                  if (!soloLectura)
+                  if (!soloLectura && grupos.isNotEmpty)
                     FilledButton.icon(
                       key: const Key('btn-nuevo-grupo-arriba'),
                       onPressed: () => _abrirModalGrupo(
@@ -181,7 +184,7 @@ class SeccionGruposDoyang extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-        if (!soloLectura) ...<Widget>[
+        if (!soloLectura && grupos.isNotEmpty) ...<Widget>[
           const SizedBox(height: 6),
           SizedBox(
             width: double.infinity,
@@ -267,8 +270,8 @@ class _TarjetaGrupoDoyang extends StatelessWidget {
   Widget build(BuildContext context) {
     final instructores = grupo.instructoresIds.map((id) {
       final p = motor.personalAcademia.where((x) => x.id == id).firstOrNull;
-      return p?.nombre ?? id;
-    }).join(', ');
+      return p?.nombre ?? 'Sin instructor asignado';
+    }).toSet().join(', ');
     final asistenciaPct = motor.asistenciaMesGrupo(grupo.id);
     final resumenes = grupo.resumenHorariosAgrupados();
 
@@ -375,7 +378,8 @@ class _TarjetaGrupoDoyang extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               Text(
                 '${grupo.alumnosIds.length} alumnos',
@@ -423,9 +427,12 @@ void _abrirModalGrupo(
   final instructoresSeleccionados = <String>{
     if (existente != null)
       ...existente.instructoresIds
-    else if (instructoresDisponibles.isNotEmpty)
+          .where((id) => instructoresDisponibles.any((p) => p.id == id))
+    else if (instructoresDisponibles.length == 1)
       instructoresDisponibles.first.id,
   };
+  // Lo que faltó al tocar "Guardar"; se vuelve a revisar con cada cambio.
+  var revisado = false;
 
   showModalBottomSheet<void>(
     context: context,
@@ -450,6 +457,15 @@ void _abrirModalGrupo(
             }
             if (avisoJunta != null) break;
           }
+
+          final sinNombre = nombreCtrl.text.trim().isEmpty;
+          final faltan = <String>[
+            if (sinNombre) 'el nombre del grupo',
+            if (horario.isEmpty) 'al menos un día de clase',
+            if (instructoresDisponibles.isNotEmpty &&
+                instructoresSeleccionados.isEmpty)
+              'quién da la clase',
+          ];
 
           return Container(
             margin: EdgeInsets.only(top: 20, bottom: bottomInset),
@@ -509,9 +525,13 @@ void _abrirModalGrupo(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         TextField(
+                          key: const Key('input-nombre-grupo'),
                           controller: nombreCtrl,
-                          decoration: const InputDecoration(
+                          onChanged: (_) => setModalState(() {}),
+                          decoration: InputDecoration(
                             labelText: 'Nombre del grupo',
+                            errorText:
+                                revisado && sinNombre ? 'Escribe el nombre.' : null,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -654,7 +674,7 @@ void _abrirModalGrupo(
                                   setModalState(() {
                                     if (sel) {
                                       instructoresSeleccionados.add(p.id);
-                                    } else if (instructoresSeleccionados.length > 1) {
+                                    } else {
                                       instructoresSeleccionados.remove(p.id);
                                     }
                                   });
@@ -662,6 +682,14 @@ void _abrirModalGrupo(
                               ),
                           ],
                         ),
+                        if (instructoresDisponibles.isEmpty)
+                          Text(
+                            'Todavía no hay personal. El grupo queda sin instructor; '
+                            'agrégalo en Nómina y después edita el grupo.',
+                            style: TipografiaDoyang.metadato(
+                              color: ColoresDoyang.tintaGrafito,
+                            ),
+                          ),
                         if (existente != null) ...<Widget>[
                           const SizedBox(height: 12),
                           TextButton.icon(
@@ -704,6 +732,17 @@ void _abrirModalGrupo(
                           ),
                         ],
                         const SizedBox(height: 16),
+                        if (revisado && faltan.isNotEmpty) ...<Widget>[
+                          Text(
+                            'Falta: ${faltan.join(', ')}.',
+                            key: const Key('grupo-faltan'),
+                            style: TipografiaDoyang.cuerpo(
+                              color: ColoresDoyang.selloHong,
+                              peso: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         Row(
                           children: <Widget>[
                             Expanded(
@@ -723,9 +762,15 @@ void _abrirModalGrupo(
                             Expanded(
                               flex: 3,
                               child: FilledButton.icon(
+                                key: const Key('btn-guardar-grupo'),
                                 onPressed: () {
+                                  if (faltan.isNotEmpty) {
+                                    setModalState(() => revisado = true);
+                                    return;
+                                  }
                                   final nombre = nombreCtrl.text.trim();
-                                  if (nombre.isEmpty || horario.isEmpty) return;
+                                  // 'inst-1' es la marca de "sin instructor": las
+                                  // versiones anteriores no abren un grupo vacío.
                                   final listaInstr = instructoresSeleccionados.isNotEmpty
                                       ? instructoresSeleccionados.toList()
                                       : <String>['inst-1'];

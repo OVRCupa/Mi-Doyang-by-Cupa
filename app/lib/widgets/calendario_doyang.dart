@@ -704,7 +704,7 @@ class _PantallaCalendarioDoyangState
               children: <Widget>[
                 if (!_vistaAgenda) ...<Widget>[
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                     decoration: BoxDecoration(
                       color: ColoresDoyang.superficieTatami,
                       borderRadius: BorderRadius.circular(14),
@@ -907,7 +907,7 @@ class _CuadriculaMes extends StatelessWidget {
           itemCount: totalCeldas,
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 7,
-            childAspectRatio: 0.95,
+            mainAxisExtent: DimensionesDoyang.objetivoTactilMinimo,
           ),
           itemBuilder: (ctx, idx) {
             final diaNum = idx - offset + 1;

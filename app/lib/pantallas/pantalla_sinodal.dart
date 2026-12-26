@@ -76,6 +76,8 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
     });
   }
 
+  bool _faltaEnlace = false;
+
   void _cerrarCamara() {
     final camara = _camara;
     if (camara == null) return;
@@ -84,8 +86,15 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
   }
 
   Future<void> _probar(String texto) async {
-    if (_leyendo || texto.trim().isEmpty) return;
-    setState(() => _leyendo = true);
+    if (_leyendo) return;
+    if (texto.trim().isEmpty) {
+      setState(() => _faltaEnlace = true);
+      return;
+    }
+    setState(() {
+      _leyendo = true;
+      _faltaEnlace = false;
+    });
     final ok =
         await ref.read(controladorSinodalProvider.notifier).entrarCon(texto.trim());
     if (!mounted) return;
@@ -262,8 +271,9 @@ class _PantallaEntrarSinodalState extends ConsumerState<PantallaEntrarSinodal> {
                     autocorrect: false,
                     enableSuggestions: false,
                     keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'midoyang://entrar?servidor=...',
+                      errorText: _faltaEnlace ? 'Pega aquí el enlace del QR.' : null,
                     ),
                     onSubmitted: _probar,
                   ),

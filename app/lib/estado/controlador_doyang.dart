@@ -843,6 +843,21 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     return ok;
   }
 
+  /// La familia (o el dueño, si se lo piden) retira el permiso: se borran los
+  /// datos médicos de todos los hijos de ese tutor.
+  bool retirarPermisoMedico(String tutorId) {
+    final ok = _hacer(() {
+      state.motor.revocarConsentimientoSaludTutor(
+        tutorId,
+        actorUsuarioId: state.esDueno ? state.usuarioIdActual : tutorId,
+        rolActor: state.esDueno ? RolUsuario.dueno : state.rolActivo,
+      );
+      return 'Permiso retirado. Los datos médicos se borraron.';
+    });
+    if (ok) _mandarSiEsFamilia();
+    return ok;
+  }
+
   bool registrarFamiliaYAlumno({
     required String nombreTutor,
     required String telefonoWhatsapp,
@@ -1325,7 +1340,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// generado desde otra cuenta con sesión iniciada.
   Future<String?> conectarConQr(
     String textoQr, {
-    String nombreDispositivo = 'Dispositivo Mi Doyang',
+    String? nombreDispositivo,
   }) async {
     final limpio = textoQr.trim();
     if (limpio.isEmpty) {
@@ -1346,7 +1361,15 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           .read(clienteRedDoyangProvider)
           .vincularDispositivoConQr(
             enlace,
-            nombreDispositivo: nombreDispositivo,
+            // Con este nombre lo busca el dueño si se pierde.
+            nombreDispositivo: nombreDispositivo ??
+                (kIsWeb
+                    ? 'Navegador'
+                    : switch (defaultTargetPlatform) {
+                        TargetPlatform.android => 'Celular o tablet Android',
+                        TargetPlatform.iOS => 'iPhone o iPad',
+                        _ => 'Computadora',
+                      }),
           );
       if (appFamilia != (res.rol == 'tutor')) {
         return appFamilia
@@ -1445,6 +1468,60 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           ref.read(conexionServidorProvider.notifier).guardarTokenSesion(nuevo);
         }
       });
+
+  Future<List<AparatoEnlazado>> traerAparatos() =>
+      _conSesion((cliente, config, token) => cliente.aparatos(config, token));
+
+  Future<void> desvincularAparato(String id) => _conSesion(
+        (cliente, config, token) => cliente.desvincularAparato(config, token, id),
+      );
+
+  Future<void> cambiarPasswordPropia({
+    required String actual,
+    required String nueva,
+  }) =>
+      _conSesion((cliente, config, token) async {
+        final nuevo = await cliente.cambiarPasswordPropia(
+          config,
+          token,
+          actual: actual,
+          nueva: nueva,
+        );
+        if (ref.mounted) {
+          ref.read(conexionServidorProvider.notifier).guardarTokenSesion(nuevo);
+        }
+      });
+
+  Future<String> crearCodigoRecuperacion(String actual) => _conSesion(
+        (cliente, config, token) =>
+            cliente.crearCodigoRecuperacion(config, token, actual: actual),
+      );
+
+  /// `null` si la contraseña quedó cambiada; si no, qué pasó.
+  Future<String?> recuperarPassword({
+    required String direccion,
+    required String correo,
+    required String codigo,
+    required String nueva,
+  }) async {
+    final apiUrl = ConexionServidor.normalizarDireccion(direccion);
+    if (apiUrl == null) return 'Revisa la dirección del servidor.';
+    try {
+      await ref.read(clienteRedDoyangProvider).recuperarPassword(
+            apiUrl,
+            correo: correo,
+            codigo: codigo,
+            nueva: nueva,
+          );
+      return null;
+    } on ErrorRedDoyang catch (e) {
+      return e.estado == 404 || e.estado == 401
+          ? 'Este servidor todavía no recupera contraseñas desde la app.'
+          : mensajeDeError(e);
+    } on Object catch (e) {
+      return mensajeDeError(e);
+    }
+  }
 
   Future<T> _conSesion<T>(
     Future<T> Function(ClienteRedDoyang, ConfigBackendDoyang, String) pedir,
@@ -3335,12 +3412,14 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   }
 
   ResultadoImportacionCsv? guardarFilasPreviaCsv(
-    List<FilaPreviaImportacionCsv> filas,
-  ) {
+    List<FilaPreviaImportacionCsv> filas, {
+    bool permisoConfirmado = false,
+  }) {
     try {
       final resultado = guardarFilasPreviaImportacion(
         state.motor,
         filas,
+        permisoConfirmado: permisoConfirmado,
         rolActor: state.rolActivo,
       );
       final resumenErrores = resultado.tuvoErrores

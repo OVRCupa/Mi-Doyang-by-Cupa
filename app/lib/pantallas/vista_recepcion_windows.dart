@@ -19,6 +19,7 @@ import '../widgets/cobranza_doyang.dart';
 import '../widgets/dialogos_equipo_torneo.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
+import '../widgets/historial_sueldos_doyang.dart';
 import '../widgets/integrantes_doyang.dart';
 import '../widgets/organizar_examen.dart';
 import '../widgets/pantalla_pago_registrado.dart';
@@ -80,9 +81,10 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
 
   /// Lo que se escribió para buscar en la lista de inscripción a examen.
   final TextEditingController _busquedaExamenCtrl = TextEditingController();
+  final FocusNode _focoBusquedaExamen = FocusNode();
   ModalidadTorneo _modalidadTorneoRecepcion = ModalidadTorneo.ambas;
-  final TextEditingController _pesoTorneoCtrl =
-      TextEditingController(text: '35.0');
+  final TextEditingController _pesoTorneoCtrl = TextEditingController();
+  String? _errorPesoTorneo;
 
   // Campos de personalización de la academia (M1)
   late final TextEditingController _nombreAcadCtrl;
@@ -183,6 +185,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
     _recibidoEfectivoCtrl.dispose();
     _abonoParcialCtrl.dispose();
     _pesoTorneoCtrl.dispose();
+    _focoBusquedaExamen.dispose();
     _nombreAcadCtrl.dispose();
     _lemaAcadCtrl.dispose();
     _telefonoAcadCtrl.dispose();
@@ -1244,6 +1247,8 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               convocatoria: convocatoria,
               alAgregarAlumnos: () {
                 ctrl.actualizarFiltroExamenes('todos');
+                // El cursor queda en el buscador: se nota aunque ya se viera la lista.
+                _focoBusquedaExamen.requestFocus();
                 final destino = _llaveInscripcionExamen.currentContext;
                 if (destino != null) {
                   Scrollable.ensureVisible(
@@ -1285,6 +1290,7 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
               children: <Widget>[
                 TextField(
                   key: const Key('buscador-examen'),
+                  focusNode: _focoBusquedaExamen,
                   controller: _busquedaExamenCtrl,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
@@ -1779,12 +1785,18 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                             motor: estado.motor,
                             etiqueta: 'Competidor',
                             elegidoId: seleccionadoId,
-                            alElegir: (al) => setState(
-                              () => _alumnoTorneoSeleccionadoId = al.id,
-                            ),
-                            alQuitar: () => setState(
-                              () => _alumnoTorneoSeleccionadoId = null,
-                            ),
+                            // El peso es de cada quien: no se queda el del anterior.
+                            alElegir: (al) => setState(() {
+                              _alumnoTorneoSeleccionadoId = al.id;
+                              _pesoTorneoCtrl.text =
+                                  al.pesoKgOpcional?.toString() ?? '';
+                              _errorPesoTorneo = null;
+                            }),
+                            alQuitar: () => setState(() {
+                              _alumnoTorneoSeleccionadoId = null;
+                              _pesoTorneoCtrl.clear();
+                              _errorPesoTorneo = null;
+                            }),
                           ),
                         ),
                         SizedBox(
@@ -1813,14 +1825,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           ),
                         ),
                         SizedBox(
-                          width: 120,
+                          width: 160,
                           child: TextField(
+                            key: const Key('torneo-peso-recepcion'),
                             controller: _pesoTorneoCtrl,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Peso (kg)',
+                              errorText: _errorPesoTorneo,
+                              errorMaxLines: 2,
                             ),
                           ),
                         ),
@@ -1828,6 +1843,17 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                           onPressed: seleccionadoId == null
                               ? null
                               : () async {
+                                  final peso = double.tryParse(
+                                    _pesoTorneoCtrl.text.trim().replaceAll(',', '.'),
+                                  );
+                                  final bien =
+                                      peso != null && peso >= 10 && peso <= 250;
+                                  setState(
+                                    () => _errorPesoTorneo = bien
+                                        ? null
+                                        : 'Escribe su peso, por ejemplo 34.5.',
+                                  );
+                                  if (!bien) return;
                                   final alumno =
                                       estado.motor.obtenerAlumnoPorId(seleccionadoId);
                                   final nombre = alumno.nombreCompleto;
@@ -1843,12 +1869,6 @@ class _VistaRecepcionWindowsState extends ConsumerState<VistaRecepcionWindows> {
                                     textoBoton: 'Sí, inscribir',
                                   );
                                   if (!ok) return;
-                                  final peso = double.tryParse(
-                                        _pesoTorneoCtrl.text
-                                            .trim()
-                                            .replaceAll(',', '.'),
-                                      ) ??
-                                      0;
                                   ctrl.inscribirATorneo(
                                     torneoId: torneo.id,
                                     alumnoId: seleccionadoId,
@@ -2640,7 +2660,10 @@ class _BarraNavegacionLateral extends StatelessWidget {
               constraints: const BoxConstraints(
                 minHeight: DimensionesDoyang.objetivoTactilMinimo,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: compacto ? 2 : 10,
+                vertical: 8,
+              ),
               decoration: BoxDecoration(
                 color: activo ? primario : ColoresDoyang.transparente,
                 borderRadius: const BorderRadius.all(Radius.circular(10)),
@@ -2655,14 +2678,16 @@ class _BarraNavegacionLateral extends StatelessWidget {
                           size: 20,
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          destino.$2,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TipografiaDoyang.metadato(
-                            color: ColoresDoyang.papelDobok,
-                            peso: activo ? FontWeight.w700 : FontWeight.w500,
+                        // Se encoge un poco antes que cortar el nombre.
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            destino.$2,
+                            maxLines: 1,
+                            style: TipografiaDoyang.metadato(
+                              color: ColoresDoyang.papelDobok,
+                              peso: activo ? FontWeight.w700 : FontWeight.w500,
+                            ),
                           ),
                         ),
                       ],
@@ -3009,6 +3034,31 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
   String? _errorPersona;
   String? _errorSueldo;
 
+  Future<void> _pagoExtra(PersonalAcademia persona) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Registrar pago extra'),
+        content: Text(
+          'Se anota un pago de ${formatearMxn(persona.montoSueldoCentavos)} a '
+          '${persona.nombre}, aparte de los de este mes.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('btn-confirmar-pago-extra'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Registrar'),
+          ),
+        ],
+      ),
+    );
+    if (si == true) widget.ctrl.registrarPagoSueldo(personalId: persona.id);
+  }
+
   Future<void> _editarPuesto(PuestoPersonal puesto) async {
     final cambio = await showDialog<({String nombre, bool activo})>(
       context: context,
@@ -3197,7 +3247,10 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                   child: FilledButton.icon(
                     key: const Key('btn-agregar-personal'),
                     onPressed: puestoSeleccionado == null
-                        ? null
+                        ? () => setState(
+                              () => _errorPuesto =
+                                  'Primero agrega o activa un puesto.',
+                            )
                         : () {
                             final centavos = parsearMontoMxnACentavosSeguro(_sueldoCtrl.text);
                             final sinNombre = _personaNombreCtrl.text.trim().isEmpty;
@@ -3274,11 +3327,23 @@ class _SeccionNominaYPuestosState extends State<_SeccionNominaYPuestos> {
                                       ],
                                     ),
                                   ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: <Widget>[
+                                  OutlinedButton.icon(
+                                    key: Key('btn-historial-sueldo-${persona.id}'),
+                                    onPressed: () =>
+                                        mostrarHistorialSueldos(context, persona.id),
+                                    icon: const Icon(Icons.history_rounded, size: 17),
+                                    label: const Text('Historial'),
+                                  ),
                                   OutlinedButton.icon(
                                     key: Key('btn-pagar-sueldo-${persona.id}'),
-                                    onPressed: () => widget.ctrl.registrarPagoSueldo(
-                                      personalId: persona.id,
-                                    ),
+                                    onPressed: () => _pagoExtra(persona),
                                     icon: const Icon(Icons.payments_outlined, size: 17),
                                     label: const Text('Pago extra'),
                                   ),

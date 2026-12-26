@@ -30,7 +30,7 @@ void main() {
       expect(previa[2].esValida, isFalse);
       expect(previa[2].errorValidacion, contains('Fecha de nacimiento inválida'));
 
-      final res = guardarFilasPreviaImportacion(motor, previa);
+      final res = guardarFilasPreviaImportacion(motor, previa, permisoConfirmado: true);
       expect(res.alumnosRegistrados, equals(1));
       final guardado = motor.obtenerAlumnoPorId(res.idsAlumnosCreados.single);
       expect(guardado.revisionNecesaria, isTrue);
@@ -56,7 +56,7 @@ void main() {
           'nombre_tutor,whatsapp_tutor,nombre_alumno,apellidos_alumno,fecha_nacimiento,rama,cinta_actual\n'
           ',,Diego,Ríos,,varonil,Blanca\n';
       final previa = previsualizarImportacionCsv(motor, csv);
-      final res = guardarFilasPreviaImportacion(motor, previa);
+      final res = guardarFilasPreviaImportacion(motor, previa, permisoConfirmado: true);
       final alumnoId = res.idsAlumnosCreados.single;
 
       final conv = motor.convocatoriasExamen.first;
@@ -102,7 +102,7 @@ void main() {
       expect(previa[1].apellidosAlumno, equals('de la Cruz'));
       expect(previa[1].esValida, isTrue);
 
-      final res = guardarFilasPreviaImportacion(motor, previa);
+      final res = guardarFilasPreviaImportacion(motor, previa, permisoConfirmado: true);
       expect(res.alumnosRegistrados, equals(2));
     });
   });

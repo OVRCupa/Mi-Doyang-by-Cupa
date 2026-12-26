@@ -110,18 +110,20 @@ class BeltWidget extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  '${grado.codigo} · ${grado.nombre.replaceFirst("Cinta ", "")}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TipografiaDoyang.metadato(
-                    color: ColoresDoyang.tintaCinturonNegro,
-                    peso: FontWeight.w600,
+              if (mostrarEtiqueta) ...<Widget>[
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    '${grado.codigo} · ${grado.nombre.replaceFirst("Cinta ", "")}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TipografiaDoyang.metadato(
+                      color: ColoresDoyang.tintaCinturonNegro,
+                      peso: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

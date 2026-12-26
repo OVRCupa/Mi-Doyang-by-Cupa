@@ -6,6 +6,7 @@ import 'package:mi_doyang_app/estado/vista_familia.dart';
 import 'package:mi_doyang_app/theme/logo_mi_doyang.dart';
 import 'package:mi_doyang_app/theme/tema_doyang.dart';
 import 'package:mi_doyang_app/widgets/lector_qr.dart';
+import 'package:mi_doyang_app/widgets/retirar_permiso_medico.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 void main() {
@@ -454,7 +455,9 @@ class _DialogoDatosMedicosHijoState
 
   @override
   Widget build(BuildContext context) {
-    final motor = ref.watch(controladorDoyangProvider).motor;
+    final estado = ref.watch(controladorDoyangProvider);
+    final motor = estado.motor;
+    final tutor = estado.tutorActual;
     final alumnos = motor.alumnosActivos;
     if (_alumnoId == null && alumnos.isNotEmpty) {
       _cargarAlumno(alumnos.first);
@@ -544,6 +547,24 @@ class _DialogoDatosMedicosHijoState
                 'a mi hijo en una emergencia.',
               ),
             ),
+            if (tutor.consentimiento.consentimientoSaludExpreso)
+              TextButton(
+                key: const Key('familia-retirar-permiso'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  foregroundColor: ColoresDoyang.selloHong,
+                ),
+                onPressed: () async {
+                  final ok = await confirmarRetirarPermisoMedico(
+                    context,
+                    ctrl: ref.read(controladorDoyangProvider.notifier),
+                    tutor: tutor,
+                    hijos: motor.hijosDeTutor(tutor.id),
+                  );
+                  if (ok && context.mounted) Navigator.of(context).pop();
+                },
+                child: const Text('Retirar mi permiso y borrar los datos'),
+              ),
           ],
         ),
       ),
