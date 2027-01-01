@@ -3,6 +3,8 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'avisos_doyang.dart';
+import 'credenciales_qr.dart';
 
 /// 4.1 y 4.2 · Pantalla de Grupos con vista "Tu semana", horario por día,
 /// detección de clases juntas y modal de edición/creación.
@@ -82,6 +84,13 @@ class SeccionGruposDoyang extends StatelessWidget {
                       color: ColoresDoyang.tintaGrafito,
                     ),
                   ),
+                  if (!soloLectura)
+                    OutlinedButton.icon(
+                      key: const Key('btn-avisos'),
+                      onPressed: () => mostrarAvisos(context),
+                      icon: const Icon(Icons.campaign_outlined, size: 18),
+                      label: const Text('Avisos a familias'),
+                    ),
                   if (!soloLectura && grupos.isNotEmpty)
                     FilledButton.icon(
                       key: const Key('btn-nuevo-grupo-arriba'),
@@ -404,6 +413,28 @@ class _TarjetaGrupoDoyang extends StatelessWidget {
               ),
             ],
           ),
+          if (!soloLectura && grupo.alumnosIds.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                TextButton.icon(
+                  key: Key('btn-avisar-grupo-${grupo.id}'),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                  onPressed: () => mostrarNuevoAviso(context, grupoId: grupo.id),
+                  icon: const Icon(Icons.campaign_outlined, size: 18),
+                  label: const Text('Avisar al grupo'),
+                ),
+                TextButton.icon(
+                  key: Key('btn-credenciales-${grupo.id}'),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                  onPressed: () => descargarCredenciales(context, motor, grupo),
+                  icon: const Icon(Icons.qr_code_2, size: 18),
+                  label: const Text('Credenciales QR'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

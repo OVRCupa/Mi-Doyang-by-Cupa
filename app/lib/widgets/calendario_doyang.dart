@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../estado/controlador_doyang.dart';
 import '../theme/tema_doyang.dart';
+import 'avisos_doyang.dart';
 import 'buscador_alumno.dart';
 
 const List<String> _mesesEs = <String>[
@@ -70,6 +71,7 @@ Future<void> mostrarModalNuevoEvento(
   EventoCalendario? editar,
   String? fechaInicialIso,
 }) async {
+  if (editar != null && editar.esAviso) return mostrarEditarAviso(context, editar);
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -1254,6 +1256,7 @@ class _ModalNuevoEventoState extends ConsumerState<_ModalNuevoEvento> {
                         mainAxisSpacing: 8,
                         children: <Widget>[
                           for (final t in TipoEventoCalendario.values)
+                            if (t != TipoEventoCalendario.aviso)
                             OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
                                 backgroundColor: _tipo == t

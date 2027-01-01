@@ -4,6 +4,7 @@ import 'package:mi_doyang_core/mi_doyang_core.dart';
 import '../estado/controlador_doyang.dart';
 import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
+import 'pase_qr_tatami.dart';
 
 /// 4.3 · Pase de lista por grupo de clase en Tatami (con soporte de Clase junta).
 class PaseDeListaTatami extends StatefulWidget {
@@ -26,6 +27,7 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
   late DateTime _diaSeleccionado;
   int _claseIndex = 0;
   final Map<String, EstadoAsistencia> _borrador = <String, EstadoAsistencia>{};
+  final Set<String> _leidosConQr = <String>{};
   final Set<String> _gruposColapsados = <String>{};
   final Set<String> _gruposExpandidosTodos = <String>{};
   String? _claveDiaCargado;
@@ -46,6 +48,7 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
     if (_claveDiaCargado == '$_fechaIso-$_claseIndex') return;
     _claveDiaCargado = '$_fechaIso-$_claseIndex';
     _borrador.clear();
+    _leidosConQr.clear();
     for (final a in alumnosDeClase) {
       final existente = widget.estado.motor.asistencias
           .where((r) => r.alumnoId == a.id && r.fechaDiaIso == _fechaIso)
@@ -89,6 +92,43 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
       _claseIndex = 0;
       _claveDiaCargado = null;
     });
+  }
+
+  LecturaPase _leerQr(String codigo, Set<String> deEstaClase) {
+    final alumno = widget.estado.motor.alumnoPorCodigoQr(codigo);
+    if (alumno == null) {
+      return (texto: 'Ese código no es de un alumno activo.', bien: false);
+    }
+    final nombre = alumno.nombreCompleto;
+    if (!deEstaClase.contains(alumno.id)) {
+      return (texto: '$nombre no está en esta clase.', bien: false);
+    }
+    if (_borrador[alumno.id] == EstadoAsistencia.presente) {
+      return (texto: '$nombre ya estaba marcado.', bien: true);
+    }
+    setState(() {
+      _borrador[alumno.id] = EstadoAsistencia.presente;
+      _leidosConQr.add(alumno.id);
+    });
+    return (texto: '$nombre asistió.', bien: true);
+  }
+
+  Future<void> _pasarConQr(List<Alumno> alumnos, Map<String, String> grupos) async {
+    final ids = <String>{for (final a in alumnos) a.id};
+    final antes = _leidosConQr.length;
+    await mostrarPaseConQr(context, alLeer: (c) => _leerQr(c, ids));
+    if (!mounted || _leidosConQr.length == antes) return;
+    // Lo leído se guarda solo: nadie espera tener que presionar otro botón.
+    _guardar(grupos);
+  }
+
+  void _guardar(Map<String, String> grupoPorAlumno) {
+    widget.ctrl.guardarPaseDeLista(
+      fechaDiaIso: _fechaIso,
+      estadosPorAlumnoId: Map<String, EstadoAsistencia>.from(_borrador),
+      grupoPorAlumnoId: grupoPorAlumno,
+      leidosConQr: _leidosConQr,
+    );
   }
 
   @override
@@ -330,6 +370,16 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
             ],
           ),
           const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('btn-pase-qr'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: todosAlumnosClase.isEmpty
+                ? null
+                : () => _pasarConQr(todosAlumnosClase, grupoPorAlumno),
+            icon: const Icon(Icons.qr_code_scanner, size: 18),
+            label: const Text('Pasar lista con QR'),
+          ),
+          const SizedBox(height: 6),
           // Leyenda + Todos P
           Row(
             children: <Widget>[
@@ -391,13 +441,7 @@ class _PaseDeListaTatamiState extends State<PaseDeListaTatami> {
               key: const Key('btn-guardar-pase-lista'),
               onPressed: _borrador.isEmpty
                   ? null
-                  : () {
-                      widget.ctrl.guardarPaseDeLista(
-                        fechaDiaIso: _fechaIso,
-                        estadosPorAlumnoId: Map<String, EstadoAsistencia>.from(_borrador),
-                        grupoPorAlumnoId: grupoPorAlumno,
-                      );
-                    },
+                  : () => _guardar(grupoPorAlumno),
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 56),
                 backgroundColor: ColoresDoyang.tintaCinturonNegro,

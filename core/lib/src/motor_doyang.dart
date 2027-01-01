@@ -1205,6 +1205,7 @@ class MotorDoyang {
     required Map<String, EstadoAsistencia> estadosPorAlumnoId,
     required String registradaPorUsuarioId,
     Map<String, String>? grupoPorAlumnoId,
+    Set<String> leidosConQr = const <String>{},
   }) {
     final dia = _diaLocal(fechaDiaIso);
     final ahora = ahoraIso();
@@ -1244,7 +1245,9 @@ class MotorDoyang {
           alumnoId: alumnoId,
           fechaDiaIso: dia,
           registradaEnIso: ahora,
-          metodo: MetodoAsistencia.manual,
+          metodo: leidosConQr.contains(alumnoId) && estado == EstadoAsistencia.presente
+              ? MetodoAsistencia.qr
+              : MetodoAsistencia.manual,
           registradaPorUsuarioId: registradaPorUsuarioId,
           estado: estado,
           grupoIdOpcional: grupoId,
@@ -1265,6 +1268,14 @@ class MotorDoyang {
         fechaIso: ahora,
       );
     }
+  }
+
+  /// De quién es el QR de la credencial, o `null` si no es de un alumno activo.
+  Alumno? alumnoPorCodigoQr(String texto) {
+    final limpio = texto.trim().toUpperCase();
+    return limpio.isEmpty
+        ? null
+        : alumnosActivos.where((a) => a.codigoQr.toUpperCase() == limpio).firstOrNull;
   }
 
   /// Porcentaje de asistencia del mes para un grupo (solo P / (P + F)).
@@ -2568,7 +2579,8 @@ class MotorDoyang {
   /// - Dueño: puede crear para cualquier destino (`general`, `grupos`, `alumnos`).
   /// - Instructor: solo para sus grupos o alumnos de sus grupos (nunca `general`),
   ///   y solo puede editar eventos que él mismo creó.
-  /// - Recepción / Tutor / Sinodal: no pueden crear ni editar eventos.
+  /// - Recepción: solo avisos a las familias.
+  /// - Tutor / Sinodal: no pueden crear ni editar eventos.
   EventoCalendario guardarEventoCalendario({
     String? id,
     required String titulo,
@@ -2588,7 +2600,9 @@ class MotorDoyang {
     String actorUsuarioId = 'dueno-1',
     String? actorNombre,
   }) {
-    if (rolActor != RolUsuario.dueno && rolActor != RolUsuario.instructor) {
+    if (rolActor != RolUsuario.dueno &&
+        rolActor != RolUsuario.instructor &&
+        !(rolActor == RolUsuario.recepcion && tipo == TipoEventoCalendario.aviso)) {
       throw StateError(
         'Solo el jefe general o un instructor pueden crear eventos en el calendario.',
       );
@@ -2704,7 +2718,7 @@ class MotorDoyang {
     required String desdeIso,
   }) {
     final eventos = eventosVisiblesPara(rolActor: rolActor, usuarioId: usuarioId)
-        .where((e) => e.fechaFinIso.compareTo(desdeIso) >= 0)
+        .where((e) => !e.esAviso && e.fechaFinIso.compareTo(desdeIso) >= 0)
         .toList();
     bool falta(TipoEventoCalendario tipo, String dia) =>
         dia.compareTo(desdeIso) >= 0 &&
@@ -2728,6 +2742,38 @@ class MotorDoyang {
             tipo: TipoEventoCalendario.torneo,
           ),
     ]..sort((a, b) => a.fechaIso.compareTo(b.fechaIso));
+  }
+
+  /// Avisos que siguen a la vista en [diaIso], del más nuevo al más viejo.
+  List<EventoCalendario> avisosVigentes(
+    Iterable<EventoCalendario> eventos,
+    String diaIso,
+  ) =>
+      eventos
+          .where((e) => e.esAviso && e.fechaFinIso.compareTo(diaIso) >= 0)
+          .toList()
+          .reversed
+          .toList();
+
+  /// Familias a las que les toca [evento], con sus hijos activos.
+  List<TutorFamilia> familiasDeEvento(EventoCalendario evento) {
+    final deGrupos = <String>{
+      for (final g in gruposAcademia)
+        if (g.activo && evento.gruposIds.contains(g.id)) ...g.alumnosIds,
+    };
+    final tutoresIds = <String>{
+      for (final a in alumnosActivos)
+        if (switch (evento.destino) {
+          DestinoEventoCalendario.general => true,
+          DestinoEventoCalendario.grupos => deGrupos.contains(a.id),
+          DestinoEventoCalendario.alumnos => evento.alumnosIds.contains(a.id),
+        })
+          a.tutorId,
+    };
+    return tutores
+        .where((t) => tutoresIds.contains(t.id) && !t.bloqueadoArco)
+        .toList()
+      ..sort((a, b) => a.nombreCompleto.compareTo(b.nombreCompleto));
   }
 
   /// Devuelve los eventos del calendario visibles para el rol indicado.
@@ -2773,7 +2819,11 @@ class MotorDoyang {
           case DestinoEventoCalendario.general:
             return true;
           case DestinoEventoCalendario.grupos:
-            return e.gruposIds.any(gruposHijosIds.contains);
+            // En el celular de la familia puede no venir la lista de grupos;
+            // el servidor ya solo manda lo de sus hijos.
+            return gruposAcademia.isEmpty
+                ? e.gruposIds.isNotEmpty
+                : e.gruposIds.any(gruposHijosIds.contains);
           case DestinoEventoCalendario.alumnos:
             return e.alumnosIds.any(hijosIds.contains);
         }

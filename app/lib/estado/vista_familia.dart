@@ -67,6 +67,11 @@ MotorDoyang motorDesdeVistaFamilia(
     'pedidosEquipo': filas('pedidosEquipo'),
     'torneos': filas('torneos'),
     'inscripcionesTorneo': filas('inscripcionesTorneo'),
+    // Solo los grupos de sus hijos; el instructor no viene.
+    'gruposAcademia': filas(
+      'gruposAcademia',
+      const <String, dynamic>{'instructorId': 'instructor'},
+    ),
     'eventosCalendario': filas('eventosCalendario'),
     'secuenciaInterna': secuenciaInterna,
   });

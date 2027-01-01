@@ -7,6 +7,9 @@ enum TipoEventoCalendario {
   torneo('torneo', 'Torneo', 0xFF8A5300),
   convivio('convivio', 'Convivio', 0xFF146C43),
   sinClases('sin_clases', 'Sin clases', 0xFFB20602),
+
+  /// Mensaje a las familias: su fecha de fin es hasta cuándo se muestra.
+  aviso('aviso', 'Aviso', 0xFF5B3A8C),
   otro('otro', 'Otro', 0xFF4A5260);
 
   const TipoEventoCalendario(this.clave, this.etiqueta, this.colorArgb);
@@ -91,14 +94,21 @@ class EventoCalendario {
     }
   }
 
+  bool get esAviso => tipo == TipoEventoCalendario.aviso;
+
   /// Indica si el evento ocurre en la fecha ISO dada (`YYYY-MM-DD`).
   bool ocurreEnDia(String fechaIso) {
+    // Un aviso dura días a la vista, pero en el calendario va solo el que salió.
+    if (esAviso) return fechaIso == fechaInicioIso;
     return fechaIso.compareTo(fechaInicioIso) >= 0 &&
         fechaIso.compareTo(fechaFinIso) <= 0;
   }
 
   /// Texto listo para copiar y pegar en el grupo de WhatsApp de la academia.
   String textoAvisoWhatsapp() {
+    if (esAviso) {
+      return <String>['*$titulo*', ?descripcionOpcional].join('\n');
+    }
     final buf = StringBuffer()
       ..writeln('*${tipo.etiqueta}: $titulo*')
       ..writeln(
@@ -262,6 +272,7 @@ bool puedeModificarEventoCalendario({
   required String actorUsuarioId,
 }) {
   if (rolActor == RolUsuario.dueno) return true;
+  if (rolActor == RolUsuario.recepcion && evento.esAviso) return true;
   if (rolActor == RolUsuario.instructor &&
       evento.creadoPorUsuarioId == actorUsuarioId) {
     return true;

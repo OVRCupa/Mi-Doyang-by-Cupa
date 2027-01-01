@@ -283,6 +283,10 @@
     </section>
 
     <section id="secPortal" class="hidden">
+      <div class="card hidden" id="boxAvisos">
+        <h2>Avisos de la academia</h2>
+        <div id="listaAvisos"></div>
+      </div>
       <div class="card">
         <h2>Mis hijos</h2>
         <div id="listaHijos"></div>
@@ -637,7 +641,19 @@
         </div>
       `).join('') || '<p class="muted">Aún no hay comprobantes.</p>';
 
-      const eventos = (vista.eventosCalendario || []).slice().sort((a, b) => (a.fechaInicioIso || '').localeCompare(b.fechaInicioIso || ''));
+      const hoy = new Date();
+      const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+      const todos = vista.eventosCalendario || [];
+      const avisos = todos.filter((e) => e.tipo === 'aviso' && (e.fechaFinIso || '') >= hoyIso).reverse();
+      $('boxAvisos').classList.toggle('hidden', avisos.length === 0);
+      $('listaAvisos').innerHTML = avisos.map((e) => `
+        <div style="padding:10px 0;border-bottom:1px solid var(--border)">
+          <div style="font-weight:700">${esc(e.titulo)}</div>
+          <div style="white-space:pre-line">${esc(e.descripcionOpcional || '')}</div>
+          <div class="muted">${esc(e.fechaInicioIso)}</div>
+        </div>`).join('');
+
+      const eventos = todos.filter((e) => e.tipo !== 'aviso').sort((a, b) => (a.fechaInicioIso || '').localeCompare(b.fechaInicioIso || ''));
       window._eventosFamilia = eventos;
       $('listaEventos').innerHTML = eventos.map((e, i) => `
         <div style="padding:10px 0;border-bottom:1px solid var(--border)">

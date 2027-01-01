@@ -743,3 +743,25 @@ test('R12 · Datos médicos solo los ve el instructor del grupo del alumno y el 
   assert.equal(aluPropio.tipoSangreOpcional, 'O+');
   assert.equal(aluPropio.diagnosticoOpcional, 'Asma leve');
 });
+
+test('la familia recibe el grupo de su hijo sin los demás alumnos ni el instructor', () => {
+  const snap = {
+    ...snapshotDemo(),
+    gruposAcademia: [
+      { id: 'g-1', nombre: 'Tigres', activo: true, instructorId: 'inst-1', alumnosIds: ['alu-mateo', 'alu-iker'] },
+      { id: 'g-2', nombre: 'Leones', activo: true, instructorId: 'inst-1', alumnosIds: ['alu-iker'] },
+    ],
+    eventosCalendario: [
+      { id: 'av-1', tipo: 'aviso', destino: 'grupos', gruposIds: ['g-1', 'g-2'] },
+      { id: 'av-2', tipo: 'aviso', destino: 'grupos', gruposIds: ['g-2'] },
+    ],
+  };
+  const vista = filtrarSnapshotPorRol(snap, { rol: 'tutor', tutorId: 'tutor-laura' });
+  assert.deepEqual(vista.gruposAcademia, [
+    { id: 'g-1', nombre: 'Tigres', alumnosIds: ['alu-mateo'], activo: true },
+  ]);
+  assert.deepEqual(
+    (vista.eventosCalendario as Array<{ id: string; gruposIds: string[] }>).map((e) => [e.id, e.gruposIds]),
+    [['av-1', ['g-1']]],
+  );
+});

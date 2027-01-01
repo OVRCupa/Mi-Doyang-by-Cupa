@@ -755,9 +755,11 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     required String fechaDiaIso,
     required Map<String, EstadoAsistencia> estadosPorAlumnoId,
     Map<String, String>? grupoPorAlumnoId,
+    Set<String> leidosConQr = const <String>{},
   }) {
     try {
       state.motor.guardarPaseDeLista(
+        leidosConQr: leidosConQr,
         fechaDiaIso: fechaDiaIso,
         estadosPorAlumnoId: estadosPorAlumnoId,
         grupoPorAlumnoId: grupoPorAlumnoId,
@@ -3589,6 +3591,54 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _persistir(error: mensajeDeError(e));
       return false;
     }
+  }
+
+  /// Quién publica avisos: la cuenta con la que se entró, no la pestaña abierta.
+  RolUsuario get _rolParaAvisos => state.rolDeSesion ?? RolUsuario.dueno;
+
+  /// Publica o corrige un aviso a las familias. [gruposIds] vacío = a todas.
+  EventoCalendario? guardarAviso({
+    String? id,
+    required String titulo,
+    required String mensaje,
+    required String hastaIso,
+    Set<String> gruposIds = const <String>{},
+  }) {
+    final previo = state.motor.eventosCalendario.where((e) => e.id == id).firstOrNull;
+    EventoCalendario? aviso;
+    try {
+      aviso = state.motor.guardarEventoCalendario(
+        id: id,
+        titulo: titulo,
+        tipo: TipoEventoCalendario.aviso,
+        fechaInicioIso: previo?.fechaInicioIso ?? hoyIso(),
+        fechaFinIso: hastaIso,
+        todoElDia: true,
+        descripcionOpcional: mensaje,
+        destino: gruposIds.isEmpty
+            ? DestinoEventoCalendario.general
+            : DestinoEventoCalendario.grupos,
+        gruposIds: gruposIds.toList(),
+        rolActor: _rolParaAvisos,
+        actorUsuarioId: state.usuarioIdActual,
+        actorNombre: state.motor.academia.nombre,
+      );
+      _persistir(exito: 'Aviso publicado');
+    } on Object catch (e) {
+      _persistir(error: mensajeDeError(e));
+    }
+    return aviso;
+  }
+
+  void quitarAviso(String avisoId) {
+    _hacer(() {
+      state.motor.eliminarEventoCalendario(
+        eventoId: avisoId,
+        rolActor: _rolParaAvisos,
+        actorUsuarioId: state.usuarioIdActual,
+      );
+      return 'Aviso retirado';
+    });
   }
 
   bool eliminarEventoCalendario(String eventoId) {

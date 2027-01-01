@@ -7,8 +7,10 @@ import '../theme/belt_widget.dart';
 import '../theme/tema_doyang.dart';
 import '../theme/ticket_termico_widget.dart';
 import '../widgets/aviso_privacidad.dart';
+import '../widgets/avisos_doyang.dart';
 import '../widgets/calendario_doyang.dart';
 import '../widgets/campo_fecha_calendario.dart';
+import '../widgets/credenciales_qr.dart';
 import '../widgets/visor_formato_examen.dart';
 
 /// Vista 2 · App Móvil Android — Portal del Padre de Familia (`docs/diseno.md` §6.3).
@@ -371,19 +373,22 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
     final progreso =
         (hijo.asistenciasEnGradoActual / requeridas).clamp(0.0, 1.0);
 
-    final proximosEventos = estado.motor
-        .eventosVisiblesPara(
-          rolActor: RolUsuario.tutor,
-          tutorId: tutor.id,
-          alumnoIdOpcional: hijo.id,
-        )
-        .where((e) => e.fechaFinIso.compareTo(hoyIso()) >= 0)
+    final eventosHijo = estado.motor.eventosVisiblesPara(
+      rolActor: RolUsuario.tutor,
+      tutorId: tutor.id,
+      alumnoIdOpcional: hijo.id,
+    );
+    final proximosEventos = eventosHijo
+        .where((e) => !e.esAviso && e.fechaFinIso.compareTo(hoyIso()) >= 0)
         .toList()
       ..sort((a, b) => a.fechaInicioIso.compareTo(b.fechaInicioIso));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        AvisosParaFamilia(
+          avisos: estado.motor.avisosVigentes(eventosHijo, hoyIso()),
+        ),
         // 0. Próximos eventos de este hijo (Parte 3 · Boceto 3.1)
         Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -652,11 +657,15 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                 ),
                 child: Row(
                   children: <Widget>[
-                    QrDeterministaDoyang(
-                      semilla: hijo.codigoQr,
-                      tamano: 56,
-                      etiquetaSemantica:
-                          'Código QR de asistencia de ${hijo.nombreCompleto}',
+                    InkWell(
+                      key: const Key('qr-pase-hijo'),
+                      onTap: () => mostrarPaseQr(context, hijo),
+                      child: QrDeterministaDoyang(
+                        semilla: hijo.codigoQr,
+                        tamano: 72,
+                        etiquetaSemantica:
+                            'Código QR de asistencia de ${hijo.nombreCompleto}. Toca para verlo grande',
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -678,7 +687,7 @@ class _VistaPadreAndroidState extends ConsumerState<VistaPadreAndroid> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Muestra este código al instructor al entrar al tatami',
+                            'Toca el código para verlo grande y enséñalo al entrar al tatami',
                             style: TipografiaDoyang.metadato(),
                           ),
                         ],

@@ -280,6 +280,19 @@ function texto(valor: unknown): string | undefined {
 
 const sinBloqueoArco = (f: Fila) => f.bloqueadoArco !== true;
 
+const GRUPO_PARA_FAMILIA = [
+  'id',
+  'academiaId',
+  'nombre',
+  'nivel',
+  'diasTexto',
+  'horaInicio',
+  'horaFin',
+  'horarioPorDia',
+  'alumnosIds',
+  'activo',
+] as const;
+
 function vistaTutor(snapshot: Fila, tutorId: string | undefined): Fila {
   const tutor = lista(snapshot.tutores).find((t) => t.id === tutorId);
   if (!tutorId || !tutor || !sinBloqueoArco(tutor)) {
@@ -293,17 +306,19 @@ function vistaTutor(snapshot: Fila, tutorId: string | undefined): Fila {
   const idsAlumnos = new Set(alumnos.map((a) => texto(a.id)).filter(Boolean));
   const deMisHijos = (f: Fila) => idsAlumnos.has(texto(f.alumnoId));
   const deMiFamilia = (f: Fila) => f.tutorId === tutorId || deMisHijos(f);
-  const gruposHijosIds = new Set(
-    lista(snapshot.gruposAcademia)
-      .filter(
-        (g) =>
-          g.activo !== false &&
-          Array.isArray(g.alumnosIds) &&
-          g.alumnosIds.some((id) => idsAlumnos.has(texto(id))),
-      )
-      .map((g) => texto(g.id))
-      .filter(Boolean),
-  );
+  // De cada grupo, solo sus hijos: nunca quién más entrena ahí.
+  const gruposAcademia = recortarTodos(
+    snapshot.gruposAcademia,
+    GRUPO_PARA_FAMILIA,
+    (g) =>
+      g.activo !== false &&
+      Array.isArray(g.alumnosIds) &&
+      g.alumnosIds.some((id) => idsAlumnos.has(texto(id))),
+  ).map((g) => ({
+    ...g,
+    alumnosIds: (g.alumnosIds as unknown[]).filter((id) => idsAlumnos.has(texto(id))),
+  }));
+  const gruposHijosIds = new Set(gruposAcademia.map((g) => texto(g.id)).filter(Boolean));
   const eventosCalendario = lista(snapshot.eventosCalendario)
     .filter((e) => {
       if (e.destino === 'general') return true;
@@ -349,6 +364,7 @@ function vistaTutor(snapshot: Fila, tutorId: string | undefined): Fila {
       [...INSCRIPCION_TORNEO, 'cargoId'],
       deMiFamilia,
     ),
+    gruposAcademia,
     eventosCalendario,
   };
 }
