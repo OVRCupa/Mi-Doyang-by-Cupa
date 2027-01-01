@@ -99,6 +99,22 @@ void main() {
     );
   });
 
+  test('Inicio solo suma lo cobrado y los honorarios del mes en curso', () {
+    // El único recibo de ejemplo es de noviembre.
+    expect(m.ingresosObtenidosCentavos, 0);
+    final antes = m.sueldosMensualesEstimadosCentavos;
+    for (final dia in <String>['2026-12-20', '2027-01-08']) {
+      m.registrarGasto(
+        categoria: CategoriaGasto.nominaInstructores,
+        concepto: 'Clase extra',
+        montoCentavos: 30000,
+        metodoPago: MetodoPago.efectivo,
+        fechaIso: dia,
+      );
+    }
+    expect(m.sueldosMensualesEstimadosCentavos, antes + 30000);
+  });
+
   test('Quien se da de alta cuenta en su mes y editarlo no mueve la fecha', () {
     final base = m.alumnosActivos.first;
     expect(m.reporteMes('2027-01').altas, 0);

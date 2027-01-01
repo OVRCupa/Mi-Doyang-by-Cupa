@@ -389,10 +389,10 @@ class _DialogoConfirmarRestaurar extends StatelessWidget {
               style: TipografiaDoyang.cuerpo(peso: FontWeight.w700),
             ),
             Text(
-              'Trae ${resumen.alumnosActivos} alumnos activos, ${resumen.familias} '
-              'familias y ${resumen.recibos} recibos. Aquí hay '
-              '${actual.alumnosActivos.length} alumnos activos y '
-              '${actual.tickets.length} recibos.',
+              'Trae alumnos activos: ${resumen.alumnosActivos}, '
+              'familias: ${resumen.familias}, recibos: ${resumen.recibos}. '
+              'Aquí hay alumnos activos: ${actual.alumnosActivos.length}, '
+              'recibos: ${actual.tickets.length}.',
               style: TipografiaDoyang.cuerpo(),
             ),
             const SizedBox(height: DimensionesDoyang.espacioMd),

@@ -2307,7 +2307,8 @@ class MotorDoyang {
         .where(
           (g) =>
               !g.cancelado &&
-              g.categoria == CategoriaGasto.nominaInstructores,
+              g.categoria == CategoriaGasto.nominaInstructores &&
+              _diaLocal(g.fechaIso).startsWith('${periodoActual()}-'),
         )
         .fold<int>(0, (acc, g) => acc + g.montoCentavos);
     return (academia.sueldoSemanalPlantillaCentavos * semanasDelMes()) +
@@ -2319,9 +2320,9 @@ class MotorDoyang {
       colegiaturasMensualesEstimadasCentavos -
       sueldosMensualesEstimadosCentavos;
 
-  /// Ingresos obtenidos (lo ya cobrado con recibos vigentes en caja).
+  /// Lo cobrado en el mes en curso con recibos vigentes.
   int get ingresosObtenidosCentavos =>
-      calcularCorteCaja().totalCobradoCentavos;
+      calcularCorteCaja(fechaDiaIso: periodoActual()).totalCobradoCentavos;
 
   // ===========================================================================
   // NÓMINA POR INSTRUCTOR, PUESTOS CONFIGURABLES Y GRUPOS (1 y 4)

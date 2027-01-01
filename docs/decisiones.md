@@ -201,3 +201,13 @@ Cada decisión arquitectónica y de producto queda registrada con fecha, context
   3. La autorización del padre o tutor se confirma en cada inscripción, y ninguna casilla de consentimiento viene marcada.
   4. Al quitar el ejemplo cambia la identidad del servidor para los demás aparatos: dejan de subir y preguntan con qué datos seguir.
 - **Consecuencias:** inscribir toma dos toques más por alumno.
+
+## 2027-01-01 · D-15 · Respaldo, avisos y prospectos — **Decidido: un archivo con contraseña, un solo calendario y nada de datos que ya no sirven**
+- **Contexto:** Carlos pidió el respaldo primero y después lo que faltaba del proceso de la academia.
+- **Decisión:**
+  1. El respaldo es un ZIP con AES-256. Formato abierto: también lo abre 7-Zip. Si se pierde la contraseña no hay forma de recuperarlo.
+  2. No lleva contraseñas ni la conexión con el servidor. Restaurar nunca repite un folio ya emitido ni revive datos que se pidieron borrar (baja ARCO o permiso médico retirado).
+  3. Un aviso es un evento del calendario de tipo aviso: usa los mismos grupos y permisos.
+  4. Al cerrar un prospecto, inscrito o no, se borran nombre, teléfono y notas; solo quedan las fechas y de dónde llegó, para el reporte.
+  5. El reporte del mes lo ve solo el dueño. El diploma se hace solo para quien sí subió de cinta.
+- **Consecuencias:** el respaldo se hace a mano; no hay respaldo automático. Los cambios anteriores de un prospecto siguen en el historial del servidor (BUG-091).

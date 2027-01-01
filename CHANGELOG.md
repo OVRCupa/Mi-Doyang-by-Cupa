@@ -1,5 +1,18 @@
 # Cambios · Mi Doyang by Cupa (`gestion-academias`)
 
+## [Sin publicar] · Respaldo, avisos, QR, diploma, reporte y prospectos (1 ene)
+- **Respaldo:** en Ajustes › Respaldo el dueño guarda todo lo de la academia en un archivo con contraseña y lo restaura en esta u otra computadora. Antes de restaurar dice qué trae y aparta una copia de lo actual. Sin la contraseña no se puede abrir, ni por CUPA.
+- **Examen por transferencia:** se cobra en efectivo o por transferencia, como la mensualidad.
+- **Avisos por grupo:** para toda la academia o solo para unos grupos. La familia ve los de sus hijos en "Avisos de la academia".
+- **Pase de lista con QR:** credenciales para imprimir por grupo (10 por hoja) y lectura con la cámara.
+- **Diploma:** en el historial de exámenes, uno o todos los que subieron de cinta, en PDF.
+- **Reporte del mes:** en Recepción › Caja, solo el dueño: cobrado, gastos, sueldos, lo que quedó y altas. En pantalla, PDF y Excel. Los alumnos de versiones anteriores no tienen fecha de alta y no cuentan como altas.
+- **Prospectos:** en Integrantes, para quien pregunta o toma clase muestra: mensaje por WhatsApp, día de la clase e inscripción con los datos ya puestos. Al inscribirse o decir que no, se borran nombre, teléfono y notas.
+- **Corregido:** "Cobrado en enero" y los honorarios de Inicio sumaban meses anteriores.
+- **Corregido:** los eventos de un grupo no le aparecían a la familia.
+- **Falta publicar:** servidor y portal de familias; sin eso la familia no ve los avisos por grupo.
+- Pruebas: core 181, app 243, app de familia 1, backend 73 con Postgres, escritorio 3.
+
 ## [1.15.0] · Correcciones pendientes (25 dic)
 - **Permiso de datos médicos:** se retira desde la ficha del alumno (dueño) o desde la app de la familia. Borra los datos médicos de esa familia en la app, en el estado guardado y en el historial de cambios del servidor.
 - **Sin datos inventados:** Torneos en recepción ya no trae 35 kg escritos; un grupo sin personal dice "Sin instructor asignado"; el alta masiva ya no da por hecho el permiso de los tutores y pide confirmarlo; no se puede pagar un sueldo sin capturar.

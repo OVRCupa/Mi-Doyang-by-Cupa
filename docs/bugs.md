@@ -811,3 +811,14 @@ Formato conforme a la skill `romper-la-app` (`.claude/skills/romper-la-app/SKILL
 
 ### BUG-091 · [ABIERTO] · [Severidad: Media] · Datos personales que quedan en el historial del servidor
 - Qué pasa: una eliminación ARCO no limpia el historial de cambios del servidor (por revisar), y las solicitudes de inscripción ya atendidas conservan ahí los datos que mandó la familia.
+- También aplica a los prospectos: al cerrarlos se borran sus datos, pero los cambios anteriores ya subidos quedan en el historial.
+
+---
+
+### BUG-092 · [RESUELTO EN CÓDIGO, FALTA PUBLICAR EL SERVIDOR] · [Severidad: Media] · La familia no veía los eventos de los grupos de sus hijos
+- Prueba que lo demuestra: `backend/test/roles.test.ts`
+
+---
+
+### BUG-093 · [RESUELTO] · [Severidad: Alta] · Inicio sumaba cobros y honorarios de meses anteriores en el mes actual
+- Prueba que lo demuestra: `core/test/prospectos_y_reporte_test.dart`

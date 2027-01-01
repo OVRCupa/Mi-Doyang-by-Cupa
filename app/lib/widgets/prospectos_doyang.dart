@@ -304,10 +304,12 @@ class _FormularioProspectoState extends ConsumerState<_FormularioProspecto> {
               maxLength: 80,
               decoration: const InputDecoration(
                 labelText: 'Con quién hablaste',
+                counterText: '',
                 helperText: 'Si es menor, el nombre de su papá, mamá o tutor.',
                 helperMaxLines: 2,
               ),
             ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
             TextField(
               key: const Key('input-prospecto-whatsapp'),
               controller: _whatsapp,
@@ -321,8 +323,10 @@ class _FormularioProspectoState extends ConsumerState<_FormularioProspecto> {
               maxLength: 60,
               decoration: const InputDecoration(
                 labelText: 'Quién tomaría la clase (si es otra persona)',
+                counterText: '',
               ),
             ),
+            const SizedBox(height: DimensionesDoyang.espacioMd),
             TextField(
               key: const Key('input-prospecto-edad'),
               controller: _edad,
@@ -398,6 +402,7 @@ class _FormularioProspectoState extends ConsumerState<_FormularioProspecto> {
               maxLines: 4,
               decoration: const InputDecoration(
                 labelText: 'Notas',
+                counterText: '',
                 helperText: 'No anotes datos médicos; esos van al inscribirlo.',
                 helperMaxLines: 2,
               ),
