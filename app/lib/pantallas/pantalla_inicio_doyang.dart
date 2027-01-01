@@ -9,6 +9,7 @@ import '../estado/controlador_sinodal.dart';
 import '../theme/belt_widget.dart';
 import '../theme/logo_mi_doyang.dart';
 import '../theme/tema_doyang.dart';
+import '../widgets/respaldo_doyang.dart' show RecordatorioRespaldo;
 import '../widgets/asistente_nuevo_alumno.dart';
 import '../widgets/barra_superior_pc_doyang.dart';
 import '../widgets/calendario_doyang.dart';
@@ -302,6 +303,7 @@ class _PantallaInicioDoyangState extends ConsumerState<PantallaInicioDoyang> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
+                        RecordatorioRespaldo(estado: estado),
                         // 1. Cabecera limpia: en móvil tarjeta blanca con logo redondo 72px; en PC INICIO + fecha
                         LayoutBuilder(
                           builder: (context, cHeader) {

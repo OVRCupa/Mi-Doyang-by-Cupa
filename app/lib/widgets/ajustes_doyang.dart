@@ -14,6 +14,7 @@ import '../theme/tema_doyang.dart';
 import 'cuentas_doyang.dart';
 import 'cobranza_doyang.dart' show montoEditable, montoOCero;
 import 'aviso_privacidad.dart';
+import 'respaldo_doyang.dart';
 import 'selector_logo_academia.dart';
 
 /// Sección de Ajustes rediseñada (Punto 17):
@@ -218,6 +219,14 @@ class SeccionAjustesDoyang extends StatelessWidget {
                   titulo: 'Cuentas y aparatos',
                   resumen: 'Recepción, instructores y sesiones abiertas',
                   onTap: () => mostrarCuentas(context),
+                ),
+                const Divider(height: 1, color: ColoresDoyang.bordePiedra),
+                _FilaAjuste(
+                  llave: const Key('fila-ajuste-respaldo'),
+                  icono: Icons.save_outlined,
+                  titulo: 'Respaldo',
+                  resumen: textoUltimoRespaldo(estado.motor),
+                  onTap: () => mostrarRespaldo(context),
                 ),
               ],
             ],

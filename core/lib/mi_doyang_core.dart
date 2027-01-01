@@ -22,5 +22,6 @@ export 'src/motor_doyang.dart';
 export 'src/nomina.dart';
 export 'src/reglas_color.dart';
 export 'src/reloj.dart';
+export 'src/respaldo.dart';
 export 'src/sincronizacion.dart';
 export 'src/torneos.dart';

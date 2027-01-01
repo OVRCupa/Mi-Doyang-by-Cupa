@@ -16,6 +16,7 @@ import '../widgets/alta_masiva_doyang.dart';
 import '../widgets/aviso_privacidad.dart';
 import '../widgets/buscador_alumno.dart';
 import '../widgets/cobranza_doyang.dart';
+import '../widgets/cobro_transferencia.dart';
 import '../widgets/dialogos_equipo_torneo.dart';
 import '../widgets/dialogos_servidor.dart';
 import '../widgets/grupos_y_horarios_doyang.dart';
@@ -29,6 +30,26 @@ import 'pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosSeguro;
 import 'secciones_doyang.dart';
 
 final Map<String, DateTime> _ultimoCobroExamen = <String, DateTime>{};
+
+void _cobrarExamen(
+  EstadoAppDoyang estado,
+  ControladorDoyang ctrl,
+  Alumno alumno,
+  CargoCuenta cargo, {
+  String? referencia,
+}) {
+  // Un doble toque no debe avisar que falló lo ya cobrado.
+  if (estado.motor.cargos.any((c) => c.id == cargo.id && c.estaLiquidado)) {
+    return;
+  }
+  _ultimoCobroExamen[alumno.id] = DateTime.now();
+  ctrl.cobrarCargos(
+    tutorId: alumno.tutorId,
+    abonosPorCargoId: <String, int>{cargo.id: cargo.saldoCentavos},
+    metodoPago: referencia == null ? MetodoPago.efectivo : MetodoPago.transferencia,
+    referenciaPagoOpcional: referencia,
+  );
+}
 
 /// Vista 1 · Escritorio Windows — Recepción, Caja Offline-First y Administración
 /// (`docs/diseno.md` §6.1 y §6.2).
@@ -2450,22 +2471,10 @@ class _FilaCandidatoExamen extends StatelessWidget {
                 if (!cargoExamen.estaLiquidado)
                   OutlinedButton(
                     key: Key('btn-pagar-examen-${alumno.id}'),
-                    onPressed: () {
-                      // Un doble toque no debe avisar que falló lo ya cobrado.
-                      final yaCobrado = estado.motor.cargos
-                          .any((c) => c.id == cargoExamen.id && c.estaLiquidado);
-                      if (yaCobrado) return;
-                      _ultimoCobroExamen[alumno.id] = DateTime.now();
-                      ctrl.cobrarCargos(
-                        tutorId: alumno.tutorId,
-                        abonosPorCargoId: <String, int>{
-                          cargoExamen.id: cargoExamen.saldoCentavos,
-                        },
-                        metodoPago: MetodoPago.efectivo,
-                      );
-                    },
+                    onPressed: () =>
+                        _cobrarExamen(estado, ctrl, alumno, cargoExamen),
                     child: Text(
-                      'Cobrar examen (${formatearMxn(cargoExamen.saldoCentavos)})',
+                      'Cobrar en efectivo (${formatearMxn(cargoExamen.saldoCentavos)})',
                     ),
                   )
                 else
@@ -2473,6 +2482,28 @@ class _FilaCandidatoExamen extends StatelessWidget {
                     onPressed: null,
                     child: Text('Derecho pagado'),
                   ),
+              if (inscripcion != null &&
+                  cargoExamen != null &&
+                  !cargoExamen.estaLiquidado)
+                OutlinedButton(
+                  key: Key('btn-pagar-examen-transferencia-${alumno.id}'),
+                  onPressed: () async {
+                    final referencia = await pedirReferenciaTransferencia(
+                      context,
+                      titulo: 'Examen de ${alumno.nombreCompleto}',
+                      montoCentavos: cargoExamen.saldoCentavos,
+                    );
+                    if (referencia == null || !context.mounted) return;
+                    _cobrarExamen(
+                      estado,
+                      ctrl,
+                      alumno,
+                      cargoExamen,
+                      referencia: referencia,
+                    );
+                  },
+                  child: const Text('Cobrar por transferencia'),
+                ),
               if (inscripcion != null &&
                   cargoExamen != null &&
                   cargoExamen.estaLiquidado &&

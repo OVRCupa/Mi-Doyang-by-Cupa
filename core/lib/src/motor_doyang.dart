@@ -493,6 +493,37 @@ class MotorDoyang {
     );
   }
 
+  static const _accionRespaldo = 'CREAR_RESPALDO';
+  static const _accionRestaurar = 'RESTAURAR_RESPALDO';
+
+  /// Cuándo se hizo el último respaldo de estos datos, o `null` si nunca.
+  String? get ultimoRespaldoIso => bitacoraAuditoria
+      .where((e) => e.accion == _accionRespaldo || e.accion == _accionRestaurar)
+      .lastOrNull
+      ?.fechaIso;
+
+  /// Anota que el dueño guardó un respaldo.
+  void registrarRespaldo({String? fechaIso}) => _registrarBitacora(
+        actorUsuarioId: 'dueno-1',
+        rolActor: RolUsuario.dueno,
+        accion: _accionRespaldo,
+        entidad: 'academia',
+        registroId: academia.id,
+        detalle: 'Se guardó un respaldo con contraseña.',
+        fechaIso: fechaIso,
+      );
+
+  /// Anota que estos datos salieron de un respaldo.
+  void registrarRestauracion({String? fechaIso}) => _registrarBitacora(
+        actorUsuarioId: 'dueno-1',
+        rolActor: RolUsuario.dueno,
+        accion: _accionRestaurar,
+        entidad: 'academia',
+        registroId: academia.id,
+        detalle: 'Se restauraron los datos desde un respaldo.',
+        fechaIso: fechaIso,
+      );
+
   // ===========================================================================
   // M1 · PERSONALIZACIÓN DE LA ACADEMIA Y ESCALAFÓN DE GRADOS
   // ===========================================================================

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -10,6 +9,21 @@ external JSObject? _jsWindowOpen(JSString url, JSString target);
 
 @JS('document.createElement')
 external _JSElement _jsCreateElement(JSString tag);
+
+@JS('Blob')
+extension type _JSBlob._(JSObject _) implements JSObject {
+  external _JSBlob(JSArray<JSUint8Array> partes, _OpcionesBlob opciones);
+}
+
+extension type _OpcionesBlob._(JSObject _) implements JSObject {
+  external _OpcionesBlob({String type});
+}
+
+@JS('URL.createObjectURL')
+external JSString _jsCrearUrl(_JSBlob blob);
+
+@JS('URL.revokeObjectURL')
+external void _jsSoltarUrl(JSString url);
 
 @JS('window')
 external _JSWindow get _jsWindow;
@@ -66,20 +80,26 @@ Future<String> descargarArchivoBinarioImpl(
   String mimeType =
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }) async {
-  final b64 = base64Encode(bytes);
-  final dataUri = 'data:$mimeType;base64,$b64';
+  // Con `data:` el navegador corta los archivos grandes.
+  final url = _jsCrearUrl(
+    _JSBlob(<JSUint8Array>[bytes.toJS].toJS, _OpcionesBlob(type: mimeType)),
+  );
   final enlace = _jsCreateElement('a'.toJS);
-  enlace.href = dataUri.toJS;
+  enlace.href = url;
   enlace.download = nombreArchivo.toJS;
   enlace.click();
+  Future<void>.delayed(const Duration(minutes: 1), () => _jsSoltarUrl(url));
   return nombreArchivo;
 }
 
-Future<ArchivoSeleccionado?> seleccionarArchivoExcelOCsvImpl() async {
+Future<ArchivoSeleccionado?> seleccionarArchivoImpl(
+  List<String> extensiones,
+  String descripcion,
+) async {
   final completer = Completer<ArchivoSeleccionado?>();
   final input = _jsCreateElement('input'.toJS);
   input.type = 'file'.toJS;
-  input.accept = '.xlsx,.csv'.toJS;
+  input.accept = extensiones.map((e) => '.$e').join(',').toJS;
 
   void cancelarSiVacio() {
     _jsWindow.onfocus = null;

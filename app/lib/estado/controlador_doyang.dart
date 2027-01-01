@@ -1921,7 +1921,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
         motor.ultimoCambioRemotoIdOpcional ??= paquete.idEnDesde;
       }
       if (_comienzoDe(identidad) == null) {
-        await _saltarLoDeEjemplo(cliente, config, token);
+        return _saltarLoDeEjemplo(cliente, config, token, identidad);
       }
       return true;
     }
@@ -1947,14 +1947,7 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       );
       return true;
     }
-    state = state.copyWith(
-      choqueDeDatos: ChoqueDeDatos(
-        identidadServidor: identidad,
-        estadoServidor: remoto,
-        alumnosServidor: MotorDoyang.fromJson(remoto).alumnosActivos.length,
-        alumnosAqui: motor.alumnosActivos.length,
-      ),
-    );
+    _preguntarConCualesDatos(identidad, remoto);
     return false;
   }
 
@@ -1962,17 +1955,25 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// tiene, los cambios que guarda son de antes: se dan por vistos sin aplicar.
   /// Se mira el estado y no la identidad, porque un servidor sin actualizar
   /// nunca la cambia y se perderían calificaciones.
-  Future<void> _saltarLoDeEjemplo(
+  ///
+  /// `false` = otro aparato empezó de nuevo o restauró un respaldo después que
+  /// este: hay que decidir con qué datos quedarse.
+  Future<bool> _saltarLoDeEjemplo(
     ClienteRedDoyang cliente,
     ConfigBackendDoyang config,
     String token,
+    String identidad,
   ) async {
     final motor = state.motor;
-    if (motor.empezadoEnIsoOpcional == null) return;
+    final aqui = motor.empezadoEnIsoOpcional;
+    if (aqui == null) return true;
     final remoto = await cliente.traerEstado(config, token, motor.academia.id);
-    if (remoto == null ||
-        remoto['empezadoEnIsoOpcional'] == motor.empezadoEnIsoOpcional) {
-      return;
+    if (!ref.mounted) return false;
+    final alla = remoto?['empezadoEnIsoOpcional'];
+    if (remoto == null || alla == aqui) return true;
+    if (alla is String && alla.compareTo(aqui) > 0) {
+      _preguntarConCualesDatos(identidad, remoto);
+      return false;
     }
     for (var hayMas = true; hayMas;) {
       final paquete = await cliente.traerCambios(
@@ -1983,6 +1984,18 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       motor.saltarCambiosRemotos(paquete.cambios);
       hayMas = paquete.hayMas && paquete.cambios.isNotEmpty;
     }
+    return true;
+  }
+
+  void _preguntarConCualesDatos(String identidad, Map<String, dynamic> remoto) {
+    state = state.copyWith(
+      choqueDeDatos: ChoqueDeDatos(
+        identidadServidor: identidad,
+        estadoServidor: remoto,
+        alumnosServidor: MotorDoyang.fromJson(remoto).alumnosActivos.length,
+        alumnosAqui: state.motor.alumnosActivos.length,
+      ),
+    );
   }
 
   static String _baseDe(String identidad) => identidad.split('#').first;
@@ -2116,6 +2129,12 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
           choque.identidadServidor,
           desde: actual,
         );
+        final alla = remoto['empezadoEnIsoOpcional'];
+        if (alla is String &&
+            alla.compareTo(state.motor.empezadoEnIsoOpcional ?? '') > 0) {
+          // Se quedan estos: el aparato que puso los otros ahora pregunta.
+          state.motor.empezadoEnIsoOpcional = ahoraIso();
+        }
         await _guardarEnDisco();
       }
     } on Object catch (e) {
@@ -2492,6 +2511,43 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
   /// copia de lo que había.
   Future<String?> empezarSinDatosDeEjemplo(String nombreAcademia) async {
     if (nombreAcademia.trim().isEmpty) return 'Escribe el nombre de tu academia.';
+    return _reemplazarDatos(
+      () {
+        state.motor.empezarSinDatosDeEjemplo(nombreAcademia: nombreAcademia);
+        return state.motor;
+      },
+      exito: (m) => 'Listo: ${m.academia.nombre} empieza sin datos de ejemplo.',
+    );
+  }
+
+  /// Cambia los datos de este aparato por los de [respaldo]. Regresa qué lo
+  /// impidió, o `null` si ya quedó. Antes guarda una copia de lo que había.
+  Future<String?> restaurarRespaldo(MotorDoyang respaldo) async {
+    if (!state.esDueno) return 'Solo el dueño puede restaurar un respaldo.';
+    final error = await _reemplazarDatos(
+      () => prepararRestauracion(
+        respaldo: respaldo,
+        actual: state.motor,
+        ahoraIso: ahoraIso(),
+      ),
+      exito: (m) => 'Respaldo restaurado: ${m.alumnosActivos.length} alumnos activos.',
+    );
+    if (error == null && ref.mounted) {
+      unawaited(sincronizarConServidorDoyang(silencioso: true));
+    }
+    return error;
+  }
+
+  /// Anota que ya se guardó un respaldo.
+  void registrarRespaldo() {
+    state.motor.registrarRespaldo();
+    _persistir(exito: 'Respaldo guardado.');
+  }
+
+  Future<String?> _reemplazarDatos(
+    MotorDoyang Function() armar, {
+    required String Function(MotorDoyang) exito,
+  }) async {
     if (state.choqueDeDatos != null || state.faltaElegirDatos) {
       return 'Primero elige con qué datos seguir.';
     }
@@ -2510,14 +2566,13 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
       _sincronizacionEnCurso = candado.future;
       await ref.read(almacenDoyangProvider).apartarCopia();
       if (!ref.mounted) return null;
-      state.motor.empezarSinDatosDeEjemplo(nombreAcademia: nombreAcademia);
-      _ponerMotor(state.motor);
+      _ponerMotor(armar());
       await _guardarEnDisco();
       if (!ref.mounted) return null;
       // Si no se pudo guardar, ese aviso es el que importa.
       if (state.avisoError?.startsWith(_noSeGuardo) ?? false) return null;
       state = state.copyWith(
-        avisoExito: 'Listo: ${state.motor.academia.nombre} empieza sin datos de ejemplo.',
+        avisoExito: exito(state.motor),
         limpiarAvisoError: true,
       );
       return null;

@@ -37,7 +37,10 @@ class ArchivoSeleccionado {
 }
 
 Future<ArchivoSeleccionado?> seleccionarArchivoExcelOCsv() =>
-    impl.seleccionarArchivoExcelOCsvImpl();
+    impl.seleccionarArchivoImpl(const <String>['xlsx', 'csv'], 'Excel o CSV');
+
+Future<ArchivoSeleccionado?> seleccionarRespaldo() =>
+    impl.seleccionarArchivoImpl(const <String>['zip'], 'Respaldo de Mi Doyang');
 
 Future<String> descargarArchivoBinario(
   String nombreArchivo,

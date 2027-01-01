@@ -99,7 +99,10 @@ Future<String> descargarArchivoBinarioImpl(
   return archivo.path;
 }
 
-Future<ArchivoSeleccionado?> seleccionarArchivoExcelOCsvImpl() async {
+Future<ArchivoSeleccionado?> seleccionarArchivoImpl(
+  List<String> extensiones,
+  String descripcion,
+) async {
   if (Platform.isAndroid) {
     const canal = MethodChannel('mi_doyang/archivos');
     final res = await canal.invokeMapMethod<String, dynamic>('elegirExcelOCsv');
@@ -116,7 +119,9 @@ Future<ArchivoSeleccionado?> seleccionarArchivoExcelOCsvImpl() async {
       '-NoProfile',
       '-STA',
       '-Command',
-      r'Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = "Excel o CSV (*.xlsx;*.csv)|*.xlsx;*.csv"; if ($d.ShowDialog() -eq "OK") { Write-Output $d.FileName }',
+      r'Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Filter = "'
+          '$descripcion|${extensiones.map((e) => '*.$e').join(';')}'
+          r'"; if ($d.ShowDialog() -eq "OK") { Write-Output $d.FileName }',
     ]);
     final ruta = (proc.stdout as String).trim();
     if (ruta.isEmpty) return null;
