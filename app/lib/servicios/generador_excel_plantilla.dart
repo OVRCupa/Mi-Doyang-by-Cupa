@@ -13,10 +13,15 @@ Uint8List csvAExcelXlsxBytes(String csv) {
       .where((l) => l.trim().isNotEmpty)
       .toList();
 
-  final filas = <List<String>>[
-    for (final linea in lineas) _parsearLineaCsv(linea),
-  ];
+  return filasAExcelBytes(
+    <List<Object>>[for (final linea in lineas) _parsearLineaCsv(linea)],
+    hoja: 'Alumnos',
+  );
+}
 
+/// Libro de Excel con una hoja. La primera fila es el encabezado; los números
+/// quedan como números, para poder sumarlos.
+Uint8List filasAExcelBytes(List<List<Object>> filas, {required String hoja}) {
   final sheetXml = _construirSheetXml(filas);
   const contentTypesXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -32,10 +37,10 @@ Uint8List csvAExcelXlsxBytes(String csv) {
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>''';
 
-  const workbookXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  final workbookXml = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Alumnos" sheetId="1" r:id="rId1"/>
+    <sheet name="${_escaparXml(hoja)}" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>''';
 
@@ -109,7 +114,7 @@ List<String> _parsearLineaCsv(String linea) {
   return resultado;
 }
 
-String _construirSheetXml(List<List<String>> filas) {
+String _construirSheetXml(List<List<Object>> filas) {
   final buf = StringBuffer()
     ..write('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
     ..write(
@@ -124,7 +129,12 @@ String _construirSheetXml(List<List<String>> filas) {
     final celdas = filas[r];
     for (var c = 0; c < celdas.length; c++) {
       final ref = '${_colLetra(c)}$rowNum';
-      final val = _escaparXml(celdas[c]);
+      final celda = celdas[c];
+      if (celda is num) {
+        buf.write('<c r="$ref"$estilo><v>$celda</v></c>');
+        continue;
+      }
+      final val = _escaparXml('$celda');
       buf.write('<c r="$ref" t="inlineStr"$estilo><is><t>$val</t></is></c>');
     }
     buf.write('</row>');

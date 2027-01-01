@@ -828,6 +828,44 @@ class ControladorDoyang extends Notifier<EstadoAppDoyang> {
     _persistir(exito: inscrita ? null : 'Solicitud descartada.');
   }
 
+  bool guardarProspecto({
+    String? id,
+    required String nombreContacto,
+    required String whatsapp,
+    String nombreInteresado = '',
+    int? edad,
+    required OrigenProspecto origen,
+    String? fechaClaseIso,
+    String? grupoId,
+    String notas = '',
+    required bool conocioAviso,
+  }) =>
+      _hacer(() {
+        state.motor.guardarProspecto(
+          id: id,
+          nombreContacto: nombreContacto,
+          whatsapp: whatsapp,
+          nombreInteresado: nombreInteresado,
+          edad: edad,
+          origen: origen,
+          fechaClaseIso: fechaClaseIso,
+          grupoId: grupoId,
+          notas: notas,
+          conocioAviso: conocioAviso,
+        );
+        return 'Prospecto guardado';
+      });
+
+  bool marcarProspectoAsistio(String id) => _hacer(() {
+        state.motor.marcarProspectoAsistio(id);
+        return 'Anotado: vino a su clase';
+      });
+
+  bool cerrarProspecto(String id, {required bool inscrito}) => _hacer(() {
+        state.motor.cerrarProspecto(id, inscrito: inscrito);
+        return inscrito ? 'Alumno inscrito' : 'Se borraron sus datos';
+      });
+
   bool guardarSaludFamilia({
     required String alumnoId,
     required Map<String, String?> salud,

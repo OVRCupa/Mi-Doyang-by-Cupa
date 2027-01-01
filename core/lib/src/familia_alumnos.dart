@@ -225,6 +225,9 @@ class Alumno {
   final String? motivoBajaOpcional;
   final String? fechaBajaIsoOpcional;
 
+  /// Día en que se dio de alta; `null` en quienes ya estaban antes de anotarlo.
+  final String? fechaAltaIsoOpcional;
+
   Alumno({
     required this.id,
     required this.academiaId,
@@ -254,6 +257,7 @@ class Alumno {
     this.cuotaTorneoCentavosOpcional,
     this.motivoBajaOpcional,
     this.fechaBajaIsoOpcional,
+    this.fechaAltaIsoOpcional,
   }) {
     if ((cuotaMensualCentavosOpcional ?? 0) < 0 ||
         (cuotaExamenCentavosOpcional ?? 0) < 0 ||
@@ -360,6 +364,7 @@ class Alumno {
     bool limpiarCuotaTorneo = false,
     String? motivoBajaOpcional,
     String? fechaBajaIsoOpcional,
+    String? fechaAltaIsoOpcional,
     bool limpiarBaja = false,
   }) {
     return Alumno(
@@ -416,6 +421,7 @@ class Alumno {
       fechaBajaIsoOpcional: limpiarBaja
           ? null
           : (fechaBajaIsoOpcional ?? this.fechaBajaIsoOpcional),
+      fechaAltaIsoOpcional: fechaAltaIsoOpcional ?? this.fechaAltaIsoOpcional,
     );
   }
 
@@ -448,6 +454,8 @@ class Alumno {
         'cuotaTorneoCentavosOpcional': cuotaTorneoCentavosOpcional,
         'motivoBajaOpcional': motivoBajaOpcional,
         'fechaBajaIsoOpcional': fechaBajaIsoOpcional,
+        if (fechaAltaIsoOpcional != null)
+          'fechaAltaIsoOpcional': fechaAltaIsoOpcional,
       };
 
   factory Alumno.fromJson(Map<String, dynamic> json) {
@@ -484,6 +492,7 @@ class Alumno {
           (json['cuotaTorneoCentavosOpcional'] as num?)?.toInt(),
       motivoBajaOpcional: json['motivoBajaOpcional'] as String?,
       fechaBajaIsoOpcional: json['fechaBajaIsoOpcional'] as String?,
+      fechaAltaIsoOpcional: json['fechaAltaIsoOpcional'] as String?,
     );
   }
 }

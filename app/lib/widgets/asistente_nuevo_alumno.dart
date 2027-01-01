@@ -24,10 +24,12 @@ Future<void> mostrarQrInscripcionAcademia(BuildContext context) async {
 /// Abre el asistente de inscripción de 5 pasos ("Nuevo alumno", PDF págs. 5–9)
 /// desde la pantalla de Inicio.
 ///
-/// Con [solicitud] llega lleno con lo que mandó la familia, para revisarlo.
+/// Con [solicitud] llega lleno con lo que mandó la familia, para revisarlo. Con
+/// [prospecto], con el nombre y teléfono de quien preguntó por clases.
 Future<void> mostrarAsistenteNuevoAlumno(
   BuildContext context, {
   SolicitudInscripcion? solicitud,
+  Prospecto? prospecto,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -41,15 +43,16 @@ Future<void> mostrarAsistenteNuevoAlumno(
     ),
     builder: (_) => FractionallySizedBox(
       heightFactor: 0.94,
-      child: _AsistenteNuevoAlumno(solicitud: solicitud),
+      child: _AsistenteNuevoAlumno(solicitud: solicitud, prospecto: prospecto),
     ),
   );
 }
 
 class _AsistenteNuevoAlumno extends ConsumerStatefulWidget {
   final SolicitudInscripcion? solicitud;
+  final Prospecto? prospecto;
 
-  const _AsistenteNuevoAlumno({this.solicitud});
+  const _AsistenteNuevoAlumno({this.solicitud, this.prospecto});
 
   @override
   ConsumerState<_AsistenteNuevoAlumno> createState() =>
@@ -102,6 +105,13 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
   @override
   void initState() {
     super.initState();
+    final p = widget.prospecto;
+    if (p != null) {
+      _nombreTutor.text = p.nombreContacto;
+      _whatsappTutor.text = p.whatsapp;
+      _nombreAlumno.text = p.quienTomaClase;
+      _grupoId = p.grupoIdOpcional;
+    }
     final s = widget.solicitud;
     if (s == null) return;
     final motor = ref.read(controladorDoyangProvider).motor;
@@ -273,6 +283,9 @@ class _AsistenteNuevoAlumnoState extends ConsumerState<_AsistenteNuevoAlumno> {
           incluir: true,
         );
       }
+    }
+    if (ok && widget.prospecto != null) {
+      ctrl.cerrarProspecto(widget.prospecto!.id, inscrito: true);
     }
     if (ok && widget.solicitud != null) {
       ctrl.atenderSolicitud(widget.solicitud!.id, inscrita: true);

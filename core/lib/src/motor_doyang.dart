@@ -12,8 +12,11 @@ import 'cobranza.dart';
 import 'solicitudes.dart';
 import 'gastos.dart';
 import 'grupos.dart';
+import 'importador_alumnos_csv.dart' show normalizarWhatsapp10Digitos;
 import 'nomina.dart';
+import 'prospectos.dart';
 import 'reloj.dart';
+import 'reporte_mes.dart';
 import 'sincronizacion.dart';
 import 'torneos.dart';
 
@@ -206,6 +209,9 @@ class MotorDoyang {
 
   /// Inscripciones que mandaron las familias y recepción no ha revisado.
   final List<SolicitudInscripcion> solicitudesInscripcion;
+
+  /// Quienes preguntaron por clases y todavía no son alumnos.
+  final List<Prospecto> prospectos;
   final List<ConvocatoriaExamen> convocatoriasExamen;
   final List<InscripcionExamen> inscripcionesExamen;
   final List<RegistroHistorialGrado> historialGrados;
@@ -280,6 +286,7 @@ class MotorDoyang {
     List<GastoAcademia>? gastos,
     List<CierreCaja>? cierresCaja,
     List<SolicitudInscripcion>? solicitudesInscripcion,
+    List<Prospecto>? prospectos,
     List<ConvocatoriaExamen>? convocatoriasExamen,
     List<InscripcionExamen>? inscripcionesExamen,
     List<RegistroHistorialGrado>? historialGrados,
@@ -323,6 +330,7 @@ class MotorDoyang {
         solicitudesInscripcion = List<SolicitudInscripcion>.from(
           solicitudesInscripcion ?? const <SolicitudInscripcion>[],
         ),
+        prospectos = List<Prospecto>.from(prospectos ?? const <Prospecto>[]),
         convocatoriasExamen = List<ConvocatoriaExamen>.from(
           convocatoriasExamen ?? const <ConvocatoriaExamen>[],
         ),
@@ -587,6 +595,128 @@ class MotorDoyang {
     );
   }
 
+  /// Guarda a quien preguntó por clases. Sin [id] es uno nuevo.
+  Prospecto guardarProspecto({
+    String? id,
+    required String nombreContacto,
+    required String whatsapp,
+    String nombreInteresado = '',
+    int? edad,
+    OrigenProspecto origen = OrigenProspecto.otro,
+    String? fechaClaseIso,
+    String? grupoId,
+    String notas = '',
+    required bool conocioAviso,
+    RolUsuario rolActor = RolUsuario.recepcion,
+  }) {
+    _exigirRecepcion(rolActor);
+    final previo = id == null ? null : _prospectoAbierto(id);
+    final telefono = normalizarWhatsapp10Digitos(whatsapp);
+    if (nombreContacto.trim().isEmpty) {
+      throw ArgumentError('Escribe el nombre de la persona con quien hablaste.');
+    }
+    if (telefono == null) {
+      throw ArgumentError('Escribe su WhatsApp a 10 dígitos.');
+    }
+    if (edad != null && (edad < 2 || edad > 99)) {
+      throw ArgumentError('Revisa la edad.');
+    }
+    if (!conocioAviso) {
+      throw ArgumentError(
+        'Antes de guardar sus datos, compártele el aviso de privacidad.',
+      );
+    }
+    final anterior = previo?.estado;
+    // Mover la clase a otro día vuelve a dejarla pendiente.
+    final mismaFecha = previo?.fechaClaseIsoOpcional == fechaClaseIso;
+    final p = Prospecto(
+      id: previo?.id ?? _siguienteId('prospecto'),
+      creadoEnIso: previo?.creadoEnIso ?? ahoraIso(),
+      nombreContacto: nombreContacto.trim(),
+      whatsapp: telefono,
+      nombreInteresado: nombreInteresado.trim(),
+      edadOpcional: edad,
+      origen: origen,
+      estado: anterior == EstadoProspecto.asistio && mismaFecha
+          ? EstadoProspecto.asistio
+          : fechaClaseIso == null
+              ? EstadoProspecto.nuevo
+              : EstadoProspecto.citado,
+      fechaClaseIsoOpcional: fechaClaseIso,
+      grupoIdOpcional: grupoId,
+      notas: notas.trim(),
+      conocioAviso: true,
+    );
+    return _anotarProspecto(p);
+  }
+
+  /// Vino a su clase muestra.
+  Prospecto marcarProspectoAsistio(
+    String id, {
+    RolUsuario rolActor = RolUsuario.recepcion,
+  }) {
+    _exigirRecepcion(rolActor);
+    return _anotarProspecto(
+      _prospectoAbierto(id).conEstado(EstadoProspecto.asistio),
+    );
+  }
+
+  /// Se inscribió o ya no quiso. Sus datos personales se borran, también de lo
+  /// que falte por mandar.
+  Prospecto cerrarProspecto(
+    String id, {
+    required bool inscrito,
+    RolUsuario rolActor = RolUsuario.recepcion,
+  }) {
+    _exigirRecepcion(rolActor);
+    final cerrado =
+        _prospectoAbierto(id).cerrar(inscrito: inscrito, cuandoIso: ahoraIso());
+    for (var i = 0; i < colaOutbox.length; i++) {
+      final e = colaOutbox[i];
+      if (e.tipoOperacion != 'GUARDAR_PROSPECTO' || e.entidadId != id) continue;
+      colaOutbox[i] = EventoOutbox(
+        id: e.id,
+        academiaId: e.academiaId,
+        tipoOperacion: e.tipoOperacion,
+        entidadId: e.entidadId,
+        creadoEnIso: e.creadoEnIso,
+        payload: cerrado.toJson(),
+        sincronizado: e.sincronizado,
+      );
+    }
+    return _anotarProspecto(cerrado);
+  }
+
+  /// Los que siguen abiertos: primero los que tienen clase, por fecha.
+  List<Prospecto> get prospectosAbiertos =>
+      prospectos.where((p) => !p.estado.cerrado).toList()
+        ..sort((a, b) {
+          final porClase = (a.fechaClaseIsoOpcional ?? '9999')
+              .compareTo(b.fechaClaseIsoOpcional ?? '9999');
+          return porClase != 0 ? porClase : a.creadoEnIso.compareTo(b.creadoEnIso);
+        });
+
+  Prospecto _prospectoAbierto(String id) => prospectos.firstWhere(
+        (p) => p.id == id && !p.estado.cerrado,
+        orElse: () => throw StateError('Ese prospecto ya se cerró.'),
+      );
+
+  Prospecto _anotarProspecto(Prospecto p) {
+    _reemplazarOAgregar(prospectos, p, (x) => x.id);
+    _encolarOutbox(
+      tipoOperacion: 'GUARDAR_PROSPECTO',
+      entidadId: p.id,
+      payload: p.toJson(),
+    );
+    return p;
+  }
+
+  static void _exigirRecepcion(RolUsuario rol) {
+    if (rol != RolUsuario.dueno && rol != RolUsuario.recepcion) {
+      throw StateError('Solo el dueño o recepción llevan los prospectos.');
+    }
+  }
+
   static const _camposSaludFamilia = <String>[
     'tipoSangreOpcional',
     'tipoSeguroOpcional',
@@ -689,6 +819,7 @@ class MotorDoyang {
       gastos,
       cierresCaja,
       solicitudesInscripcion,
+      prospectos,
       convocatoriasExamen,
       inscripcionesExamen,
       historialGrados,
@@ -880,6 +1011,9 @@ class MotorDoyang {
     if (index >= 0) {
       alumnos[index] = alumno;
     } else {
+      alumno = alumno.copyWith(
+        fechaAltaIsoOpcional: alumno.fechaAltaIsoOpcional ?? hoyIso(),
+      );
       alumnos.add(alumno);
     }
 
@@ -2021,6 +2155,83 @@ class MotorDoyang {
       ticketsVigentesCount: vigentes,
       ticketsCanceladosCount: cancelados,
       ingresosPorTipoCentavos: porTipo,
+    );
+  }
+
+  /// Números de un mes (`2027-01`). Solo el dueño: trae gastos y sueldos.
+  ReporteMes reporteMes(String periodo, {RolUsuario rolActor = RolUsuario.dueno}) {
+    exigirPermisoNominaDueno(rolActor);
+    bool delMes(String? iso) => iso != null && _diaLocal(iso).startsWith('$periodo-');
+
+    // Un recibo del mes cuenta igual que en el corte de caja.
+    final porMetodo = <MetodoPago, int>{for (final m in MetodoPago.values) m: 0};
+    for (final t in tickets) {
+      if (t.cancelado || !delMes(t.emitidoEnIso)) continue;
+      porMetodo[t.metodoPago] = porMetodo[t.metodoPago]! + t.totalPagadoCentavos;
+    }
+    final corte = calcularCorteCaja(fechaDiaIso: periodo);
+
+    final porCategoria = <CategoriaGasto, int>{};
+    for (final g in gastos) {
+      if (g.cancelado || !delMes(g.fechaIso)) continue;
+      porCategoria[g.categoria] = (porCategoria[g.categoria] ?? 0) + g.montoCentavos;
+    }
+
+    final mensualidades = cargos.where(
+      (c) =>
+          c.tipo == TipoCargo.mensualidad &&
+          c.periodoOpcional == periodo &&
+          c.estado != EstadoCargo.cancelado,
+    );
+    final mes = DateTime.parse('$periodo-15T12:00:00');
+    return ReporteMes(
+      periodo: periodo,
+      cobradoCentavos: corte.totalCobradoCentavos,
+      cobradoPorTipo: corte.ingresosPorTipoCentavos,
+      cobradoPorMetodo: porMetodo,
+      recibos: corte.ticketsVigentesCount,
+      recibosCancelados: corte.ticketsCanceladosCount,
+      gastosPorCategoria: porCategoria,
+      sueldosCentavos: pagosSueldo
+          .where((p) => delMes(p.fechaIso))
+          .fold(0, (s, p) => s + p.montoCentavos),
+      mensualidadesCentavos: mensualidades.fold(0, (s, c) => s + c.totalCentavos),
+      mensualidadesPagadasCentavos:
+          mensualidades.fold(0, (s, c) => s + c.pagadoCentavos),
+      porCobrarHoyCentavos: saldoPorCobrarTotalCentavos,
+      alumnosActivosHoy: alumnosActivos.length,
+      altas: alumnos.where((a) => delMes(a.fechaAltaIsoOpcional)).length,
+      bajas: alumnos
+          .where((a) => !a.activo && delMes(a.fechaBajaIsoOpcional))
+          .length,
+      grupos: <({String nombre, int alumnos, int? asistenciaPct})>[
+        for (final g in gruposAcademia.where((g) => g.activo))
+          (
+            nombre: g.nombre,
+            alumnos: g.alumnosIds
+                .where((id) => alumnosActivos.any((a) => a.id == id))
+                .length,
+            asistenciaPct: asistencias.any(
+              (a) =>
+                  a.fechaDiaIso.startsWith('$periodo-') &&
+                  (a.estado == EstadoAsistencia.presente ||
+                      a.estado == EstadoAsistencia.falta) &&
+                  (a.grupoIdOpcional == g.id ||
+                      (a.grupoIdOpcional == null &&
+                          g.alumnosIds.contains(a.alumnoId))),
+            )
+                ? asistenciaMesGrupo(g.id, referencia: mes)
+                : null,
+          ),
+      ],
+      prospectosNuevos: prospectos.where((p) => delMes(p.creadoEnIso)).length,
+      prospectosInscritos: prospectos
+          .where(
+            (p) =>
+                p.estado == EstadoProspecto.inscrito &&
+                delMes(p.cerradoEnIsoOpcional),
+          )
+          .length,
     );
   }
 
@@ -4894,6 +5105,14 @@ class MotorDoyang {
           case 'SOLICITAR_INSCRIPCION':
             final aviso = _aplicarSolicitudRemota(cambio);
             if (aviso != null) avisos.add(aviso);
+          case 'GUARDAR_PROSPECTO':
+            _soloDeRecepcion(cambio);
+            if (hayPropioMasNuevo(cambio)) break;
+            _reemplazarOAgregar(
+              prospectos,
+              Prospecto.fromJson(cambio.payload),
+              (p) => p.id,
+            );
           case 'ATENDER_SOLICITUD_INSCRIPCION':
             _soloDeRecepcion(cambio);
             solicitudesInscripcion.removeWhere((s) => s.id == cambio.entidadId);
@@ -7028,6 +7247,8 @@ class MotorDoyang {
         if (solicitudesInscripcion.isNotEmpty)
           'solicitudesInscripcion':
               solicitudesInscripcion.map((s) => s.toJson()).toList(),
+        if (prospectos.isNotEmpty)
+          'prospectos': prospectos.map((p) => p.toJson()).toList(),
         'convocatoriasExamen':
             convocatoriasExamen.map((c) => c.toJson()).toList(),
         'inscripcionesExamen':
@@ -7114,6 +7335,9 @@ class MotorDoyang {
               Map<String, dynamic>.from(e as Map),
             ),
           )
+          .toList(),
+      prospectos: (json['prospectos'] as List<dynamic>?)
+          ?.map((e) => Prospecto.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       cierresCaja: (json['cierresCaja'] as List<dynamic>?)
           ?.map(

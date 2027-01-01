@@ -13,6 +13,7 @@ import 'cobranza_doyang.dart' show pedirMotivo;
 import 'editar_atleta_doyang.dart';
 import 'familias_recepcion.dart';
 import 'historial_examenes_doyang.dart';
+import 'prospectos_doyang.dart';
 import 'retirar_permiso_medico.dart';
 
 /// Parte 2 · Integrantes (PDF páginas 9-12):
@@ -129,6 +130,17 @@ class _SeccionIntegrantesDoyangState extends State<SeccionIntegrantesDoyang> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          key: const Key('btn-prospectos'),
+          onPressed: () => mostrarProspectos(context),
+          icon: const Icon(Icons.person_search_outlined, size: 20),
+          label: Text(
+            motor.prospectosAbiertos.isEmpty
+                ? 'Prospectos y clase muestra'
+                : 'Prospectos y clase muestra: ${motor.prospectosAbiertos.length}',
+          ),
         ),
         const SizedBox(height: 12),
         if (motor.solicitudesInscripcion.isNotEmpty) ...<Widget>[

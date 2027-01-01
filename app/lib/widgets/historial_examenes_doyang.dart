@@ -1,9 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_doyang_core/mi_doyang_core.dart';
 
+import '../servicios/generador_pdf_diploma.dart';
+import '../servicios/pdf_comun.dart';
 import '../theme/tema_doyang.dart';
 import 'resumen_examen_compartir.dart';
 import 'visor_formato_examen.dart';
+
+/// Diplomas de quienes subieron de grado; con [inscripcion], solo el suyo.
+Future<void> _descargarDiplomas(
+  BuildContext context,
+  MotorDoyang motor,
+  ConvocatoriaExamen convocatoria, {
+  InscripcionExamen? inscripcion,
+}) {
+  final diplomas =
+      diplomasDeExamen(motor, convocatoria, inscripcionId: inscripcion?.id);
+  final deQuien = inscripcion == null ? convocatoria.titulo : diplomas.first.alumno;
+  return entregarArchivo(
+    context,
+    nombre: 'Diploma-${nombreDeArchivo(deQuien)}.pdf',
+    generar: () => generarPdfDiplomas(
+      academia: motor.academia,
+      examen: convocatoria,
+      diplomas: diplomas,
+    ),
+  );
+}
 
 /// Historial de todos los exámenes de la academia (Tatami › Exámenes).
 ///
@@ -112,6 +135,7 @@ class PantallaDetalleExamen extends StatelessWidget {
         )
         .toList()
       ..sort((a, b) => (a.numeroOpcional ?? 9999).compareTo(b.numeroOpcional ?? 9999));
+    final conDiploma = inscs.where(motor.yaSubioConExamen).length;
     return Scaffold(
       backgroundColor: ColoresDoyang.papelDobok,
       appBar: AppBar(title: Text(convocatoria.titulo)),
@@ -131,6 +155,20 @@ class PantallaDetalleExamen extends StatelessWidget {
                 const SizedBox(height: 18),
                 Text('Alumnos', style: TipografiaDoyang.subtituloSeccion()),
                 const SizedBox(height: 8),
+                if (conDiploma > 0) ...<Widget>[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      key: const Key('btn-diplomas-todos'),
+                      onPressed: () => _descargarDiplomas(context, motor, convocatoria),
+                      icon: const Icon(Icons.workspace_premium_outlined, size: 20),
+                      label: Text(
+                        conDiploma == 1 ? 'Diploma (1)' : 'Diplomas ($conDiploma)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 if (inscs.isEmpty)
                   Text(
                     'Nadie se inscribió a este examen.',
@@ -211,6 +249,20 @@ class FilaExamenDeAlumno extends StatelessWidget {
                 ],
               ),
             ),
+            if (motor.yaSubioConExamen(inscripcion))
+              IconButton(
+                key: Key('btn-diploma-${inscripcion.id}'),
+                tooltip: 'Diploma',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                color: ColoresDoyang.azulChung,
+                onPressed: () => _descargarDiplomas(
+                  context,
+                  motor,
+                  convocatoria,
+                  inscripcion: inscripcion,
+                ),
+                icon: const Icon(Icons.workspace_premium_outlined),
+              ),
             if (eval != null)
               TextButton.icon(
                 key: Key('ver-formato-${inscripcion.id}'),

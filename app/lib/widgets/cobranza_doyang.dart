@@ -8,6 +8,7 @@ import '../pantallas/pantalla_inicio_doyang.dart' show parsearMontoMxnACentavosS
 import '../servicios/utilidades_externas.dart';
 import '../theme/tema_doyang.dart';
 import 'becas_doyang.dart';
+import 'reporte_mes_doyang.dart';
 
 /// Importe escrito en centavos; acepta 0. `null` si no se entiende.
 int? montoOCero(String texto) {
@@ -77,6 +78,12 @@ class AccionesCobranza extends StatelessWidget {
               onPressed: () => mostrarBecas(context),
               child: const Text('Becas y cuotas'),
             ),
+            if (estado.esDueno)
+              OutlinedButton(
+                key: const Key('btn-reporte-mes'),
+                onPressed: () => mostrarReporteMes(context),
+                child: const Text('Reporte del mes'),
+              ),
           ],
         ),
       ],
